@@ -5,7 +5,7 @@
  * the assistant and on every plan. Each change goes through the brief store, so the assistant
  * makes the same ones, and Undo here does not touch what was done in the scene.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ClipboardList, Hammer, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { Button, InlineAlert } from '@spawnforge/ui';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -14,6 +14,7 @@ import type { GameBrief } from '@/lib/game-creation/briefSchema';
 import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { isOrchestratorRunLive } from '@/stores/slices/orchestratorSlice';
+import { useUserStore } from '@/stores/userStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { AssetsSection } from './brief/AssetsSection';
 import { Fold, inWords, SelectField, TextField, TextList } from './brief/BriefFields';
@@ -21,6 +22,7 @@ import { DecisionsSection } from './brief/DecisionsSection';
 import { BriefViewContext, useBriefView, useBriefViewState, wordsFor, type BriefView } from './brief/briefView';
 import { EstimateSection } from './brief/EstimateSection';
 import { IdeaForm } from './brief/IdeaForm';
+import { LimitsSection } from './brief/LimitsSection';
 import { ScenesSection } from './brief/ScenesSection';
 import { SystemsSection } from './brief/SystemsSection';
 import { CompletionModePicker } from './CompletionModeSection';
@@ -95,6 +97,7 @@ function Sections({ brief }: { brief: GameBrief }) {
         <p className="text-xs text-[var(--sf-text-secondary)]">What the game must have, or must not have.</p>
         <TextList noun="constraint" path={['constraints']} lines={constraints} change={setConstraint} />
       </Fold>
+      <Fold title="Limits" path={['budgets']} id="budgets"><LimitsSection budgets={brief.budgets} /></Fold>
       <Fold title="Write it with AI" path={['idea']} id="idea"><IdeaForm /></Fold>
     </div>
   );
@@ -132,6 +135,9 @@ export function GameBriefPanel() {
   const [said, setSaid] = useState('');
   const view = useBriefViewState(setSaid);
   const heading = useRef<HTMLHeadingElement>(null);
+  const tier = useUserStore((s) => (s.profileLoaded ? s.tier : null));
+  // How many assets a build takes is up to the plan of the account, which can arrive after the brief.
+  useEffect(() => useBriefStore.getState().recheck(), [tier]);
 
   const handleDelete = async () => {
     if (!await confirm('Delete the game brief? Undo brings it back until you close the project.', 'Delete brief')) return;

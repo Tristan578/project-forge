@@ -91,5 +91,6 @@
     "referenceGames": [],
     "oneLiner": "Light the yard your own way, with nothing to finish"
   },
-  "constraints": ["No enemies", "One scene", "No win condition"]
+  "constraints": ["No enemies", "One scene", "No win condition"],
+  "budgets": { "tokenCeiling": 100 }
 }

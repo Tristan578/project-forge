@@ -19,7 +19,9 @@ import type {
   UserTier,
 } from '@/lib/game-creation/types';
 import type { ProjectType } from './types';
-import { validateBrief, type BriefIssue } from '@/lib/game-creation/briefSchema';
+import { briefIssues } from '@/lib/game-creation/briefBudgets';
+import type { BriefEditIssue } from '@/lib/game-creation/briefOps';
+import { validateBrief } from '@/lib/game-creation/briefSchema';
 import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { requestDesign } from '@/lib/game-creation/requestDesign';
 import { buildPlan } from '@/lib/game-creation/planBuilder';
@@ -144,7 +146,7 @@ export interface OrchestratorSlice {
    * decisions in `orchestratorWarnings`.
    * @returns What stands in the way. Empty when the plan was made, or when a run is live.
    */
-  startFromBrief: (brief: unknown, opts?: { autoApproveGateIds?: readonly string[] }) => Promise<BriefIssue[]>;
+  startFromBrief: (brief: unknown, opts?: { autoApproveGateIds?: readonly string[] }) => Promise<BriefEditIssue[]>;
   /**
    * Quick-start entry point: decompose, auto-approving `gate_plan`, and stop at
    * 'awaiting_approval'. The caller shows the plan and its cost and runs it with
@@ -228,9 +230,9 @@ async function planFor(gdd: OrchestratorGDD) {
   };
 }
 
-/** Lists what the brief leaves open. The plan has the best guess at those places. */
-function withDecisions(planned: Awaited<ReturnType<typeof planFor>>, issues: ReadonlyArray<Pick<BriefIssue, 'message' | 'severity'>>) {
-  const decisions = issues.filter(({ severity }) => severity === 'decision').map(({ message }) => message);
+/** Lists what the brief leaves open, where the plan has the best guess, and the assets that the account's plan leaves out. */
+function withDecisions(planned: Awaited<ReturnType<typeof planFor>>, issues: readonly BriefEditIssue[]) {
+  const decisions = issues.filter(({ severity, code }) => severity === 'decision' || code === 'TIER_ASSET_CAP').map(({ message }) => message);
   // On the plan as well: a run clears the warnings when it starts, and adds the plan's own at its end.
   if (decisions.length > 0) planned.currentPlan.warnings = [...(planned.currentPlan.warnings ?? []), ...decisions];
   return { ...planned, orchestratorWarnings: decisions.map((message) => ({ message })) };
@@ -494,6 +496,11 @@ export const createOrchestratorSlice: StateCreator<
       const { ok, issues } = replaceBrief(design);
       if (!ok) throw new Error(`The design could not be used: ${issues[0]?.message ?? 'it is not a brief'}`);
       const brief = useBriefStore.getState().brief!;
+      // The design is paid for, so it stays as the brief, for the creator to change. It is not built.
+      const over = issues.filter(({ code }) => code === 'BUDGET_EXCEEDED').map(({ message }) => message);
+      if (over.length > 0) {
+        throw new Error(`The design is over a limit of yours, so it is not built. ${over.join(' ')} It is now your game brief: open the Game Brief panel to change it, then press Build game there.`);
+      }
 
       // Build plan client-side
       set({ orchestratorStatus: 'planning' });
@@ -524,7 +531,8 @@ export const createOrchestratorSlice: StateCreator<
   startFromBrief: async (brief, opts) => {
     if (isOrchestratorRunLive(get().orchestratorStatus)) return [];
     // What `validateBrief` gives back is a copy, so an edit during the run does not change the plan.
-    const { brief: snapshot, issues } = validateBrief(brief);
+    const { brief: snapshot, issues: wrong } = validateBrief(brief);
+    const issues = snapshot ? briefIssues(snapshot) : wrong;
     const autoApproveGateIds = opts?.autoApproveGateIds ?? [];
     const blocking = issues.filter(({ severity }) => severity === 'error' || autoApproveGateIds.length === 0);
     if (snapshot === null || blocking.length > 0) return blocking;

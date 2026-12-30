@@ -91,5 +91,6 @@
     "referenceGames": [],
     "oneLiner": "Keep the lanterns burning for as long as you can"
   },
-  "constraints": ["No enemies", "One scene"]
+  "constraints": ["No enemies", "One scene"],
+  "budgets": { "tokenCeiling": 100 }
 }

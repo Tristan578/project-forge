@@ -13781,6 +13781,61 @@
       "requiredScope": "scene:read",
       "destructive": false,
       "visibility": "public"
+    },
+    {
+      "name": "brief_set_budgets",
+      "description": "Set how much the game of the brief may cost and how big it may get. Send only what changes. A brief that is over a limit has an issue, and its game is not built. Set a limit only when the creator asks for one, and never raise one on your own to get past it.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tokenCeiling": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Tokens that building may cost, compared with the high bound of brief_estimate. null for no limit."
+          },
+          "maxSystems": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Systems at most. null for no limit."
+          },
+          "maxScenes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Scenes at most. null for no limit."
+          },
+          "maxEntities": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Entities at most, in all scenes together. null for no limit."
+          },
+          "maxAssets": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Assets at most. null for no limit."
+          }
+        },
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
     }
   ],
   "resources": [

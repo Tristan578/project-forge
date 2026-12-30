@@ -365,6 +365,7 @@ const TOOL_LABELS: Record<string, string> = {
   brief_upsert_asset: 'Edit Asset',
   brief_remove_asset: 'Remove Asset',
   brief_set_constraints: 'Edit Constraints',
+  brief_set_budgets: 'Set Limits',
   brief_resolve_decision: 'Settle Question',
 };
 

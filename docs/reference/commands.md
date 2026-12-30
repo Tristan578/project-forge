@@ -1,6 +1,6 @@
 # Command Reference
 
-Reference for all 398 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
+Reference for all 399 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
 
 > This file is auto-generated from `mcp-server/manifest/commands.json`.
 > Run `npx tsx docs/scripts/generate-reference.ts` to regenerate.
@@ -48,7 +48,7 @@ Reference for all 398 registered MCP commands. Registration does not imply that 
 - [Localization](#localization) (4 commands)
 - [Economy](#economy) (1 commands)
 - [Cutscene](#cutscene) (5 commands)
-- [Design](#design) (13 commands)
+- [Design](#design) (14 commands)
 
 ---
 
@@ -9402,6 +9402,30 @@ Settle an open question of the game brief after the creator has answered it. Nev
   "params": {
     "id": "my_id"
   }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_set_budgets`
+
+Set how much the game of the brief may cost and how big it may get. Send only what changes. A brief that is over a limit has an issue, and its game is not built. Set a limit only when the creator asks for one, and never raise one on your own to get past it.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `tokenCeiling` | integer,null | No | Tokens that building may cost, compared with the high bound of brief_estimate. null for no limit. |
+| `maxSystems` | integer,null | No | Systems at most. null for no limit. |
+| `maxScenes` | integer,null | No | Scenes at most. null for no limit. |
+| `maxEntities` | integer,null | No | Entities at most, in all scenes together. null for no limit. |
+| `maxAssets` | integer,null | No | Assets at most. null for no limit. |
+
+**Example:**
+```json
+{
+  "command": "brief_set_budgets",
+  "params": {}
 }
 ```
 

@@ -8,12 +8,14 @@
  * `issues`, so that a person can put it right in the next step.
  */
 import { create, type StateCreator } from 'zustand';
-import { validateBrief, type BriefIssue, type GameBrief } from './briefSchema';
+import { briefIssues, knownTier } from './briefBudgets';
+import { validateBrief, type GameBrief } from './briefSchema';
 import {
   addItem, brokenLock, closeDecision, emptyBrief, moveItem, removeItem, setConstraint, setLocked, staleEdit, updateItem,
   whyLocked, withItemIds,
   type BriefEditIssue, type BriefFields, type BriefList, type BriefOpResult,
 } from './briefOps';
+import type { UserTier } from './types';
 
 /** `ok` says that the change was made. The issues are then those of the changed brief. */
 export interface BriefEditResult {
@@ -36,14 +38,18 @@ interface BriefChanges {
   removeItem: (list: BriefList, id: string) => BriefEditResult;
   moveItem: (list: BriefList, id: string, toIndex: number) => BriefEditResult;
   setConstraint: (index: number, expected: string | undefined, next: string | undefined) => BriefEditResult;
+  /** Changes the given limits. `undefined` takes one away. */
+  setBudgets: (budgets: NonNullable<GameBrief['budgets']>) => BriefEditResult;
   resolveDecision: (id: string, option: string) => BriefEditResult;
   dismissDecision: (id: string) => BriefEditResult;
 }
 
 export interface BriefSlice extends BriefChanges {
   brief: GameBrief | null;
-  /** The problems of the brief as it is now. */
-  issues: BriefIssue[];
+  /** The problems of the brief as it is now, its limits included. */
+  issues: BriefEditIssue[];
+  /** The plan of the account that the issues are for. */
+  issuesFor: UserTier | null;
   past: Array<GameBrief | null>;
   future: Array<GameBrief | null>;
   /**
@@ -62,6 +68,8 @@ export interface BriefSlice extends BriefChanges {
   /** Another project was opened, with this stored brief or `undefined`. Untrusted. Ends the history. */
   hydrate: (stored: unknown) => void;
   discardUnreadable: () => void;
+  /** Looks at the issues again when the plan of the account is another one by now. */
+  recheck: () => void;
   /** What to store: the brief, or the one that could not be read. `null` when there is none. */
   serialize: () => unknown;
   editedSinceLoad: () => boolean;
@@ -76,8 +84,8 @@ export interface BriefSlice extends BriefChanges {
 const HISTORY_LIMIT = 100;
 
 /** A brief with its problems. Kept in the state, so that a panel can select them without making a new list. */
-function showing(brief: GameBrief | null): Pick<BriefSlice, 'brief' | 'issues'> {
-  return { brief, issues: brief ? validateBrief(brief).issues : [] };
+function showing(brief: GameBrief | null): Pick<BriefSlice, 'brief' | 'issues' | 'issuesFor'> {
+  return { brief, issues: brief ? briefIssues(brief) : [], issuesFor: brief && knownTier() };
 }
 
 export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (set, get) => {
@@ -101,7 +109,7 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
       if (locked) return { ok: false, issues: [locked] };
       // A field that was left without a change is not a step of undo.
       if (JSON.stringify(next) !== JSON.stringify(get().brief)) record(next);
-      return { ok: true, issues };
+      return { ok: true, issues: get().issues };
     };
 
     const edit = (change: (brief: GameBrief) => BriefOpResult): BriefEditResult => {
@@ -112,7 +120,8 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
 
     return {
       createBrief: (design = emptyBrief()) => commit(design),
-      replaceBrief: commit,
+      // The author's limits outlive a design of the assistant, which knows nothing of them.
+      replaceBrief: (next) => commit(actor === 'ai' && get().brief?.budgets ? { ...(next as object), budgets: get().brief?.budgets } : next),
       whyNotReplace,
       deleteBrief: () => {
         const locked = refusal(null);
@@ -127,6 +136,7 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
       removeItem: (list, id) => edit((brief) => removeItem(brief, list, id)),
       moveItem: (list, id, toIndex) => edit((brief) => moveItem(brief, list, id, toIndex)),
       setConstraint: (index, expected, next) => edit((brief) => setConstraint(brief, index, expected, next)),
+      setBudgets: (budgets) => edit((brief) => ({ draft: { ...brief, budgets: { ...brief.budgets, ...budgets } } })),
       resolveDecision: (id, option) => edit((brief) => closeDecision(brief, id, option)),
       dismissDecision: (id) => edit((brief) => closeDecision(brief, id)),
       setLocked: (id, isLocked) => edit((brief) => setLocked(brief, id, isLocked)),
@@ -150,6 +160,9 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
       set({ ...showing(opened), past: [], future: [], unreadable: opened ? null : stored ?? null, savedBrief: opened });
     },
     discardUnreadable: () => set({ unreadable: null }),
+    recheck: () => {
+      if (get().brief && get().issuesFor !== knownTier()) set((s) => showing(s.brief));
+    },
     serialize: () => get().brief ?? get().unreadable,
     editedSinceLoad: () => get().brief !== get().savedBrief,
     markSaved: () => set((s) => ({ savedBrief: s.brief })),

@@ -11,9 +11,9 @@
  */
 import type { BriefIssue, BriefIssueCode, BriefIssuePath, GameBrief } from './briefSchema';
 
-/** `STALE_EDIT` and `LOCKED` are about a change, never about a brief, so `validateBrief` does not report them. */
+/** `STALE_EDIT` and `LOCKED` are about a change, and the last two compare a brief with limits, so `validateBrief` does not report them. */
 export interface BriefEditIssue extends Omit<BriefIssue, 'code'> {
-  code: BriefIssueCode | 'STALE_EDIT' | 'LOCKED';
+  code: BriefIssueCode | 'STALE_EDIT' | 'LOCKED' | 'BUDGET_EXCEEDED' | 'TIER_ASSET_CAP';
 }
 
 export type BriefOpResult = { draft: unknown } | { issue: BriefEditIssue };

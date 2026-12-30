@@ -49,6 +49,7 @@ While anything is locked, the AI does not write a whole new brief either, and th
 | How it ends | Whether the game is won, goes on for ever, has no goal, or ends with its story |
 | How it feels | Mood, pace, weight of movement, the game in one line, and similar games |
 | Constraints | What the game must have, or must not have, one line each |
+| Limits | How many tokens building may cost, and how many systems, scenes, entities and assets there may be |
 
 ### Entities
 
@@ -59,6 +60,12 @@ An entity has a role (player, enemy, npc, decoration, trigger, interactable or p
 A **required** asset must exist for the game to be built. Game creation cannot make assets yet, so a build with a required asset stops there and says so. Keep assets at **Nice to have** and add them by hand in the editor.
 
 The stand-in is `primitive:` or `builtin:` with a name in small letters, for example `primitive:sphere`. A web address is not accepted.
+
+### Limits
+
+An empty field means no limit. While the brief is over a limit, the game is not built, and the entry at the top says by how much. Raise the limit or make the game smaller. The token limit is compared with the most that building is likely to cost.
+
+Your plan also sets how many assets a build takes. When there are more, the panel names the ones that would be left out. When the AI writes a new brief, your limits stay. A game that you ask for in the chat or the quick start is not built either when its design is over a limit. The design is kept as your brief, so that you can change it. If it only has more assets than your plan builds, it can be built, and the plan names what is left out.
 
 ### Open Questions
 

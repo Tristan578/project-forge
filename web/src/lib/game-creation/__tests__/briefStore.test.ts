@@ -86,6 +86,7 @@ const CASES: Case[] = [
     expect(brief().feelDirective.pacing).toBe('fast');
     expect(brief().openDecisions).toEqual([]);
   }],
+  ['setBudgets', 'a limit', () => s().setBudgets({ maxScenes: 1 }), () => expect(brief().budgets).toEqual({ tokenCeiling: 100, maxScenes: 1 })],
   ['setLocked', 'a part', () => s().setLocked('sys-camera', true), () => expect(brief()).toEqual({ ...FIXTURE, lockedIds: ['sys-camera'] })],
   ['dismissDecision', 'keeps the brief', () => s().dismissDecision('dec-pace'), () =>
     expect(brief()).toEqual({ ...FIXTURE, openDecisions: [] })],
@@ -93,7 +94,7 @@ const CASES: Case[] = [
 
 /** What does not change a brief: going through the history, and opening and saving it. */
 const NO_CHANGE = [
-  'undo', 'redo', 'canUndo', 'canRedo', 'hydrate', 'serialize', 'editedSinceLoad', 'markSaved', 'discardUnreadable', 'whyNotReplace',
+  'undo', 'redo', 'canUndo', 'canRedo', 'hydrate', 'serialize', 'editedSinceLoad', 'markSaved', 'discardUnreadable', 'whyNotReplace', 'recheck',
 ];
 
 describe('each change (idea.FR-1.OP-01)', () => {
@@ -226,6 +227,33 @@ describe('a correction by hand', () => {
       }
       expect(brief().systems.find(({ id }) => id === 'sys-movement'), `seed ${seed}`).toEqual(corrected);
     }
+  });
+});
+
+// idea.FR-1.OP-03 (#10185)
+describe('the limits', () => {
+  it.each([-1, NaN, Infinity, 1.5, '100'])('refuse %s, by hand and from the assistant, with the field', (value) => {
+    const before = s().brief;
+    for (const changes of [s(), s().ai]) {
+      expect(changes.setBudgets({ tokenCeiling: value as number })).toMatchObject({
+        ok: false, issues: [{ path: ['budgets', 'tokenCeiling'], message: expect.stringContaining('This must be a whole number, 0 or more.') as string }],
+      });
+    }
+    expect(s().brief).toBe(before);
+    expect(s().canUndo()).toBe(false);
+  });
+
+  it('of the author outlive a design of the assistant', () => {
+    s().setBudgets({ maxScenes: 3 });
+    const { budgets: _none, ...design } = winFixture;
+    expect(s().ai.replaceBrief({ ...design, title: 'From AI' }).ok).toBe(true);
+    expect(brief()).toMatchObject({ title: 'From AI', budgets: { tokenCeiling: 100, maxScenes: 3 } });
+  });
+
+  it('are among the issues, and are gone when the limit is', () => {
+    expect(s().setBudgets({ maxSystems: 1 }).issues.map(({ code }) => code)).toEqual(['OPEN_DECISION', 'BUDGET_EXCEEDED']);
+    s().setBudgets({ maxSystems: undefined });
+    expect(s().issues.map(({ code }) => code)).toEqual(['OPEN_DECISION']);
   });
 });
 
