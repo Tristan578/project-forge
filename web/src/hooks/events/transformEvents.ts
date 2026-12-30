@@ -12,11 +12,8 @@ import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
-import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
-import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
-import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
+import { writeEditorData } from '@/lib/scenes/editorData';
 import { foldSceneIdIntoSceneJson } from '@/lib/scenes/sceneSetKeys';
-import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import {
@@ -29,7 +26,6 @@ import { applyWhenPrimary } from './primaryGate';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { DEBOUNCE_TRANSFORM_AUTOSAVE_MS } from '@/lib/config/timeouts';
 import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
-import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 
 const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
@@ -252,40 +248,14 @@ export function handleTransformEvent(
       }
       const state = useEditorStore.getState();
 
-      // Fold prefab instances/definitions in HERE, before any consumer below
-      // sees the JSON (scene.FR-1 N1). The engine export knows nothing about
-      // linked instances — they live in the prefab store, not the ECS — so
-      // recovering any of these consumers (autosave, panic recovery) used to
-      // silently drop every instance and override. This is the single choke
-      // point every one of them passes through; `foldExportedSceneJson` owns
-      // which registry snapshot it folds, and why.
-      //
-      // The completion mode (#9998) is folded at the same choke point and for
-      // the same reason: it is frontend-only, so the engine's export never
-      // carries it, and every consumer below — plus the `.forge` download and
-      // the cloud PUT listening for the DOM event — must see it. Read LIVE: an
-      // export answers within a frame, and the scene-switch capture that could
-      // race a load always finishes before that load is dispatched. A scene
-      // whose mode was never chosen passes through byte-identical.
-      //
-      // The game UI (#10557), the music arrangement and the dialogue (#10562) are
-      // editor-only too, and are folded live like the mode. Loading a scene without
-      // music clears it, and a recovery copy is all that the project has after a crash.
+      // Add what the editor keeps itself (`editorData.ts`) HERE, before any consumer
+      // below sees the JSON: the engine's export has none of it, and autosave, panic
+      // recovery, the `.forge` download and the cloud PUT (which both listen for the
+      // DOM event) all read this one text. A scene without any passes through
+      // byte-identical.
       //
       // The scene's id goes in too, because a UI screen can be limited to a scene (#10571).
-      const json = foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(
-        foldArrangementIntoSceneJson(
-          foldGameUiIntoSceneJson(
-            foldCompletionModeIntoSceneJson(
-              foldExportedSceneJson(rawJson, requestId),
-              state.sceneGraph?.completionMode,
-            ),
-            useUIBuilderStore.getState().serialize(),
-          ),
-          useMusicArrangementStore.getState().serialize(),
-        ),
-        useDialogueStore.getState().dialogueTrees,
-      ), state.activeSceneId);
+      const json = foldSceneIdIntoSceneJson(writeEditorData(rawJson, state, requestId), state.activeSceneId);
 
       const editorDataEdited = editorDataEditedSinceLoad();
       // The first export after opening a project shows what was opened, although the engine has reported it like edits.

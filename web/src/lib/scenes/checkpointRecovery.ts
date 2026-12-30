@@ -3,6 +3,7 @@
  * wait for SCENE_LOADED, then read the scene back using a correlated export.
  */
 import { newSceneExportRequestId, SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
+import { isEditorDataKey } from './editorData';
 import type { SceneFileData } from './sceneManager';
 import { describeSceneRefusal, validateSceneFile } from './sceneValidation';
 
@@ -88,21 +89,15 @@ function matchesExpected(expected: unknown, actual: unknown, path = ''): boolean
     if (!actual || typeof actual !== 'object' || Array.isArray(actual)) return false;
     return Object.entries(expected).every(([key, value]) => {
       const field = path ? `${path}.${key}` : key;
-      // `prefabInstances`/`prefabDefinitions` are editor-side metadata that live
-      // in the prefab store, not the ECS — the engine ignores them on load and
-      // never echoes them on export, so a checkpoint scene that carries them
-      // (scene.FR-1 N1) would otherwise fail this engine-application check every
-      // time. Their round trip is verified separately by the registry install in
-      // `restoreCheckpoint`; this comparison is only about what the ENGINE applied.
-      // `completionMode` (#9998) is the same kind of key: frontend-only, never
-      // echoed, and carried to the store by the SCENE_LOADED handoff instead.
-      // So is `gameUi` (#10557): the engine accepts it and always exports `null`.
-      // And `dialogue` (#10562) and `sceneId` (#10571), which it drops.
+      // What the editor keeps itself (`editorData.ts`) never comes back from the
+      // engine, so a checkpoint scene that carries it would otherwise fail this
+      // engine-application check every time. This comparison is only about what
+      // the ENGINE applied. The same goes for `sceneId` (#10571).
       // An explicit `metadata.projectType: null` reads as absence everywhere the file
       // is read (#10358), and the engine's export never writes `null` (it omits the
       // key), so an expected `null` asserts nothing. `"2d"`/`"3d"` stay strict (#10392).
       if (field === 'metadata.projectType' && value === null) return true;
-      return ['metadata.createdAt', 'metadata.modifiedAt', 'sceneName', 'formatVersion', 'prefabInstances', 'prefabDefinitions', 'completionMode', 'gameUi', 'dialogue', 'sceneId'].includes(field) ||
+      return ['metadata.createdAt', 'metadata.modifiedAt', 'sceneName', 'formatVersion', 'sceneId'].includes(field) || isEditorDataKey(field) ||
         matchesExpected(value, (actual as Record<string, unknown>)[key], field);
     });
   }
