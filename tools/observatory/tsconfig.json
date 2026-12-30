@@ -20,6 +20,7 @@
   "include": [
     "scan.ts",
     "capabilityRules.ts",
+    "edges.ts",
     "__tests__/**/*.ts",
     "vitest.config.ts"
   ]

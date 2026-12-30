@@ -314,7 +314,6 @@ describe('real ruleset — the whole repository is mapped', () => {
     const result = realScan();
     const planned = result.capabilities.filter((c) => c.planned);
     expect(planned.map((c) => c.capabilityId).sort()).toEqual([
-      'mcp.dependency-edges',
       'shell-stores.telemetry-denominator',
     ]);
     expect(
