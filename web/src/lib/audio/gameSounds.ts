@@ -8,8 +8,10 @@ import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from './audioManager';
 
 let running = false;
-/** The music that its author set up. What a script sets up goes with the game. */
-let ownTracks: ReadonlySet<string> = new Set();
+/** The music as its author set it up, by track. What a script sets up goes with the game. */
+let ownTracks: ReadonlyMap<string, Parameters<typeof audioManager.setAdaptiveMusic>> = new Map();
+/** The intensity that the inspector shows. */
+let ownIntensity = 0;
 
 type Sounds = Readonly<Record<string, AudioData>>;
 
@@ -20,13 +22,16 @@ function soundsOfOpenScene(): Sounds {
 }
 
 function begin(sounds: Sounds): void {
-  for (const trackId of ownTracks) audioManager.playAdaptiveMusic(trackId);
+  for (const trackId of ownTracks.keys()) audioManager.playAdaptiveMusic(trackId);
   for (const [entityId, audio] of Object.entries(sounds)) {
     if (audio.autoplay && audio.assetId) audioManager.play(entityId);
   }
 }
 
 function end(sounds: Sounds): void {
+  // A script can have changed the stems and the intensity. Setting music up starts it, so this comes first.
+  for (const setup of ownTracks.values()) audioManager.setAdaptiveMusic(...setup);
+  useEditorStore.getState().setAdaptiveMusicIntensity(ownIntensity);
   audioManager.stopAll();
   for (const trackId of audioManager.getAdaptiveTracks()) {
     if (!ownTracks.has(trackId)) audioManager.stopAdaptiveMusic(trackId);
@@ -45,7 +50,8 @@ export function startGameSounds(): void {
     return;
   }
   running = true;
-  ownTracks = new Set(audioManager.getAdaptiveTracks());
+  ownTracks = new Map(audioManager.getAdaptiveTracks().map((trackId) => [trackId, audioManager.getAdaptiveMusic(trackId)!]));
+  ownIntensity = useEditorStore.getState().adaptiveMusicIntensity;
   begin(soundsOfOpenScene());
 }
 

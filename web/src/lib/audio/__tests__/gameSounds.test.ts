@@ -120,6 +120,60 @@ it('plays the music of the author in every game', () => {
   expect(audible()).toEqual(['pad', 'song']);
 });
 
+it('starts each game with the music as its author made it, whatever a script did to it', () => {
+  const stems = [{ name: 'pad', assetId: 'pad' }, { name: 'drums', assetId: 'drums', baseVolume: 0.5 }];
+  audioManager.setAdaptiveMusic('own', stems, { initialIntensity: 0.6 });
+  useEditorStore.setState({ adaptiveMusicIntensity: 0.6 });
+  const heard = () => [...sounding].map(({ clip, gain }) => [clip, gain()]).toSorted();
+  startGameSounds();
+  const authored = heard();
+  expect(authored.map(([clip]) => clip)).toEqual(['drums', 'pad', 'song']);
+
+  const changes = [
+    () => { audioManager.setMusicIntensity('own', 1); },
+    // `forge.audio.loadStems` sets the same track up anew.
+    () => { audioManager.setAdaptiveMusic('own', [{ name: 'bang', assetId: 'bang' }]); },
+    () => { audioManager.stopAdaptiveMusic('own'); },
+  ];
+  for (const change of changes) {
+    change();
+    useEditorStore.getState().setAdaptiveMusicIntensity(1);
+    expect(heard()).not.toEqual(authored);
+    stopGameSounds();
+    expect(audible()).toEqual([]);
+    expect(audioManager.getMusicIntensity('own')).toBe(0.6);
+    expect(useEditorStore.getState().adaptiveMusicIntensity).toBe(0.6);
+    startGameSounds();
+    expect(heard()).toEqual(authored);
+  }
+});
+
+it('holds a fade with Pause, and ends it after what was left of it', () => {
+  startGameSounds();
+  audioManager.fadeOut('music', 5000);
+  vi.advanceTimersByTime(3000);
+  pauseGameSounds();
+  pauseGameSounds();
+  vi.advanceTimersByTime(60_000);
+  expect(audible()).toEqual(['song']);
+  startGameSounds();
+  vi.advanceTimersByTime(1999);
+  expect(audible()).toEqual(['song']);
+  vi.advanceTimersByTime(1);
+  expect(audible()).toEqual([]);
+});
+
+it('holds a fade that begins during Pause', () => {
+  startGameSounds();
+  pauseGameSounds();
+  audioManager.fadeOut('music', 5000);
+  vi.advanceTimersByTime(60_000);
+  expect(audible()).toEqual(['song']);
+  startGameSounds();
+  vi.advanceTimersByTime(5000);
+  expect(audible()).toEqual([]);
+});
+
 it('starts each game with the sound as its author made it, whatever a script did to it', () => {
   startGameSounds();
   audioManager.fadeOut('music', 5000);
