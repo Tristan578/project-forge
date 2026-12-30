@@ -10,7 +10,7 @@ import { create } from 'zustand';
 import { trackCommandDispatched } from '@/lib/analytics/events';
 import { addBreadcrumb, captureException } from '@/lib/monitoring/sentry-client';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
-import { endSceneExport, noteCommand, noteRequest, resumeSceneExport, scheduleSceneExport } from '@/lib/scenes/sceneEdits';
+import { endSceneExport, noteCommand, noteRequest, scheduleSceneExport } from '@/lib/scenes/sceneEdits';
 import { showError, showInfo } from '@/lib/toast';
 import { dropScriptDrafts, useScriptDraftStore } from './scriptDraftStore';
 // Namespace import so partial test mocks of `@/hooks/useEngine` (which omit
@@ -144,7 +144,6 @@ useEditorStore.subscribe((state, previous) => {
   }
   // Whoever set the mark (#10628).
   if (state.sceneModified && !previous.sceneModified) scheduleSceneExport();
-  if (state.engineMode === 'edit' && previous.engineMode !== 'edit') resumeSceneExport();
 });
 
 // E2E store exposure (__EDITOR_STORE, __CHAT_STORE, __FORGE_DISPATCH) is done

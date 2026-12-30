@@ -376,6 +376,13 @@ describe('WidgetPropertyPanel', () => {
         expect(textarea).not.toBeNull();
       });
 
+      it('shows a binding that stands in place of the text as the text that does the same', () => {
+        setupStore(makeWidget('text', { content: { stateKey: 'coins', direction: 'read', transform: null } }));
+        render(<WidgetPropertyPanel />);
+        expect(screen.getByDisplayValue('{{coins}}')).toBeDefined();
+        expect(screen.queryByDisplayValue(/object Object/)).toBeNull();
+      });
+
       it('calls updateWidget with updated config when content changes', () => {
         setupStore(makeWidget('text'));
         render(<WidgetPropertyPanel />);

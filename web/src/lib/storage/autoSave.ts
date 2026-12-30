@@ -7,7 +7,6 @@
  * Key format: `forge:autosave:<projectId>` with a sibling timestamp key.
  */
 
-import type { EngineMode } from '@/stores/slices/types';
 import { sceneListTab } from '@/lib/scenes/sceneListTab';
 import { saveToIndexedDB, loadFromIndexedDB, deleteFromIndexedDB } from './indexedDBFallback';
 
@@ -83,16 +82,14 @@ export interface AutoSaveState {
   projectId: string | null;
   sceneModified: boolean;
   autoSaveEnabled: boolean;
-  engineMode: EngineMode;
 }
 
 /**
- * Whether the scene has edits to protect. Never during Play: the engine answers
- * with the scene from before Play, so a copy would add only the last seconds
- * before it.
+ * Whether the scene has edits to protect. During Play and Pause too: the engine answers with
+ * the scene from before Play, which can have edits of the last seconds before it.
  */
 function isRecoveryCopyDue(state: AutoSaveState): state is AutoSaveState & { projectId: string } {
-  return state.autoSaveEnabled && state.sceneModified && state.engineMode === 'edit' && Boolean(state.projectId);
+  return state.autoSaveEnabled && state.sceneModified && Boolean(state.projectId);
 }
 
 /**
@@ -110,6 +107,8 @@ let openedScene: string | null = null;
 let copyOffered = false;
 /** Something else took the place of the project's scene, and no copy of it was kept yet. */
 let isReplaced = false;
+/** The time on the last copy that this tab kept. It tells it from one of another tab. */
+let keptAt: string | null = null;
 
 /** A project is about to be opened. */
 export function recoveryProjectOpening(): void {
@@ -182,11 +181,23 @@ export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: Au
   // From here even going back to the opened scene is worth keeping: the stored copy is older.
   openedScene = null;
   const tab = sceneListTab(state.projectId);
+  keptAt = new Date().toISOString();
   void saveAutoSaveEntry({
-    sceneJson, sceneName, savedAt: new Date().toISOString(), projectId: due.projectId,
+    sceneJson, sceneName, savedAt: keptAt, projectId: due.projectId,
     // Which version of the project it belongs to, when tabs have different ones.
     ...(tab ? { basedOn: tab.revision } : {}),
   });
+}
+
+/**
+ * The project in the cloud holds all that this tab has. The copy that the tab kept has nothing to offer,
+ * and a clock that runs ahead could make it look newer than the cloud (#10561). Its content cannot tell
+ * whether it is that copy: the engine lists the same objects in another order once one was selected.
+ * @param isEdited Whether there are edits since. Then a newer copy can be on its way.
+ */
+export async function dropRecoveryCopy(projectId: string, isEdited: () => boolean): Promise<void> {
+  const entry = await loadAutoSaveEntry(projectId);
+  if (entry && entry.savedAt === keptAt && !isEdited()) await deleteAutoSaveEntry(projectId);
 }
 
 /** Handle returned by `startAutoSave` for cleanup. */

@@ -47,7 +47,7 @@ function makeEntry(overrides: Partial<AutoSaveEntry> = {}): AutoSaveEntry {
 }
 
 function makeState(overrides: Partial<AutoSaveState> = {}): AutoSaveState {
-  return { projectId: 'proj-123', sceneModified: true, autoSaveEnabled: true, engineMode: 'edit', ...overrides };
+  return { projectId: 'proj-123', sceneModified: true, autoSaveEnabled: true, ...overrides };
 }
 
 /** States in which nothing may be exported for recovery, or written. */
@@ -55,8 +55,6 @@ const NOT_DUE: Array<[string, Partial<AutoSaveState>]> = [
   ['auto-save is off', { autoSaveEnabled: false }],
   ['no project is open', { projectId: null }],
   ['nothing has changed', { sceneModified: false }],
-  ['the game is running', { engineMode: 'play' }],
-  ['the game is paused', { engineMode: 'paused' }],
 ];
 
 // ---------------------------------------------------------------------------
