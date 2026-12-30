@@ -25,7 +25,7 @@ describe('the screens of a running game', () => {
     game.act('toggle', 'a');
     expect(open()).toEqual(['b']);
     game.act('hide_all', '');
-    expect([open(), game.visible()]).toEqual([[], { a: false, b: false, c: false }]);
+    expect([open(), game.visible()]).toEqual([[], { a: false, b: false, c: true }]);
     expect(game.act('show', 'nobody')).toBe(false);
   });
 

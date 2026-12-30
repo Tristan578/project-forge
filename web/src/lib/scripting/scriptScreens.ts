@@ -6,7 +6,7 @@
  * here immediately. Each one has a number, and until the page has seen it, what the page
  * reports for that screen is older.
  */
-import { findScreen } from '@/lib/ui/screenScenes';
+import { findScreen, showsInScene } from '@/lib/ui/screenScenes';
 import { readStateValue, sameValue, sizeOfValue, VALUES_IN_WORDS, type StateValue } from '@/lib/gameUi/values';
 import { findWidget, widgetValue, type KnownScreen } from '@/lib/gameUi/widgetValues';
 import { MAX_STATE_SIZE_PER_FRAME } from './scriptLimits';
@@ -81,7 +81,7 @@ export function createScriptScreens(post: (message: object) => void, getState: (
     },
     act: (action: 'show' | 'hide' | 'toggle' | 'hide_all', target: string) => {
       asked += 1;
-      if (action === 'hide_all') for (const id of visible.keys()) setVisible(id, false);
+      if (action === 'hide_all') ui.screens.filter((screen) => showsInScene(screen, ui.sceneId)).forEach(({ id }) => setVisible(id, false));
       else {
         const screen = findScreen(ui.screens, target, ui.sceneId);
         if (screen) setVisible(screen.id, action === 'show' || (action === 'toggle' && !visible.get(screen.id)));

@@ -24,6 +24,12 @@ export interface WidgetOverride {
   style?: Record<string, unknown>;
 }
 
+/** The HUDs of a game as they are when it goes on to its next scene. */
+export interface HudsToCarry {
+  visible: ReadonlyMap<string, boolean>;
+  overrides: ReadonlyMap<string, Map<string, WidgetOverride>>;
+}
+
 export interface GameScreens {
   /** `show`, `hide` or `toggle` a screen, or `hide_all`. Returns whether there is such a screen. */
   act: (action: string, target: string) => boolean;
@@ -36,11 +42,16 @@ export interface GameScreens {
   override: (screenId: string, widget: Pick<UIWidget, 'id'>) => WidgetOverride | undefined;
   /** Grows with every change. */
   version: () => number;
+  /**
+   * What the next scene takes over: the HUDs that are there from the start, open or closed, with what scripts
+   * wrote into them (#10601). Menus, and what is only shown for a moment, belong to the scene.
+   */
+  huds: () => HudsToCarry;
 }
 
-export function createGameScreens(screens: readonly UIScreen[], sceneId: string | null, changed: () => void): GameScreens {
-  const visible = new Map(screensAtStart([...screens]).map((screen) => [screen.id, screen.visible]));
-  const overrides = new Map<string, Map<string, WidgetOverride>>();
+export function createGameScreens(screens: readonly UIScreen[], sceneId: string | null, changed: () => void, carried?: HudsToCarry): GameScreens {
+  const visible = new Map([...screensAtStart([...screens]).map((screen) => [screen.id, screen.visible] as const), ...(carried?.visible ?? [])]);
+  const overrides = new Map(carried?.overrides);
   let version = 0;
   const touch = () => {
     version += 1;
@@ -56,7 +67,8 @@ export function createGameScreens(screens: readonly UIScreen[], sceneId: string 
     act: (action, target) => {
       // It names no screen, so it must not need one.
       if (action === 'hide_all') {
-        for (const id of [...visible.keys()]) set(id, false);
+        // The HUD of another scene has to be open when the game gets there.
+        for (const screen of screens) if (showsInScene(screen, sceneId)) set(screen.id, false);
         return true;
       }
       const screen = findScreen(screens, target, sceneId);
@@ -89,5 +101,12 @@ export function createGameScreens(screens: readonly UIScreen[], sceneId: string 
     open: () => screens.filter((screen) => visible.get(screen.id) && showsInScene(screen, sceneId)).sort((a, b) => a.zIndex - b.zIndex),
     override: (screenId, widget) => overrides.get(screenId)?.get(widget.id),
     version: () => version,
+    huds: () => {
+      const ids = new Set(screens.filter((screen) => screen.showOnStart && !screen.blockInput).map(({ id }) => id));
+      return {
+        visible: new Map([...visible].filter(([id]) => ids.has(id))),
+        overrides: new Map([...overrides].filter(([id]) => ids.has(id))),
+      };
+    },
   };
 }
