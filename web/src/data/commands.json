@@ -13180,6 +13180,593 @@
       "requiredScope": "scene:write",
       "destructive": true,
       "visibility": "public"
+    },
+    {
+      "name": "brief_get",
+      "description": "Read the game brief: the plan of the game that the creator edits in the Game Brief panel (what it is about, its systems, scenes, entities, assets, feel, constraints and open questions). Returns its issues and all of it, with the id of every part. Read it before you change it. The answer for a big brief is cut off: then read it in parts. The entities of a brief are planned; they are not the objects in the open scene.",
+      "category": "query",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "part": {
+            "type": "string",
+            "description": "Only this part. 'scenes' has the number of entities in place of the entities.",
+            "enum": [
+              "systems",
+              "scenes",
+              "assetManifest"
+            ]
+          },
+          "sceneId": {
+            "type": "string",
+            "description": "Only this scene of the brief, with its entities"
+          }
+        },
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:read",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_create",
+      "description": "Start a game brief in a project that has none. It has one system and one scene, which you then change with brief_upsert_system and brief_upsert_scene.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Title of the game"
+          },
+          "description": {
+            "type": "string",
+            "description": "What the game is about"
+          },
+          "projectType": {
+            "type": "string",
+            "description": "2D or 3D (default 3d)",
+            "enum": [
+              "2d",
+              "3d"
+            ]
+          }
+        },
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_delete",
+      "description": "Delete the whole game brief. The creator can undo it in the Game Brief panel.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": true,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_set_fields",
+      "description": "Change what the game brief says about the game as a whole. Send only what changes. ",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Title of the game"
+          },
+          "description": {
+            "type": "string",
+            "description": "What the game is about"
+          },
+          "projectType": {
+            "type": "string",
+            "description": "2D or 3D",
+            "enum": [
+              "2d",
+              "3d"
+            ]
+          },
+          "styleDirective": {
+            "type": "string",
+            "description": "How the game looks"
+          },
+          "completionMode": {
+            "type": "string",
+            "description": "How the game ends. win: has a goal. endless: score or survival. sandbox: no goal. narrative: ends with its story.",
+            "enum": [
+              "win",
+              "endless",
+              "sandbox",
+              "narrative"
+            ]
+          },
+          "feelDirective": {
+            "type": "object",
+            "description": "How the game feels. Only the given parts change.",
+            "properties": {
+              "mood": {
+                "type": "string",
+                "description": "Mood, in a few words"
+              },
+              "pacing": {
+                "type": "string",
+                "description": "Pace",
+                "enum": [
+                  "slow",
+                  "medium",
+                  "fast"
+                ]
+              },
+              "weight": {
+                "type": "string",
+                "description": "Weight of movement",
+                "enum": [
+                  "floaty",
+                  "light",
+                  "medium",
+                  "heavy",
+                  "weighty"
+                ]
+              },
+              "oneLiner": {
+                "type": "string",
+                "description": "The game in one line"
+              },
+              "referenceGames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Similar games, at most 5. Replaces the list."
+              }
+            }
+          }
+        },
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_upsert_system",
+      "description": "Add a system to the game brief, or change one. A system says how the game plays. Send only what changes. A new one needs category and type.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the system to change, from brief_get. Leave it out to add a new one."
+          },
+          "category": {
+            "type": "string",
+            "description": "Kind of system",
+            "enum": [
+              "movement",
+              "input",
+              "camera",
+              "world",
+              "challenge",
+              "entities",
+              "progression",
+              "feedback",
+              "narrative",
+              "audio",
+              "visual",
+              "physics"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "description": "How it works, in a word or two, such as 'walk' or 'follow'. Never a genre."
+          },
+          "config": {
+            "type": "object",
+            "description": "Free settings, such as { \"speed\": 5 }. Replaces the settings."
+          },
+          "priority": {
+            "type": "string",
+            "description": "How much the game needs it (default core)",
+            "enum": [
+              "core",
+              "secondary",
+              "polish"
+            ]
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "movement",
+                "input",
+                "camera",
+                "world",
+                "challenge",
+                "entities",
+                "progression",
+                "feedback",
+                "narrative",
+                "audio",
+                "visual",
+                "physics"
+              ]
+            },
+            "description": "Systems that it needs first. Replaces the list."
+          }
+        },
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_remove_system",
+      "description": "Remove a system from the game brief. The last one cannot be removed.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the system, from brief_get"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": true,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_upsert_scene",
+      "description": "Add a scene to the game brief, or change one. Send only what changes. A new one needs a name. Its entities are changed with brief_upsert_entity.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the scene to change, from brief_get. Leave it out to add a new one."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name, different from every other scene"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What the scene is for"
+          },
+          "systems": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "movement",
+                "input",
+                "camera",
+                "world",
+                "challenge",
+                "entities",
+                "progression",
+                "feedback",
+                "narrative",
+                "audio",
+                "visual",
+                "physics"
+              ]
+            },
+            "description": "Systems at work in it. Replaces the list."
+          },
+          "transitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string",
+                  "description": "Name of the scene that it leads to"
+                },
+                "trigger": {
+                  "type": "string",
+                  "description": "What takes the player there, such as 'reach the exit'"
+                }
+              },
+              "required": [
+                "to",
+                "trigger"
+              ]
+            },
+            "description": "Ways to other scenes. Replaces the list."
+          }
+        },
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_remove_scene",
+      "description": "Remove a scene and its entities from the game brief. The last one cannot be removed.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the scene, from brief_get"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": true,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_upsert_entity",
+      "description": "Add an entity to a scene of the game brief, or change one. Send only what changes. A new one needs name and role.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sceneId": {
+            "type": "string",
+            "description": "Id of the brief's scene that the entity is in, from brief_get"
+          },
+          "id": {
+            "type": "string",
+            "description": "Id of the entity to change, from brief_get. Leave it out to add a new one."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name"
+          },
+          "role": {
+            "type": "string",
+            "description": "What it is in the game",
+            "enum": [
+              "player",
+              "enemy",
+              "npc",
+              "decoration",
+              "trigger",
+              "interactable",
+              "projectile"
+            ]
+          },
+          "systems": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "movement",
+                "input",
+                "camera",
+                "world",
+                "challenge",
+                "entities",
+                "progression",
+                "feedback",
+                "narrative",
+                "audio",
+                "visual",
+                "physics"
+              ]
+            },
+            "description": "Systems that it is part of. Replaces the list."
+          },
+          "appearance": {
+            "type": "string",
+            "description": "How it looks. 'primitive:' with cube, sphere, plane, cylinder, cone, torus or capsule gives it that shape."
+          },
+          "behavior": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "chase",
+              "patrol",
+              "flee",
+              "idle",
+              "projectile_fire",
+              null
+            ],
+            "description": "What it does by itself. null for nothing."
+          }
+        },
+        "required": [
+          "sceneId"
+        ]
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_remove_entity",
+      "description": "Remove an entity from a scene of the game brief.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sceneId": {
+            "type": "string",
+            "description": "Id of the brief's scene that the entity is in, from brief_get"
+          },
+          "id": {
+            "type": "string",
+            "description": "Id of the entity, from brief_get"
+          }
+        },
+        "required": [
+          "sceneId",
+          "id"
+        ]
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": true,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_upsert_asset",
+      "description": "Add an asset that the game needs to the game brief, or change one. Send only what changes. A new one needs type, description and fallback. This plans the asset and does not generate it.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the asset to change, from brief_get. Leave it out to add a new one."
+          },
+          "type": {
+            "type": "string",
+            "description": "Kind of asset",
+            "enum": [
+              "3d-model",
+              "texture",
+              "sound",
+              "music",
+              "voice",
+              "sprite"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "What it is"
+          },
+          "entityRef": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the entity that it is for. null for none."
+          },
+          "styleDirective": {
+            "type": "string",
+            "description": "How it looks or sounds"
+          },
+          "priority": {
+            "type": "string",
+            "description": "required: the game is not built without it, and assets cannot be made while it is built. nice-to-have (default): the stand-in is used.",
+            "enum": [
+              "required",
+              "nice-to-have"
+            ]
+          },
+          "fallback": {
+            "type": "string",
+            "description": "Stand-in until the asset exists: 'primitive:' or 'builtin:' and a name in small letters, such as primitive:sphere"
+          }
+        },
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_remove_asset",
+      "description": "Remove an asset from the game brief.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the asset, from brief_get"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": true,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_set_constraints",
+      "description": "Add, change or remove one constraint of the game brief: what the game must have, or must not have. It is refused when the constraint at that index is not the expected one.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Place in the list, counted from 0. One past the end adds a constraint."
+          },
+          "expected": {
+            "type": "string",
+            "description": "The constraint that is there now, word for word. Leave it out to add one."
+          },
+          "text": {
+            "type": "string",
+            "description": "The new text. Leave it out to remove the constraint."
+          }
+        },
+        "required": [
+          "index"
+        ]
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
+      "name": "brief_resolve_decision",
+      "description": "Settle an open question of the game brief after the creator has answered it. Never answer for them.",
+      "category": "design",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the open decision, from brief_get"
+          },
+          "option": {
+            "type": "string",
+            "description": "The answer, word for word one of its options. It is written to the place the question is about. Leave it out to drop the question and keep the brief as it is."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
     }
   ],
   "resources": [

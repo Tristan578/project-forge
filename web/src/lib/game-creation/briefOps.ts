@@ -22,7 +22,7 @@ export type BriefOpResult = { draft: unknown } | { issue: BriefEditIssue };
 export type BriefList = 'systems' | 'scenes' | 'assetManifest' | { sceneId: string };
 
 export type BriefFields = Partial<
-  Pick<GameBrief, 'title' | 'description' | 'styleDirective' | 'projectType' | 'completionMode'>
+  Pick<GameBrief, 'title' | 'description' | 'styleDirective' | 'projectType' | 'completionMode' | 'feelDirective'>
 >;
 
 interface Item {
@@ -59,6 +59,14 @@ export function withItemIds(brief: GameBrief): GameBrief {
     scenes: brief.scenes.map((scene) => ({ ...named(scene), entities: scene.entities.map(named) })),
     assetManifest: brief.assetManifest.map(named),
   };
+}
+
+/** What the author knows a part by, for a question about it. */
+export function briefPartName(brief: GameBrief | null, id: string): string | undefined {
+  const is = (item: Item) => item.id === id;
+  return brief?.systems.find(is)?.type
+    ?? [...brief?.scenes ?? [], ...brief?.scenes.flatMap(({ entities }) => entities) ?? []].find(is)?.name
+    ?? brief?.assetManifest.find(is)?.description;
 }
 
 /** Changes the items of one list, unless the list or the item `id` is gone. */

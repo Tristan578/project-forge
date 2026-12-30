@@ -25,6 +25,11 @@
 export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'apply_script_template',
   'attach_script_to_entity',
+  'brief_delete',
+  'brief_remove_asset',
+  'brief_remove_entity',
+  'brief_remove_scene',
+  'brief_remove_system',
   'clear_tiles',
   'clear_world',
   'configure_game_mechanics',

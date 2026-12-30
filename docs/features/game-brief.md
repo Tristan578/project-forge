@@ -28,6 +28,8 @@ What your idea leaves open becomes an [open question](#open-questions), so that 
 
 When you ask for a game in the chat, the game becomes the brief of the project in the same way.
 
+The assistant in the chat can also read your brief and change one part at a time, for example "make the player faster in the brief" or "add a second scene to the brief". It works under the same rules as you do, and asks before it removes something. Each change is one step of **Undo** in the panel.
+
 ## Sections
 
 | Section | What goes in it |

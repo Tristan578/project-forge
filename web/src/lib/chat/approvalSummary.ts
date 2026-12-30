@@ -112,6 +112,13 @@ export function describeToolAction(
       return `Replace the current scene with a new game scaffolded from ${quoted(input.title, 'an idea')}`;
     case 'restore_checkpoint':
       return `Discard the current project and restore checkpoint ${quoted(input.checkpointId, '')}`.trim() + replacesMenus(input, 'checkpoint');
+    case 'brief_delete':
+      return 'Delete the whole game brief';
+    case 'brief_remove_system':
+    case 'brief_remove_scene':
+    case 'brief_remove_entity':
+    case 'brief_remove_asset':
+      return `Remove the ${name.replace('brief_remove_', '')} ${quoted(lookup(String(input.id)), '')} from the game brief`.replace('  ', ' ');
     case 'delete_checkpoint':
       return `Permanently delete the recovery checkpoint ${quoted(input.checkpointId, '')}`.trim();
 

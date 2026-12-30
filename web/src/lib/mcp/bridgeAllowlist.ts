@@ -47,6 +47,8 @@ export const BRIDGE_ALLOWED_CATEGORIES: ReadonlySet<string> = new Set([
   'camera',
   'compound',
   'cutscene',
+  // The game brief: its edits stay in the open project and spend no tokens (#10182).
+  'design',
   'dialogue',
   'docs',
   'editor',

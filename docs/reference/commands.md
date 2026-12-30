@@ -1,6 +1,6 @@
 # Command Reference
 
-Reference for all 383 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
+Reference for all 397 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
 
 > This file is auto-generated from `mcp-server/manifest/commands.json`.
 > Run `npx tsx docs/scripts/generate-reference.ts` to regenerate.
@@ -15,7 +15,7 @@ Reference for all 383 registered MCP commands. Registration does not imply that 
 - [Editor](#editor) (7 commands)
 - [Camera](#camera) (4 commands)
 - [History](#history) (2 commands)
-- [Query](#query) (18 commands)
+- [Query](#query) (19 commands)
 - [Runtime](#runtime) (15 commands)
 - [Asset](#asset) (5 commands)
 - [Scripting](#scripting) (15 commands)
@@ -48,6 +48,7 @@ Reference for all 383 registered MCP commands. Registration does not imply that 
 - [Localization](#localization) (4 commands)
 - [Economy](#economy) (1 commands)
 - [Cutscene](#cutscene) (5 commands)
+- [Design](#design) (13 commands)
 
 ---
 
@@ -1864,6 +1865,27 @@ Compare a performance report (default: latest) with a baseline (default: pinned)
 ```
 
 Scope: `performance:read` | Token cost: 0
+
+---
+
+### `brief_get`
+
+Read the game brief: the plan of the game that the creator edits in the Game Brief panel (what it is about, its systems, scenes, entities, assets, feel, constraints and open questions). Returns its issues and all of it, with the id of every part. Read it before you change it. The answer for a big brief is cut off: then read it in parts. The entities of a brief are planned; they are not the objects in the open scene.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `part` | `"systems"` \| `"scenes"` \| `"assetManifest"` | No | Only this part. 'scenes' has the number of entities in place of the entities. |
+| `sceneId` | string | No | Only this scene of the brief, with its entities |
+
+**Example:**
+```json
+{
+  "command": "brief_get",
+  "params": {}
+}
+```
+
+Scope: `scene:read` | Token cost: 0
 
 ---
 
@@ -9058,6 +9080,311 @@ Permanently delete a cutscene from the project. If the deleted cutscene is curre
   "command": "delete_cutscene",
   "params": {
     "cutsceneId": "my_cutsceneId"
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+## Design
+
+### `brief_create`
+
+Start a game brief in a project that has none. It has one system and one scene, which you then change with brief_upsert_system and brief_upsert_scene.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `title` | string | No | Title of the game |
+| `description` | string | No | What the game is about |
+| `projectType` | `"2d"` \| `"3d"` | No | 2D or 3D (default 3d) |
+
+**Example:**
+```json
+{
+  "command": "brief_create",
+  "params": {}
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_delete`
+
+Delete the whole game brief. The creator can undo it in the Game Brief panel.
+
+**Example:**
+```json
+{
+  "command": "brief_delete",
+  "params": {}
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_set_fields`
+
+Change what the game brief says about the game as a whole. Send only what changes. 
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `title` | string | No | Title of the game |
+| `description` | string | No | What the game is about |
+| `projectType` | `"2d"` \| `"3d"` | No | 2D or 3D |
+| `styleDirective` | string | No | How the game looks |
+| `completionMode` | `"win"` \| `"endless"` \| `"sandbox"` \| `"narrative"` | No | How the game ends. win: has a goal. endless: score or survival. sandbox: no goal. narrative: ends with its story. |
+| `feelDirective` | object | No | How the game feels. Only the given parts change. |
+
+**Example:**
+```json
+{
+  "command": "brief_set_fields",
+  "params": {}
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_upsert_system`
+
+Add a system to the game brief, or change one. A system says how the game plays. Send only what changes. A new one needs category and type.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `id` | string | No | Id of the system to change, from brief_get. Leave it out to add a new one. |
+| `category` | `"movement"` \| `"input"` \| `"camera"` \| `"world"` \| `"challenge"` \| `"entities"` \| `"progression"` \| `"feedback"` \| `"narrative"` \| `"audio"` \| `"visual"` \| `"physics"` | No | Kind of system |
+| `type` | string | No | How it works, in a word or two, such as 'walk' or 'follow'. Never a genre. |
+| `config` | object | No | Free settings, such as { "speed": 5 }. Replaces the settings. |
+| `priority` | `"core"` \| `"secondary"` \| `"polish"` | No | How much the game needs it (default core) |
+| `dependsOn` | string[] | No | Systems that it needs first. Replaces the list. |
+
+**Example:**
+```json
+{
+  "command": "brief_upsert_system",
+  "params": {}
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_remove_system`
+
+Remove a system from the game brief. The last one cannot be removed.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `id` | string | Yes | Id of the system, from brief_get |
+
+**Example:**
+```json
+{
+  "command": "brief_remove_system",
+  "params": {
+    "id": "my_id"
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_upsert_scene`
+
+Add a scene to the game brief, or change one. Send only what changes. A new one needs a name. Its entities are changed with brief_upsert_entity.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `id` | string | No | Id of the scene to change, from brief_get. Leave it out to add a new one. |
+| `name` | string | No | Name, different from every other scene |
+| `purpose` | string | No | What the scene is for |
+| `systems` | string[] | No | Systems at work in it. Replaces the list. |
+| `transitions` | object[] | No | Ways to other scenes. Replaces the list. |
+
+**Example:**
+```json
+{
+  "command": "brief_upsert_scene",
+  "params": {}
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_remove_scene`
+
+Remove a scene and its entities from the game brief. The last one cannot be removed.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `id` | string | Yes | Id of the scene, from brief_get |
+
+**Example:**
+```json
+{
+  "command": "brief_remove_scene",
+  "params": {
+    "id": "my_id"
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_upsert_entity`
+
+Add an entity to a scene of the game brief, or change one. Send only what changes. A new one needs name and role.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `sceneId` | string | Yes | Id of the brief's scene that the entity is in, from brief_get |
+| `id` | string | No | Id of the entity to change, from brief_get. Leave it out to add a new one. |
+| `name` | string | No | Name |
+| `role` | `"player"` \| `"enemy"` \| `"npc"` \| `"decoration"` \| `"trigger"` \| `"interactable"` \| `"projectile"` | No | What it is in the game |
+| `systems` | string[] | No | Systems that it is part of. Replaces the list. |
+| `appearance` | string | No | How it looks. 'primitive:' with cube, sphere, plane, cylinder, cone, torus or capsule gives it that shape. |
+| `behavior` | `"chase"` \| `"patrol"` \| `"flee"` \| `"idle"` \| `"projectile_fire"` \| `"null"` | No | What it does by itself. null for nothing. |
+
+**Example:**
+```json
+{
+  "command": "brief_upsert_entity",
+  "params": {
+    "sceneId": "my_sceneId"
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_remove_entity`
+
+Remove an entity from a scene of the game brief.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `sceneId` | string | Yes | Id of the brief's scene that the entity is in, from brief_get |
+| `id` | string | Yes | Id of the entity, from brief_get |
+
+**Example:**
+```json
+{
+  "command": "brief_remove_entity",
+  "params": {
+    "sceneId": "my_sceneId",
+    "id": "my_id"
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_upsert_asset`
+
+Add an asset that the game needs to the game brief, or change one. Send only what changes. A new one needs type, description and fallback. This plans the asset and does not generate it.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `id` | string | No | Id of the asset to change, from brief_get. Leave it out to add a new one. |
+| `type` | `"3d-model"` \| `"texture"` \| `"sound"` \| `"music"` \| `"voice"` \| `"sprite"` | No | Kind of asset |
+| `description` | string | No | What it is |
+| `entityRef` | string,null | No | Name of the entity that it is for. null for none. |
+| `styleDirective` | string | No | How it looks or sounds |
+| `priority` | `"required"` \| `"nice-to-have"` | No | required: the game is not built without it, and assets cannot be made while it is built. nice-to-have (default): the stand-in is used. |
+| `fallback` | string | No | Stand-in until the asset exists: 'primitive:' or 'builtin:' and a name in small letters, such as primitive:sphere |
+
+**Example:**
+```json
+{
+  "command": "brief_upsert_asset",
+  "params": {}
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_remove_asset`
+
+Remove an asset from the game brief.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `id` | string | Yes | Id of the asset, from brief_get |
+
+**Example:**
+```json
+{
+  "command": "brief_remove_asset",
+  "params": {
+    "id": "my_id"
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_set_constraints`
+
+Add, change or remove one constraint of the game brief: what the game must have, or must not have. It is refused when the constraint at that index is not the expected one.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `index` | integer | Yes | Place in the list, counted from 0. One past the end adds a constraint. |
+| `expected` | string | No | The constraint that is there now, word for word. Leave it out to add one. |
+| `text` | string | No | The new text. Leave it out to remove the constraint. |
+
+**Example:**
+```json
+{
+  "command": "brief_set_constraints",
+  "params": {
+    "index": 1
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `brief_resolve_decision`
+
+Settle an open question of the game brief after the creator has answered it. Never answer for them.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `id` | string | Yes | Id of the open decision, from brief_get |
+| `option` | string | No | The answer, word for word one of its options. It is written to the place the question is about. Leave it out to drop the question and keep the brief as it is. |
+
+**Example:**
+```json
+{
+  "command": "brief_resolve_decision",
+  "params": {
+    "id": "my_id"
   }
 }
 ```

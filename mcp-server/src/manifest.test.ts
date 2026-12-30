@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import manifest from '../manifest/commands.json';
 
 const EXPECTED_CATEGORIES = [
-  'animation', 'asset', 'audio', 'camera', 'compound', 'cutscene', 'dialogue',
+  'animation', 'asset', 'audio', 'camera', 'compound', 'cutscene', 'design', 'dialogue',
   'docs', 'economy', 'editor', 'environment', 'export', 'game_cameras',
   'game_components', 'generation', 'history', 'lighting', 'localization',
   'materials', 'mesh', 'modeling', 'particles', 'performance', 'physics2d',
@@ -75,6 +75,11 @@ const DESTRUCTIVE_RULE_EXEMPT: Record<string, string> = {
 const EXPECTED_DESTRUCTIVE_COMMANDS = [
   'apply_script_template',
   'attach_script_to_entity',
+  'brief_delete',
+  'brief_remove_asset',
+  'brief_remove_entity',
+  'brief_remove_scene',
+  'brief_remove_system',
   'clear_tiles',
   'clear_world',
   'configure_game_mechanics',
