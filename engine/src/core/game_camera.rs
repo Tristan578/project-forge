@@ -510,8 +510,7 @@ impl Plugin for GameCameraPlugin {
             // and a slider would jump back to its last value.
             .add_systems(Update, (
                 apply_remove_game_camera_requests,
-                apply_set_game_camera_requests,
-                apply_set_active_game_camera_requests,
+                apply_set_game_camera_requests.pipe(apply_set_active_game_camera_requests),
             ).chain().in_set(PlayCommandSet).before(ResyncDrainSet))
             .configure_sets(Update, PlayCommandSet.before(ModeRestoreSet))
             .add_systems(Update, report_cameras_after_stop.after(ModeRestoreSet).before(ComponentResyncSet));
@@ -537,6 +536,9 @@ type GameCameraRow = (
 /// browser hears about it through [`ComponentResync`], as it does for undo.
 ///
 /// Only edits are undo steps. What a running game does to a camera, Stop reverts.
+///
+/// Returns the camera whose undo step this frame wrote last, for
+/// [`apply_set_active_game_camera_requests`].
 fn apply_set_game_camera_requests(
     mut pending: ResMut<PendingCommands>,
     mut entity_query: Query<GameCameraRow>,
@@ -544,12 +546,13 @@ fn apply_set_game_camera_requests(
     mut history: ResMut<HistoryStack>,
     mut idle_frames: Local<u32>,
     mut commands: Commands,
-) {
+) -> Option<String> {
     let requests: Vec<_> = pending.set_game_camera_requests.drain(..).collect();
     if requests.is_empty() {
         *idle_frames = idle_frames.saturating_add(1);
-        return;
+        return None;
     }
+    let mut step_of = None;
     let mut in_stream = *idle_frames < CAMERA_STREAM_GAP_FRAMES;
     *idle_frames = 0;
 
@@ -611,20 +614,25 @@ fn apply_set_game_camera_requests(
                     entity_id: request.entity_id.clone(),
                     old_camera,
                     new_camera: Some(camera.clone()),
-                    removed_active: false,
+                    active: None,
                 });
             }
             in_stream = true;
+            step_of = Some(request.entity_id.clone());
         }
         pending.queue_component_resync(ComponentResync::GameCamera {
             entity_id: request.entity_id,
             data: Some(camera),
         });
     }
+    step_of
 }
 
 /// Make one entity the active game camera, or none.
+///
+/// Whoever adds a camera sends both commands at once, and takes both back with one undo.
 fn apply_set_active_game_camera_requests(
+    In(just_set): In<Option<String>>,
     mut pending: ResMut<PendingCommands>,
     entity_query: Query<(Entity, &EntityId)>,
     active_query: Query<(Entity, &EntityId), With<ActiveGameCamera>>,
@@ -659,7 +667,12 @@ fn apply_set_active_game_camera_requests(
     }
 
     if old_id != request.entity_id && mode.is_edit() {
-        history.push(UndoableAction::ActiveGameCameraChange { old_id, new_id: request.entity_id.clone() });
+        let one_step = just_set.is_some_and(|id| {
+            request.entity_id.as_ref() == Some(&id) && history.activate_with_camera_change(&id, &old_id)
+        });
+        if !one_step {
+            history.push(UndoableAction::ActiveGameCameraChange { old_id, new_id: request.entity_id.clone() });
+        }
     }
     pending.queue_component_resync(ComponentResync::ActiveGameCamera { entity_id: request.entity_id });
 }
@@ -690,7 +703,7 @@ fn apply_remove_game_camera_requests(
                 entity_id: request.entity_id.clone(),
                 old_camera: Some(camera.clone()),
                 new_camera: None,
-                removed_active: active,
+                active: active.then(|| (Some(request.entity_id.clone()), None)),
             });
         }
         pending.queue_component_resync(ComponentResync::GameCamera { entity_id: request.entity_id, data: None });
@@ -1848,8 +1861,7 @@ mod history_tests {
                 .add_message::<SelectionChangedEvent>()
                 .add_systems(Update, (
                     apply_remove_game_camera_requests,
-                    apply_set_game_camera_requests,
-                    apply_set_active_game_camera_requests,
+                    apply_set_game_camera_requests.pipe(apply_set_active_game_camera_requests),
                     apply_delete_requests,
                     apply_undo_requests,
                     apply_redo_requests,
@@ -2082,6 +2094,40 @@ mod history_tests {
         assert!(!editor.app.world().resource::<HistoryStack>().can_redo());
         editor.undo();
         assert_eq!(editor.cameras(), (on("a", 1.0), None));
+    }
+
+    /// The Smart Camera panel and the assistant send both commands at once (#10617).
+    #[test]
+    fn adding_a_camera_and_activating_it_is_one_step() {
+        let mut editor = Editor::new();
+        editor.set("a", 10.0);
+        editor.activate(Some("a"));
+        let before = editor.cameras();
+        editor.step(|p| {
+            p.set_game_camera_requests.push(SetGameCameraRequest { entity_id: "b".into(), mode: top_down(30.0), target_entity: None });
+            p.set_active_game_camera_requests.push(SetActiveGameCameraRequest { entity_id: Some("b".into()) });
+        });
+        let after = editor.cameras();
+        assert_eq!(after.1.as_deref(), Some("b"));
+
+        editor.undo();
+        assert_eq!(editor.cameras(), before);
+        editor.redo();
+        assert_eq!(editor.cameras(), after);
+        assert_eq!(editor.undo_steps(), 3);
+    }
+
+    #[test]
+    fn activating_a_camera_does_not_join_a_step_of_an_earlier_frame() {
+        let mut editor = Editor::new();
+        editor.set("a", 10.0);
+        // The same settings again: nothing changed, so this frame has no step to join.
+        editor.step(|p| {
+            p.set_game_camera_requests.push(SetGameCameraRequest { entity_id: "a".into(), mode: top_down(10.0), target_entity: None });
+            p.set_active_game_camera_requests.push(SetActiveGameCameraRequest { entity_id: Some("a".into()) });
+        });
+        editor.undo();
+        assert_eq!(editor.cameras(), (on("a", 10.0), None));
     }
 
     #[test]

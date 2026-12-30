@@ -2367,24 +2367,22 @@ fn execute_undo(
                 }
             }
         }
-        UndoableAction::GameCameraChange { entity_id, old_camera, removed_active, .. } => {
+        UndoableAction::GameCameraChange { entity_id, old_camera, active, .. } => {
             if query.iter().any(|row| &row.1 .0 == entity_id) {
-                let (id, camera, was_active) = (entity_id.clone(), old_camera.clone(), *removed_active);
+                let (id, camera, active) = (entity_id.clone(), old_camera.clone(), active.clone().map(|(before, _)| before));
+                let active_after_undo = active.clone();
                 commands.queue(move |world: &mut World| {
                     super::game_camera::write_camera(world, &id, camera);
-                    if was_active {
-                        super::game_camera::write_active_camera(world, Some(&id));
+                    if let Some(active) = active {
+                        super::game_camera::write_active_camera(world, active.as_deref());
                     }
                 });
                 queue_resync(
                     ComponentResync::GameCamera { entity_id: entity_id.clone(), data: old_camera.clone() },
                     "undo",
                 );
-                if *removed_active {
-                    queue_resync(
-                        ComponentResync::ActiveGameCamera { entity_id: Some(entity_id.clone()) },
-                        "undo",
-                    );
+                if let Some(entity_id) = active_after_undo {
+                    queue_resync(ComponentResync::ActiveGameCamera { entity_id }, "undo");
                 }
             }
         }
@@ -2911,24 +2909,22 @@ fn execute_redo(
                 }
             }
         }
-        UndoableAction::GameCameraChange { entity_id, new_camera, removed_active, .. } => {
+        UndoableAction::GameCameraChange { entity_id, new_camera, active, .. } => {
             if query.iter().any(|row| &row.1 .0 == entity_id) {
-                let (id, camera, was_active) = (entity_id.clone(), new_camera.clone(), *removed_active);
+                let (id, camera, active) = (entity_id.clone(), new_camera.clone(), active.clone().map(|(_, after)| after));
+                let active_after_redo = active.clone();
                 commands.queue(move |world: &mut World| {
                     super::game_camera::write_camera(world, &id, camera);
-                    if was_active {
-                        super::game_camera::write_active_camera(world, None);
+                    if let Some(active) = active {
+                        super::game_camera::write_active_camera(world, active.as_deref());
                     }
                 });
                 queue_resync(
                     ComponentResync::GameCamera { entity_id: entity_id.clone(), data: new_camera.clone() },
                     "redo",
                 );
-                if *removed_active {
-                    queue_resync(
-                        ComponentResync::ActiveGameCamera { entity_id: None },
-                        "redo",
-                    );
+                if let Some(entity_id) = active_after_redo {
+                    queue_resync(ComponentResync::ActiveGameCamera { entity_id }, "redo");
                 }
             }
         }

@@ -515,8 +515,9 @@ pub enum UndoableAction {
         entity_id: String,
         old_camera: Option<GameCameraData>,
         new_camera: Option<GameCameraData>,
-        /// Removing a camera also takes the active flag. Undo gives it back.
-        removed_active: bool,
+        /// The active camera before and after, if this step changed that too: removing
+        /// the active camera, or setting a camera and activating it at once.
+        active: Option<(Option<String>, Option<String>)>,
     },
 
     /// Another camera, or none, became the active game camera.
@@ -663,6 +664,21 @@ impl HistoryStack {
         // Enforce max size
         while self.undo_stack.len() > self.max_size {
             self.undo_stack.remove(0);
+        }
+    }
+
+    /// Make activating a camera a part of the step that has just set it (#10617).
+    /// Returns `false` when that step is not the newest one.
+    pub fn activate_with_camera_change(&mut self, camera_id: &str, old_id: &Option<String>) -> bool {
+        match self.undo_stack.last_mut() {
+            Some(UndoableAction::GameCameraChange { entity_id, new_camera: Some(_), active, .. })
+                if entity_id == camera_id =>
+            {
+                let before = active.take().map_or(old_id.clone(), |(before, _)| before);
+                *active = Some((before, Some(camera_id.to_string())));
+                true
+            }
+            _ => false,
         }
     }
 
