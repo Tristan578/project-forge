@@ -10429,7 +10429,7 @@
             },
             "minItems": 2,
             "maxItems": 2,
-            "description": "Width and height [w, h]"
+            "description": "Width and height [w, h] in world units, before the scale of the object. When left out, as large as the object"
           },
           "radius": {
             "type": "number",

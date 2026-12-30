@@ -3,7 +3,6 @@
 import { useCallback, useId } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { useEditorStore, type Physics2dData } from '@/stores/editorStore';
-import { defaultPhysics2dData } from '@/lib/physics/physics2dPayload';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
@@ -103,17 +102,11 @@ export function Physics2dInspector() {
   const handleToggleEnabled = useCallback(
     (enabled: boolean) => {
       if (primaryId) {
-        if (enabled && !physics2d) {
-          // The shared factory, never a local copy of the table: this one had
-          // already drifted to `colliderShape: 'auto'` against the engine's
-          // `Box`, so ticking the box showed a shape the simulation never used
-          // (PF-1167).
-          updatePhysics2d(primaryId, defaultPhysics2dData());
-        }
+        // For an object without 2D physics, the engine reports back the collider that fits it.
         togglePhysics2d(primaryId, enabled);
       }
     },
-    [primaryId, physics2d, updatePhysics2d, togglePhysics2d]
+    [primaryId, togglePhysics2d]
   );
 
   const handleRemove = useCallback(async () => {

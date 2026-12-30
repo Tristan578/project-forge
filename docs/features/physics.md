@@ -52,6 +52,10 @@ SpawnForge uses the Rapier physics engine for real-time 3D physics. Physics runs
 
 Every shape is as large as the object, imported models included.
 
+### In 2D
+
+Tick **2D Physics** and an object gets a collider of its own shape and size: a box as large as its picture, a circle for a ball, a capsule for a capsule. The size of a picture, the size of a collider and all positions are in the same world units, and the scale of the object stretches its collider with it. If you change the size of the picture later, change the size of the collider too.
+
 ## Physics Properties
 
 | Property | Range | Description |

@@ -66,9 +66,6 @@ pub struct TilemapRenderState {
 #[derive(Component)]
 pub struct AtlasLayoutHandle(pub Handle<TextureAtlasLayout>);
 
-/// Default pixel size for sprites that have no texture and no explicit custom_size.
-const DEFAULT_SPRITE_SIZE: f32 = 64.0;
-
 /// Convert our SpriteAnchor enum to Bevy's Anchor constant.
 /// In Bevy 0.17+, Anchor variants are UPPER_CASE associated constants.
 fn to_bevy_anchor(anchor: &SpriteAnchor) -> Anchor {
@@ -256,15 +253,6 @@ pub(super) fn sync_sprite_rendering(
             .as_ref()
             .and_then(|s| s.texture_atlas.clone());
 
-        // Default sprite size: if no texture and no custom_size, use 64x64
-        let effective_custom_size = if sprite_data.custom_size.is_some() {
-            sprite_data.custom_size.map(|s| Vec2::new(s[0], s[1]))
-        } else if sprite_data.texture_asset_id.is_none() {
-            Some(Vec2::new(DEFAULT_SPRITE_SIZE, DEFAULT_SPRITE_SIZE))
-        } else {
-            None
-        };
-
         // Build and insert/update the Bevy Sprite component
         // In Bevy 0.17+, Anchor is a separate required component on Sprite.
         let bevy_sprite = Sprite {
@@ -277,7 +265,7 @@ pub(super) fn sync_sprite_rendering(
             ),
             flip_x: sprite_data.flip_x,
             flip_y: sprite_data.flip_y,
-            custom_size: effective_custom_size,
+            custom_size: sprite_data.fixed_size(),
             texture_atlas: existing_atlas,
             ..default()
         };

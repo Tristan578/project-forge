@@ -596,7 +596,7 @@ describe('handlers2d tilemap edge cases', () => {
 describe('handlers2d physics2d edge cases', () => {
   describe('set_physics2d', () => {
     it('sets physics with all params', async () => {
-      const { result, store } = await invoke('set_physics2d', {
+      const { result, store, dispatch } = await invoke('set_physics2d', {
         entityId: 'e1',
         bodyType: 'dynamic',
         colliderShape: 'circle',
@@ -609,7 +609,11 @@ describe('handlers2d physics2d edge cases', () => {
         lockRotation: true,
       });
       expect(result.success).toBe(true);
-      expect(store.setPhysics2d).toHaveBeenCalledWith('e1', expect.any(Object), true);
+      expect(store.togglePhysics2d).toHaveBeenCalledWith('e1', true);
+      expect(dispatch).toHaveBeenCalledWith(
+        'update_physics_2d',
+        expect.objectContaining({ entityId: 'e1', colliderShape: 'circle', radius: 0.5, isSensor: false }),
+      );
     });
 
     it('rejects invalid body type', async () => {
@@ -620,29 +624,16 @@ describe('handlers2d physics2d edge cases', () => {
       expect(result.success).toBe(false);
     });
 
-    it('falls back to real defaults for an inherited-key entityId', async () => {
-      // The `?? defaultPhysics2dData()` fallback never fired for '__proto__',
-      // because the bare read returned truthy `Object.prototype`. Spreading that
-      // contributes nothing (its properties are non-enumerable), so the payload
-      // was the request's own fields with every other field ABSENT — and
-      // `set_physics_2d` is a full replace (PF-1167).
-      const { result: proto, store: protoStore } = await invoke('set_physics2d', {
-        entityId: '__proto__',
-        bodyType: 'static',
-      });
-      const { result: fresh, store: freshStore } = await invoke('set_physics2d', {
-        entityId: 'never-seen',
-        bodyType: 'static',
-      });
-      expect(proto.success).toBe(true);
-      expect(fresh.success).toBe(true);
-
-      const protoPayload = vi.mocked(protoStore.setPhysics2d).mock.calls[0][1];
-      const freshPayload = vi.mocked(freshStore.setPhysics2d).mock.calls[0][1];
-      // An unknown id is an unknown id, whatever it is named.
-      expect(protoPayload).toEqual(freshPayload);
-      // And the defaults are really there, rather than both being near-empty.
-      expect(Object.keys(protoPayload as object).length).toBeGreaterThan(1);
+    it('takes an inherited-key entityId for an object without physics', async () => {
+      // The bare read `store.physics2d['__proto__']` returned truthy `Object.prototype`, which
+      // counted as existing physics, and the payload was a full replace with nearly every field
+      // absent (PF-1167). An unknown id is an unknown id, whatever it is named.
+      for (const entityId of ['__proto__', 'never-seen']) {
+        const { result, store, dispatch } = await invoke('set_physics2d', { entityId, bodyType: 'static' });
+        expect(result.success).toBe(true);
+        expect(store.setPhysics2d).not.toHaveBeenCalled();
+        expect(dispatch).toHaveBeenCalledWith('update_physics_2d', { entityId, bodyType: 'static' });
+      }
     });
   });
 
