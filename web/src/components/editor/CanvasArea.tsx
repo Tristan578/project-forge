@@ -78,6 +78,8 @@ export function CanvasArea() {
     else if (engineMode === 'paused') pauseGameSounds();
     else stopGameSounds();
   }, [engineMode]);
+  // Leaving the editor changes no mode, and the music would play on in the dashboard.
+  useEffect(() => stopGameSounds, []);
 
   // Build key→action map from customizable registry (re-reads on each render
   // so localStorage changes take effect immediately)

@@ -137,6 +137,14 @@ describe('CanvasArea', () => {
     expect(stopGameSounds).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['play', 'paused'])('ends the sounds of a game when the editor is left in mode %s (#10673)', (engineMode) => {
+    mockEditorStore({ engineMode });
+    const { unmount } = render(<CanvasArea />);
+    expect(stopGameSounds).not.toHaveBeenCalled();
+    unmount();
+    expect(stopGameSounds).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the Getting Started list while editing, and gives the view to the game in Play (#10805)', () => {
     mockEditorStore();
     const { getByText, rerender } = render(<CanvasArea />);
