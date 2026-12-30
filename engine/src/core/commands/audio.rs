@@ -68,6 +68,7 @@ struct SetAudioPayload {
     rolloff_factor: Option<f32>,
     autoplay: Option<bool>,
     bus: Option<String>,
+    clip: Option<serde_json::Value>,
 }
 
 /// Handle set_audio command.
@@ -87,6 +88,7 @@ fn handle_set_audio(payload: serde_json::Value) -> super::CommandResult {
         rolloff_factor: data.rolloff_factor,
         autoplay: data.autoplay,
         bus: data.bus,
+        clip: data.clip,
     };
 
     if queue_audio_update_from_bridge(update) {
@@ -426,6 +428,13 @@ mod tests {
         let result = dispatch(command, &payload).expect("known audio command");
         assert!(result.is_ok(), "audio command failed: {:?}", result);
         pending
+    }
+
+    #[test]
+    fn set_audio_takes_the_edit_of_a_sound_along() {
+        let clip = json!({ "sourceAssetId": "beep", "trimEndSec": 0.5 });
+        let pending = run_with_queue("set_audio", json!({ "entityId": "speaker", "clip": clip }));
+        assert_eq!(pending.audio_updates[0].clip, Some(clip));
     }
 
     #[test]

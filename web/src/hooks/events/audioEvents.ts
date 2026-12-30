@@ -4,6 +4,7 @@
 
 import { useEditorStore, type ScriptData, type AudioData, type AudioBusDef, type ReverbZoneData, type ReverbShape, type InputBinding, type InputPreset, type AssetMetadata } from '@/stores/editorStore';
 import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
+import { readClipField } from '@/lib/audio/sceneAudioManifest';
 import { castPayload, type SetFn, type GetFn } from './types';
 
 export function handleAudioEvent(
@@ -53,6 +54,7 @@ export function handleAudioEvent(
           rolloffFactor?: number;
           autoplay?: boolean;
           bus?: string;
+          clip?: unknown;
         } | null;
       }>(data);
       const { entityId } = payload;
@@ -71,6 +73,7 @@ export function handleAudioEvent(
           rolloffFactor: source.rolloffFactor ?? 1,
           autoplay: source.autoplay ?? false,
           bus: source.bus ?? 'sfx',
+          ...readClipField(source.clip),
         }
         : null;
       useEditorStore.getState().setEntityAudio(entityId, audio);

@@ -36,6 +36,7 @@ pub(super) fn apply_audio_updates(
                 // Merge partial update with existing data or defaults
                 let base = current_audio.cloned().unwrap_or_default();
                 let new_audio = AudioData {
+                    clip: base.updated_clip(update.asset_id.as_ref(), update.clip),
                     asset_id: update.asset_id.or(base.asset_id),
                     volume: update.volume.unwrap_or(base.volume),
                     pitch: update.pitch.unwrap_or(base.pitch),

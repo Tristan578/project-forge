@@ -10,6 +10,7 @@
 import type { CompletionMode } from '@/lib/playMode/completionMode';
 export { COMPLETION_MODES, DEFAULT_COMPLETION_MODE } from '@/lib/playMode/completionMode';
 export type { CompletionMode } from '@/lib/playMode/completionMode';
+import type { AudioClipDocument } from '@/lib/audio/audioClipDocument';
 
 // Scene node data matching Rust's SceneNodeData struct
 export interface SceneNode {
@@ -568,6 +569,8 @@ export interface AudioData {
   rolloffFactor: number;
   autoplay: boolean;
   bus: string;
+  /** The edit of the sound: trim, gain, fades and loop. Without it, the sound plays as it is. */
+  clip?: AudioClipDocument;
 }
 
 export type ReverbShape =

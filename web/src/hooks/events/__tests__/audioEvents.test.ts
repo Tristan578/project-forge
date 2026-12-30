@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { createAudioClipDocument } from '@/lib/audio/audioClipDocument';
 import { createMockSetGet, createMockActions, type StoreState } from './eventTestUtils';
 
 // Mock the editor store module
@@ -191,6 +192,14 @@ describe('handleAudioEvent', () => {
       // The engine emits this for whichever entity changed, so the Web Audio
       // node is rebuilt for that entity rather than for the selected one.
       expect(vi.mocked(syncEntityAudioInstance)).toHaveBeenCalledWith('entity-audio-1', audio);
+    });
+
+    it('keeps the edit of the sound, and drops one it cannot read (#10010)', () => {
+      const clip = createAudioClipDocument({ sourceAssetId: 'a', sourceHash: '', durationSec: 2, sampleRate: 48000 });
+      for (const [sent, kept] of [[clip, { clip }], [{ ...clip, gainDb: 900 }, {}]] as const) {
+        handleAudioEvent('AUDIO_CHANGED', { entityId: 'e', audio: { assetId: 'a', clip: sent } }, mockSetGet.set, mockSetGet.get);
+        expect(actions.setEntityAudio).toHaveBeenLastCalledWith('e', { assetId: 'a', ...DEFAULTS, ...kept });
+      }
     });
 
     it('fills in defaults for missing optional fields', () => {
