@@ -3,16 +3,15 @@
  * and Stop ends them all (#10673). If the browser blocks sound until a click or a key,
  * `audioManager` waits for one and the sounds that were started begin then.
  */
-import { useEditorStore } from '@/stores/editorStore';
+import { useEditorStore, type EditorState } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from './audioManager';
 
 let running = false;
 /** The music as its author set it up, by track. What a script sets up goes with the game. */
 let ownTracks: ReadonlyMap<string, Parameters<typeof audioManager.setAdaptiveMusic>> = new Map();
-/** The intensity and the segment that the inspector shows. */
-let ownIntensity = 0;
-let ownSegment = '';
+/** What the inspector shows of it. */
+let ownShown: Partial<Pick<EditorState, 'adaptiveMusicIntensity' | 'musicSegments' | 'currentMusicSegment'>> = {};
 
 type Sounds = Readonly<Record<string, AudioData>>;
 
@@ -32,8 +31,7 @@ function begin(sounds: Sounds): void {
 function end(sounds: Sounds): void {
   // A script can have changed the stems, the segment and the intensity. Setting music up starts it, so this comes first.
   for (const setup of ownTracks.values()) audioManager.setAdaptiveMusic(...setup);
-  useEditorStore.getState().setAdaptiveMusicIntensity(ownIntensity);
-  useEditorStore.getState().setCurrentMusicSegment(ownSegment);
+  useEditorStore.setState(ownShown);
   audioManager.stopAll();
   for (const trackId of audioManager.getAdaptiveTracks()) {
     if (!ownTracks.has(trackId)) audioManager.stopAdaptiveMusic(trackId);
@@ -53,7 +51,8 @@ export function startGameSounds(): void {
   }
   running = true;
   ownTracks = new Map(audioManager.getAdaptiveTracks().map((trackId) => [trackId, audioManager.getAdaptiveMusic(trackId)!]));
-  ({ adaptiveMusicIntensity: ownIntensity, currentMusicSegment: ownSegment } = useEditorStore.getState());
+  const { adaptiveMusicIntensity, musicSegments, currentMusicSegment } = useEditorStore.getState();
+  ownShown = { adaptiveMusicIntensity, musicSegments, currentMusicSegment };
   begin(soundsOfOpenScene());
 }
 

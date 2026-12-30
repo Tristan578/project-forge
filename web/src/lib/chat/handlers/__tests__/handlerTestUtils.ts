@@ -93,6 +93,7 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     audioSnapshots: {},
     setAdaptiveMusicIntensity: vi.fn(),
     setCurrentMusicSegment: vi.fn(),
+    setMusicSegments: vi.fn(),
     updateAudioBus: vi.fn(),
     setBusEffects: vi.fn(),
     saveAudioSnapshot: vi.fn(),

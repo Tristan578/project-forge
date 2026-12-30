@@ -83,7 +83,9 @@ Each bus can have effects: reverb, lowpass, highpass, compressor and delay.
 ```
 
 ## Music Segments
-A segment is a part of your music, like *calm* or *combat*, with one or more sounds of its own. Set the segments up once, then change between them with a crossfade. The first segment plays first:
+A segment is a part of your music, like *calm* or *combat*, with one or more sounds of its own. Set the segments up once, then change between them with a crossfade. The first segment plays first.
+
+In the Inspector, open **Adaptive Music**, give the segment a name, choose one of your sounds and click **Add segment**. Click a segment to hear the music change to it. The assistant can do the same, also with several stems in a segment:
 ```json
 {"command": "set_adaptive_music", "params": {"segments": [
   {"name": "calm", "stems": [{"name": "music", "assetId": "audio_calm"}]},
