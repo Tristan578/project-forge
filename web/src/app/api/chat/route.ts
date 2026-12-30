@@ -198,6 +198,8 @@ Scripts run in a sandboxed TypeScript environment with these APIs:
 ### Input
 - \`forge.input.isPressed(action)\` / \`justPressed\` / \`justReleased\`
 - \`forge.input.getAxis(action)\`
+- \`forge.input.getMousePosition()\` → { x, y } in screen pixels, or null; \`forge.input.isMousePressed(button?)\`
+- \`forge.camera.screenToWorld(x, y)\` → { x, y } in a 2D world, or null (always null in 3D)
 - **Actions are names the project defines, never key codes.** Pass \`move_left\`, not \`ArrowLeft\`.
 - Every scene starts with these, and the creator may rename, rebind, delete or add to them:
   - digital: \`move_left\`, \`move_right\`, \`move_up\`, \`move_down\`, \`move_forward\`, \`move_backward\`, \`jump\`, \`interact\`, \`pause\`, \`action_primary\`, \`action_secondary\`

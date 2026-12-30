@@ -64,6 +64,13 @@ if (forge.input.justReleased("shoot")) {
 
 // Axis value for analog input (-1 to 1)
 const steer = forge.input.getAxis("steer_left");  // Returns -1 when pressed, 0 when not
+
+// In a 2D game, move to where the player clicks
+const mouse = forge.input.getMousePosition();  // null while the mouse is not over the game
+if (mouse && forge.input.isMousePressed()) {
+  const point = forge.camera.screenToWorld(mouse.x, mouse.y);  // null in a 3D game
+  if (point) forge.setPosition(entityId, point.x, point.y, 0);
+}
 ```
 
 ## Tips

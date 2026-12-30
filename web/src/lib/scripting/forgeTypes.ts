@@ -87,6 +87,10 @@ declare namespace forge {
     function justReleased(action: string, player?: number): boolean;
     /** Get axis value (-1 to 1) for an optional local-player slot (0 = primary). */
     function getAxis(action: string, player?: number): number;
+    /** Where the mouse is, in pixels from the game's top left corner; null while it is not over the game */
+    function getMousePosition(): { x: number; y: number } | null;
+    /** Check if a mouse button is down ('left' if you name none) */
+    function isMousePressed(button?: 'left' | 'middle' | 'right'): boolean;
     /** Check if the current device supports touch input */
     function isTouchDevice(): boolean;
     /** Trigger haptic feedback (vibration pattern in ms) */
@@ -447,6 +451,8 @@ declare namespace forge {
     function getMode(): string;
     /** Set a camera property */
     function setProperty(property: string, value: number): void;
+    /** The point of a 2D world at a point of the screen, such as the mouse position; null in a 3D game */
+    function screenToWorld(x: number, y: number): { x: number; y: number } | null;
   }
 
   namespace dialogue {

@@ -5,6 +5,7 @@
 //! and per-frame `InputState` that future scripting systems can query.
 
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -290,6 +291,22 @@ pub struct InputState {
     pub actions: HashMap<String, ActionValue>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub players: HashMap<u8, HashMap<String, ActionValue>>,
+    #[serde(default)]
+    pub pointer: PointerState,
+}
+
+/// The mouse, and what a script needs to turn a point of the screen into one of the 2D world.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PointerState {
+    /// In CSS pixels from the game's top left corner. `None` while the mouse is not over the game.
+    pub position: Option<[f32; 2]>,
+    /// Whether the left, middle and right button are down.
+    pub pressed: [bool; 3],
+    /// In the 2D world: the game's top left corner, then the step of one pixel to the right, and of
+    /// one pixel down. Both steps are needed in full, because a camera can be turned.
+    /// `None` in a 3D game, where one point of the screen is a whole line in the world.
+    pub screen_to_world: Option<[[f32; 2]; 3]>,
 }
 
 impl InputState {
@@ -698,10 +715,48 @@ pub fn capture_input(
     }
 }
 
+/// See `PointerState`. Made anew each frame, so that nothing stale is left when the mouse leaves
+/// the game or the camera goes.
+pub fn capture_pointer(
+    mut input_state: ResMut<InputState>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    cameras: Query<(&Camera, &Projection, &GlobalTransform)>,
+) {
+    let window = window.single().ok();
+    input_state.pointer = PointerState {
+        position: window.and_then(Window::cursor_position).map(|at| at.to_array()),
+        // A click shorter than a frame counts for one, as a key does.
+        pressed: [MouseButton::Left, MouseButton::Middle, MouseButton::Right]
+            .map(|button| mouse.pressed(button) || mouse.just_pressed(button)),
+        screen_to_world: window.and_then(|window| {
+            cameras.iter().filter(|(camera, ..)| camera.is_active).find_map(|(_, projection, transform)| match projection {
+                Projection::Orthographic(view) => screen_to_world(view.area, window.size(), transform),
+                _ => None,
+            })
+        }),
+    };
+}
+
+/// @param `area` What the camera shows, in its own units, with y up.
+fn screen_to_world(area: Rect, screen: Vec2, camera: &GlobalTransform) -> Option<[[f32; 2]; 3]> {
+    if screen.min_element() <= 0.0 {
+        return None;
+    }
+    let step = area.size() / screen;
+    let turned = camera.affine().matrix3;
+    let basis = [
+        camera.transform_point(Vec3::new(area.min.x, area.max.y, 0.0)),
+        Vec3::from(turned.x_axis) * step.x,
+        Vec3::from(turned.y_axis) * -step.y,
+    ];
+    basis.iter().all(|v| v.is_finite()).then(|| basis.map(|v| [v.x, v.y]))
+}
+
 /// Without this, the first script tick of the next Play would report the keys that were
 /// down when the last game stopped (#10641).
 fn release_input_after_play(mode: Res<EngineMode>, mut input: ResMut<InputState>) {
-    if mode.is_edit() && !(input.actions.is_empty() && input.players.is_empty()) {
+    if mode.is_edit() && !(input.actions.is_empty() && input.players.is_empty() && input.pointer == PointerState::default()) {
         *input = InputState::default();
     }
 }
@@ -718,7 +773,7 @@ impl Plugin for InputPlugin {
         app.init_resource::<InputMap>()
             .init_resource::<InputState>()
             .configure_sets(Update, PlaySystemSet.run_if(in_play_mode).before(ModeRestoreSet))
-            .add_systems(Update, capture_input.in_set(PlaySystemSet))
+            .add_systems(Update, (capture_input, capture_pointer).in_set(PlaySystemSet))
             .add_systems(Update, release_input_after_play.in_set(ModeFollowSet));
     }
 }
@@ -1089,6 +1144,84 @@ mod tests {
         let input = app.world().resource::<InputState>();
         assert!(!input.is_action_active("jump") && !input.is_action_just_pressed("jump"));
         assert_eq!(input.get_axis("move_horizontal"), 0.0, "and it counts once");
+    }
+
+    /// Converts a point of the screen as `forge.camera.screenToWorld` does.
+    fn to_world([corner, right, down]: [[f32; 2]; 3], [x, y]: [f32; 2]) -> Vec2 {
+        Vec2::from(corner) + Vec2::from(right) * x + Vec2::from(down) * y
+    }
+
+    #[test]
+    fn a_point_of_the_screen_is_found_in_the_world_of_a_turned_camera() {
+        // 200 x 100 units on 400 x 200 pixels.
+        let area = Rect::new(-100.0, -50.0, 100.0, 50.0);
+        let screen = Vec2::new(400.0, 200.0);
+        let level = screen_to_world(area, screen, &GlobalTransform::from_xyz(10.0, 20.0, 999.9)).unwrap();
+        assert_eq!(to_world(level, [0.0, 0.0]), Vec2::new(-90.0, 70.0));
+        assert_eq!(to_world(level, [200.0, 100.0]), Vec2::new(10.0, 20.0));
+
+        // A quarter turn to the left: right on the screen is up in the world.
+        let turned = Transform::from_xyz(10.0, 20.0, 999.9).with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2));
+        let turned = screen_to_world(area, screen, &turned.into()).unwrap();
+        assert!(to_world(turned, [200.0, 100.0]).abs_diff_eq(Vec2::new(10.0, 20.0), 1e-3));
+        assert!(to_world(turned, [400.0, 100.0]).abs_diff_eq(Vec2::new(10.0, 120.0), 1e-3));
+        assert!(to_world(turned, [200.0, 0.0]).abs_diff_eq(Vec2::new(-40.0, 20.0), 1e-3));
+
+        assert_eq!(screen_to_world(area, Vec2::ZERO, &GlobalTransform::IDENTITY), None, "a window with no size");
+    }
+
+    #[test]
+    fn a_held_mouse_button_is_forgotten_after_play() {
+        let mut app = App::new();
+        app.insert_resource(EngineMode::Edit).init_resource::<InputState>().add_systems(Update, release_input_after_play);
+        app.world_mut().resource_mut::<InputState>().pointer.pressed[0] = true;
+        app.update();
+        assert_eq!(app.world().resource::<InputState>().pointer, PointerState::default());
+    }
+
+    /// What `scriptWorker.ts` reads. The bridge runs in a browser only, so its source stands in for it.
+    #[test]
+    fn scripts_get_the_pointer_with_every_frame() {
+        let pointer = PointerState { position: Some([1.0, 2.0]), pressed: [true, false, false], screen_to_world: None };
+        assert_eq!(
+            serde_json::to_value(pointer).unwrap(),
+            serde_json::json!({ "position": [1.0, 2.0], "pressed": [true, false, false], "screenToWorld": null })
+        );
+        let emitter = include_str!("../bridge/events.rs").split("pub fn emit_play_tick_delta(").nth(1).unwrap();
+        assert!(emitter.split("\n}\n").next().unwrap().contains("pointer: input_state.pointer.clone(),"));
+    }
+
+    #[test]
+    fn the_pointer_is_gone_when_the_mouse_or_the_camera_is() {
+        let mut app = App::new();
+        app.init_resource::<InputState>().init_resource::<ButtonInput<MouseButton>>().add_systems(Update, capture_pointer);
+        let window = app.world_mut().spawn((Window::default(), PrimaryWindow)).id();
+        let camera = app
+            .world_mut()
+            .spawn((Camera::default(), Projection::Orthographic(OrthographicProjection::default_2d()), GlobalTransform::IDENTITY))
+            .id();
+        // The 3D camera of the editor is still there in a 2D project, and switched off.
+        app.world_mut().spawn((Camera { is_active: false, ..default() }, Projection::default(), GlobalTransform::IDENTITY));
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+        let mut seen = |change: &mut dyn FnMut(&mut World)| {
+            change(app.world_mut());
+            app.update();
+            app.world().resource::<InputState>().pointer.clone()
+        };
+        let over = seen(&mut |world| {
+            world.get_mut::<Window>(window).unwrap().set_cursor_position(Some(Vec2::new(30.0, 40.0)));
+        });
+        assert_eq!((over.position, over.pressed), (Some([30.0, 40.0]), [false, false, true]));
+        assert!(over.screen_to_world.is_some());
+
+        let left = seen(&mut |world| world.get_mut::<Window>(window).unwrap().set_cursor_position(None));
+        assert_eq!(left.position, None);
+        assert!(left.screen_to_world.is_some());
+
+        // As in a 3D game.
+        let perspective = seen(&mut |world| *world.get_mut::<Projection>(camera).unwrap() = Projection::default());
+        assert_eq!(perspective.screen_to_world, None);
+        assert_eq!(seen(&mut |world| { world.despawn(camera); }).screen_to_world, None);
     }
 
     /// A PRESET APPLIED TO PLAYER 2 STAYS ON PLAYER 2.

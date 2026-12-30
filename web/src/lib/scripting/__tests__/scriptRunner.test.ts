@@ -15,7 +15,11 @@ import { startScriptRunner, WATCHDOG_TIMEOUT_MS, type ScriptRunnerHost, type Scr
 
 type Posted = Record<string, unknown> & { type: string };
 
-const inputState = { pressed: { jump: true }, justPressed: {}, justReleased: {}, axes: {} };
+const inputState = {
+  pressed: { jump: true }, justPressed: {}, justReleased: {}, axes: {},
+  // #10207
+  pointer: { position: [30, 40], pressed: [true, false, false], screenToWorld: [[-90, 70], [0.5, 0], [0, -0.5]] },
+};
 const frame = (entities: Record<string, unknown> = {}) => ({ entities, entityInfos: {}, inputState });
 
 /** A host such as the player's: its scripts come from the scene, and most calls have no answer. */
