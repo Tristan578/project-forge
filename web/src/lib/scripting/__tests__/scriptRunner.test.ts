@@ -19,7 +19,7 @@ const inputState = { pressed: { jump: true }, justPressed: {}, justReleased: {},
 const frame = (entities: Record<string, unknown> = {}) => ({ entities, entityInfos: {}, inputState });
 
 /** A host such as the player's: its scripts come from the scene, and most calls have no answer. */
-function setUp(changes: Partial<ScriptRunnerHost> = {}) {
+function setUp(changes: Partial<ScriptRunnerHost> = {}, game: Partial<ScriptRunnerHost['game']> = {}) {
   const posted: Posted[] = [];
   const worker = {
     onmessage: null as ((event: MessageEvent) => void) | null,
@@ -48,6 +48,7 @@ function setUp(changes: Partial<ScriptRunnerHost> = {}) {
       skeletons2d: () => ({}),
       tilemaps: () => ({}),
       physics2d: () => ({}),
+      ...game,
     },
     output,
     hasEnded: () => false,
@@ -94,6 +95,22 @@ describe('startScriptRunner', () => {
       groundedStates: { a: true }, sourceLocale: 'en', dialogueVariables: {},
     });
     expect(posted[1]).toEqual({ type: 'scene_info', currentScene: 'Main', allSceneNames: ['Main'] });
+  });
+
+  it('gives forge.tilemap the tiles and the terrain rules of every layer', () => {
+    const autotileRuleSets = [{ id: 'grass', name: 'Grass', neighbors: 'four' as const, rules: [], defaultTile: 1 }];
+    const layer = { name: 'Ground', tiles: [1, null], visible: true, opacity: 1, isCollision: false };
+    const { posted } = setUp({}, {
+      tilemaps: () => ({
+        map: {
+          tilesetAssetId: 't', tileSize: [16, 16], mapSize: [2, 1], origin: 'TopLeft',
+          layers: [layer, { ...layer, autotileRuleSets }],
+        },
+      }),
+    });
+    expect(posted[0].tilemapStates).toEqual({
+      map: { tileSize: [16, 16], mapSize: [2, 1], origin: 'TopLeft', layers: [{ tiles: [1, null] }, { tiles: [1, null], autotileRuleSets }] },
+    });
   });
 
   it('sends the engine\'s frames, merged from its deltas, and the time in the game without its pauses', async () => {

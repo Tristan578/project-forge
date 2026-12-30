@@ -188,7 +188,7 @@ export function resetScriptRegistries(): void {
 /** The tilemaps as `forge.tilemap` reads them. */
 const tilemapStates = (tilemaps: Record<string, TilemapData>) => Object.fromEntries(
   Object.entries(tilemaps).map(([id, { tileSize, mapSize, layers, origin }]) =>
-    [id, { tileSize, mapSize, layers: layers.map(({ tiles }) => ({ tiles })), origin }]),
+    [id, { tileSize, mapSize, layers: layers.map(({ tiles, autotileRuleSets }) => ({ tiles, autotileRuleSets })), origin }]),
 );
 
 /** Start the scripts of a game. One runner is one session: from Play to Stop. */

@@ -275,6 +275,17 @@ declare namespace forge {
       shape: 'none' | 'full' | 'halfTop' | 'halfBottom' | 'slopeLeft' | 'slopeRight',
       layer?: number,
     ): void;
+    /**
+     * Editor test-play only; unavailable in standalone HTML/ZIP scripts.
+     * Paint a region with a terrain: one of the layer's rule sets picks the tile
+     * of every cell from its neighbors, so edges and corners join. One command,
+     * one undo entry. Numbers are floored. Reads change after the next engine
+     * snapshot.
+     * @param ruleSetId Id of a rule set of the layer, as the Tilemap inspector shows it.
+     * @throws If a number is invalid, the region is empty or leaves the map, or
+     * the tilemap, layer or rule set does not exist.
+     */
+    function paintTerrain(tilemapId: string, x: number, y: number, w: number, h: number, ruleSetId: string, layer?: number): void;
     /** Convert world coordinates to tile coordinates */
     function worldToTile(tilemapId: string, worldX: number, worldY: number): [number, number];
     /** Convert tile coordinates to world coordinates */

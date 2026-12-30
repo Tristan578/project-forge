@@ -1217,6 +1217,43 @@ describe('scriptWorker', () => {
     }));
   });
 
+  const terrainMap = {
+    tileSize: [16, 16], mapSize: [4, 3], origin: 'TopLeft',
+    layers: [{ tiles: [] }, { tiles: [], autotileRuleSets: [{ id: 'grass' }] }],
+  };
+
+  it('paints a terrain region with one engine command', async () => {
+    const handler = await setupWorker();
+    await handler(initMsg(
+      [{ entityId: 'e1', enabled: true, source: 'function onStart() { forge.tilemap.paintTerrain("tm1", 1.9, 0, 3, 3, "grass", 1); }' }],
+      { tilemapStates: { tm1: terrainMap } },
+    ));
+    expect(pushedCommands()).toEqual([
+      { cmd: 'paint_terrain_region', entityId: 'tm1', layer: 1, x: 1, y: 0, width: 3, height: 3, ruleSetId: 'grass' },
+    ]);
+  });
+
+  it.each([
+    { call: 'paintTerrain("missing", 0, 0, 1, 1, "grass", 1)', error: 'rule set is unavailable' },
+    { call: 'paintTerrain("__proto__", 0, 0, 1, 1, "grass", 1)', error: 'rule set is unavailable' },
+    { call: 'paintTerrain("tm1", 0, 0, 1, 1, "grass", 9)', error: 'rule set is unavailable' },
+    { call: 'paintTerrain("tm1", 0, 0, 1, 1, "grass")', error: 'rule set is unavailable' },
+    { call: 'paintTerrain("tm1", 2, 0, 3, 1, "grass", 1)', error: 'inside the 4x3 map' },
+    { call: 'paintTerrain("tm1", 0, 1, 1, 3, "grass", 1)', error: 'inside the 4x3 map' },
+    { call: 'paintTerrain("tm1", 0, 0, 0, 1, "grass", 1)', error: 'at least one cell' },
+    { call: 'paintTerrain("tm1", -1, 0, 1, 1, "grass", 1)', error: 'must be >=' },
+  ])('rejects an invalid terrain request: $call', async ({ call, error }) => {
+    const handler = await setupWorker();
+    await handler(initMsg(
+      [{ entityId: 'e1', enabled: true, source: `function onStart() { forge.tilemap.${call}; }` }],
+      { tilemapStates: { tm1: terrainMap } },
+    ));
+    expect(pushedCommands()).toEqual([]);
+    expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: expect.stringContaining(error),
+    }));
+  });
+
   it('forge.tilemap.getCollisionShape reads authored shapes, defaults, and nulls (OP-04)', async () => {
     const handler = await setupWorker();
     // Distinct prefixes so each assertion pins WHICH call produced the value —

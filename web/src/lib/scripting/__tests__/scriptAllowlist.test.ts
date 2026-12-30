@@ -15,6 +15,10 @@ describe('script allowlist — tile collision shape', () => {
     expect(SCRIPT_ALLOWED_COMMANDS).toContain('set_tile_collision_shape');
   });
 
+  it('permits paint_terrain_region', () => {
+    expect(SCRIPT_ALLOWED_COMMANDS).toContain('paint_terrain_region');
+  });
+
   it('keeps the existing tilemap write commands alongside it', () => {
     for (const name of ['paint_tile', 'erase_tile', 'fill_tiles']) {
       expect(SCRIPT_ALLOWED_COMMANDS, name).toContain(name);
