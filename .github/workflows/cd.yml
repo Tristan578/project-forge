@@ -316,6 +316,33 @@ jobs:
       - run: npx vitest run
         working-directory: mcp-server
 
+  # The engine's own tests (#10837). build-wasm compiles the engine or takes over a build
+  # and tests nothing, and a deployment does not wait for CI on main. These are the
+  # commands of WASM Build in quality-gates.yml, without a cache: they took 4 to 5 minutes
+  # there, and the web tests beside them take 5 to 10 here.
+  test-engine:
+    name: Engine Tests
+    needs: [check-validated]
+    if: ${{ needs.check-validated.outputs.validated != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        with:
+          toolchain: stable
+
+      - name: Run native engine unit tests
+        working-directory: engine
+        run: cargo test --lib --features bevy/x11
+
+      - name: Run native engine unit tests (runtime)
+        working-directory: engine
+        run: cargo test --lib --features bevy/x11,runtime
+
   # Is this exact tree already proven by CI? (#9524)
   #
   # cd.yml does not CALL quality-gates.yml on a push to main -- quality-gates.yml
@@ -329,7 +356,7 @@ jobs:
   # means "these exact bytes already went green", never "this looks like the same
   # change". Everything that is not positive proof answers false and the full
   # block runs -- see scripts/ci-tree-already-validated.sh for the reasoning and
-  # scripts/__tests__/ci-tree-already-validated.test.sh for the sixteen ways it
+  # scripts/__tests__/ci-tree-already-validated.test.sh for the ways it
   # is required to fail closed.
   check-validated:
     name: Check Tree Already Validated
@@ -339,10 +366,15 @@ jobs:
       contents: read
       pull-requests: read
       checks: read
+      # On which commits of main CI passed.
+      actions: read
     outputs:
       validated: ${{ steps.check.outputs.validated }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit below this one has to have passed as well (#10837).
+          fetch-depth: 2
 
       - name: Look for a CI run that already validated this tree
         id: check
@@ -1129,7 +1161,7 @@ jobs:
     timeout-minutes: 15
     # Workflow-only pushes still validate the pipeline, but must not spend a web
     # deployment. Manual production promotions bypass this staging job below.
-    needs: [lint, typecheck, test-web, test-mcp, build-wasm, e2e, security, upload-wasm-cdn, check-validated, check-changes]
+    needs: [lint, typecheck, test-web, test-mcp, test-engine, build-wasm, e2e, security, upload-wasm-cdn, check-validated, check-changes]
     # Each validation job must have SUCCEEDED, or have been skipped *because the
     # tree was proven already validated* (#9524). The second half is the point:
     # tolerating 'skipped' on its own would let a bug in check-validated deploy a
@@ -1149,6 +1181,7 @@ jobs:
       (needs.typecheck.result == 'success' || (needs.typecheck.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.test-web.result == 'success' || (needs.test-web.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.test-mcp.result == 'success' || (needs.test-mcp.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
+      (needs.test-engine.result == 'success' || (needs.test-engine.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.security.result == 'success' || needs.security.result == 'skipped') &&
       (needs.e2e.result == 'success' || (needs.e2e.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
@@ -1261,7 +1294,7 @@ jobs:
     # check-changes is required: its outputs.web-changed-files is consumed by the
     # schema migration step. Without this in needs, the expression resolves to
     # empty string and the migration is always skipped.
-    needs: [lint, typecheck, test-web, test-mcp, build-wasm, e2e, security, upload-wasm-cdn, deploy-staging, check-changes]
+    needs: [lint, typecheck, test-web, test-mcp, test-engine, build-wasm, e2e, security, upload-wasm-cdn, deploy-staging, check-changes]
     if: |
       always() &&
       vars.VERCEL_DEPLOY_ENABLED == 'true' &&
@@ -1272,6 +1305,7 @@ jobs:
          needs.typecheck.result == 'success' &&
          needs.test-web.result == 'success' &&
          needs.test-mcp.result == 'success' &&
+         needs.test-engine.result == 'success' &&
          (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
          (needs.e2e.result == 'success' || needs.e2e.result == 'skipped') &&
          needs.security.result == 'success' &&

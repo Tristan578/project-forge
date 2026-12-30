@@ -187,8 +187,7 @@ pub struct PendingCommands {
     pub gravity2d_updates: Vec<Gravity2dUpdate>,
     pub debug_physics2d_toggles: Vec<DebugPhysics2dToggle>,
     // audio domain
-    pub script_updates: Vec<ScriptUpdate>,
-    pub script_removals: Vec<ScriptRemoval>,
+    pub script_changes: Vec<ScriptChange>,
     pub audio_updates: Vec<AudioUpdate>,
     pub audio_removals: Vec<AudioRemoval>,
     pub audio_playback: Vec<AudioPlayback>,
@@ -231,7 +230,6 @@ pub struct PendingCommands {
     pub particle_updates: Vec<ParticleUpdate>,
     pub particle_toggles: Vec<ParticleToggle>,
     pub particle_removals: Vec<ParticleRemoval>,
-    pub particle_preset_requests: Vec<ParticlePresetRequest>,
     pub particle_playback: Vec<ParticlePlayback>,
     // procedural domain
     pub csg_requests: Vec<CsgRequest>,
