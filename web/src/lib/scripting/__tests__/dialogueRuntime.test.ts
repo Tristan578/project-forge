@@ -17,6 +17,12 @@ import { useEditorStore } from '@/stores/editorStore';
 
 type Message = Record<string, unknown>;
 
+vi.mock('@/lib/scripting/scriptWorkerLoader', () => ({
+  newScriptWorker: () => new Worker(new URL('http://localhost/worker.js')),
+  // Loaded. `scriptWorkerLoader.test.ts` and `scriptRunner.test.ts` cover the wait.
+  loadScriptWorker: () => null,
+}));
+
 let queue: Array<() => void> = [];
 /** Deliver every message, and those that they lead to. */
 const deliver = () => { while (queue.length > 0) queue.shift()!(); };

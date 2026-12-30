@@ -2329,6 +2329,7 @@ STEPS_EOF
   typecheck:
   test-web:
   test-mcp:
+  test-engine:
   check-validated:
   publish-engine-cache:
   check-changes:
@@ -2571,6 +2572,7 @@ STEPS_EOF
       (needs.typecheck.result == 'success' || (needs.typecheck.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.test-web.result == 'success' || (needs.test-web.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.test-mcp.result == 'success' || (needs.test-mcp.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
+      (needs.test-engine.result == 'success' || (needs.test-engine.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.security.result == 'success' || needs.security.result == 'skipped') &&
       (needs.e2e.result == 'success' || (needs.e2e.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
@@ -2585,6 +2587,7 @@ STEPS_EOF
          needs.typecheck.result == 'success' &&
          needs.test-web.result == 'success' &&
          needs.test-mcp.result == 'success' &&
+         needs.test-engine.result == 'success' &&
          (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
          (needs.e2e.result == 'success' || needs.e2e.result == 'skipped') &&
          needs.security.result == 'success' &&

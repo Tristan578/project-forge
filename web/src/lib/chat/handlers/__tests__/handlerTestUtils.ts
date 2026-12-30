@@ -2,6 +2,7 @@
  * Shared test utilities for chat handler tests.
  */
 import { vi } from 'vitest';
+import { settleReparent } from '@/lib/engine/reparentResults';
 import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import type { ObjectState } from '@/lib/engine/objectState';
 import type { ToolCallContext, ExecutionResult } from '../types';
@@ -37,7 +38,8 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     deleteSelectedEntities: vi.fn(),
     duplicateSelectedEntity: vi.fn(),
     renameEntity: vi.fn(),
-    reparentEntity: vi.fn(),
+    // The tool waits for the engine's answer; this engine accepts every move.
+    reparentEntity: vi.fn((_id: string, _parent: string | null, _index?: number, requestId?: string) => { settleReparent(requestId, true, null); return true; }),
     toggleVisibility: vi.fn(),
 
     // Gizmo
