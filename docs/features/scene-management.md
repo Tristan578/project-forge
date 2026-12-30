@@ -66,7 +66,7 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 - All spawn/delete/rename operations support **undo/redo** (Ctrl+Z / Ctrl+Y)
 - Undoing a delete brings back everything that was deleted at once, children included, in its place in the hierarchy. An imported 3D model comes back without its mesh. Undo does not select what it brings back
 - If you moved an object into the restored group, redo keeps it and puts it at the top level
-- A change to the ambient light of the scene can be undone too
+- Changes to the ambient light, the sky, the fog and the background colour can be undone too. A sky that you uploaded comes back as well
 - Setting, removing and activating a game camera can be undone too. Moving an object to another parent cannot
 - Entity IDs are stable — they survive undo/redo and save/load
 - The hierarchy supports multi-select (Ctrl+click)
