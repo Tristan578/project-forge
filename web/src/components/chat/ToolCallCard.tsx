@@ -352,6 +352,7 @@ const TOOL_LABELS: Record<string, string> = {
   delete_cutscene: 'Delete Cutscene',
   // Game brief
   brief_get: 'Read Brief',
+  brief_estimate: 'Estimate Cost',
   brief_create: 'Create Brief',
   brief_delete: 'Delete Brief',
   brief_set_fields: 'Edit Brief',

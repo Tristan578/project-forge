@@ -146,7 +146,7 @@ test.describe('Game brief by hand @ui @dev', () => {
 
     /** Goes through the whole panel with Tab. */
     const walk = async (what: string, inOneStop = 0) => {
-      const controls = await panel.locator('button:enabled, input, select, textarea').count() - inOneStop;
+      const controls = await panel.locator('button:enabled, input, select, textarea, summary').count() - inOneStop;
       expect(controls, what).toBeGreaterThan(3);
       await panel.getByRole('button', { name: 'Undo brief change' }).focus();
       // A mouse click before does not count as the keyboard. A key press does.

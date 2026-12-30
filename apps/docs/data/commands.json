@@ -13767,6 +13767,20 @@
       "requiredScope": "scene:write",
       "destructive": false,
       "visibility": "public"
+    },
+    {
+      "name": "brief_estimate",
+      "description": "Estimate what building the game brief would cost in tokens, before anything is spent. Returns the likely total with a low and a high bound and, for each kind of work, who is assumed to do it, where the price comes from and whether a build can do it today (available). A brief with issues has no estimate; the issues are returned. It is not a price, and says nothing about how long a build takes: never promise either.",
+      "category": "query",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:read",
+      "destructive": false,
+      "visibility": "public"
     }
   ],
   "resources": [

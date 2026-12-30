@@ -38,6 +38,16 @@ describe('TokenCostBar', () => {
     expect(screen.queryByRole('link')).toBeNull();
   });
 
+  // idea.FR-1.OP-03 (#10184)
+  it('shows the range, and what the numbers assume', () => {
+    const line = { count: 2, tokens: 30, variance: 0.2, provider: 'ElevenLabs', basis: 'An average.', available: false };
+    render(<TokenCostBar estimate={{ ...ESTIMATE, lines: [{ ...line, what: 'Sound effects' }, { ...line, what: 'Scripts', count: 1, provider: null, variance: 0, available: true }] }} />);
+    expect(screen.getByText(/^Likely between/)).toHaveTextContent('Likely between 280 and 400. This is an estimate, not a price.');
+    const [sound, scripts] = screen.getAllByRole('listitem').map(({ textContent }) => textContent);
+    expect(sound).toBe('Sound effects (2): 30 tokens, give or take 6 Made with ElevenLabs. An average. A build cannot make these yet: you get the stand-in, and the build stops if one is required.');
+    expect(scripts).toBe('Scripts: 30 tokens An average.');
+  });
+
   it('warns of a short balance with a client-side Buy tokens link', () => {
     render(<TokenCostBar estimate={{ ...ESTIMATE, sufficientBalance: false }} />);
 

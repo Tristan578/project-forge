@@ -221,6 +221,11 @@
       "requiredScope": "scene:write"
     },
     {
+      "name": "brief_estimate",
+      "category": "query",
+      "requiredScope": "scene:read"
+    },
+    {
       "name": "brief_get",
       "category": "query",
       "requiredScope": "scene:read"

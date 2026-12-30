@@ -8,7 +8,7 @@ import winFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json
 import { applyBriefToSceneData, openBrief } from '@/lib/game-creation/briefSceneData';
 import { validateBrief, type GameBrief } from '@/lib/game-creation/briefSchema';
 import { useBriefStore } from '@/lib/game-creation/briefStore';
-import { ENTITY_ROLES, zSystemCategory } from '@/lib/game-creation/types';
+import { ENTITY_ROLES, zSystemCategory, type TokenEstimate } from '@/lib/game-creation/types';
 import { COMPLETION_MODES, validateCompletionMode } from '@/lib/playMode/completionMode';
 import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
@@ -152,7 +152,7 @@ describe('the locks of the author (#10183)', () => {
 
 describe('the brief commands', () => {
   it('are all offered to the assistant', () => {
-    expect(commands).toHaveLength(14);
+    expect(commands).toHaveLength(15);
     const offered = new Set(getChatTools().map(({ name }) => name));
     expect(commands.filter(({ name }) => !offered.has(name))).toEqual([]);
   });
@@ -232,6 +232,19 @@ describe('the brief commands', () => {
     expect((await run('brief_get', { part: 'scenes' })).result).toEqual({ scenes: [{ ...scene, entities: 3 }] });
     expect((await run('brief_get', { sceneId: scene.id })).result).toEqual({ scene });
     expect((await run('brief_get', { sceneId: 'gone' })).success).toBe(false);
+  });
+
+  // idea.FR-1.OP-03 (#10184)
+  it('estimate the cost as the panel shows it', async () => {
+    expect((await run('brief_estimate')).success).toBe(false);
+    s().hydrate({ ...winFixture, assetManifest: [{ type: 'sound', description: 'wind', styleDirective: '', priority: 'nice-to-have', fallback: 'builtin:wind' }] });
+    const { result } = await run('brief_estimate') as { result: TokenEstimate };
+    expect(result.lines).toContainEqual(expect.objectContaining({ what: 'Sound effects', provider: 'ElevenLabs', available: false }));
+    render(<GameBriefPanel />);
+    expect(screen.getByText(/^Likely cost to build/)).toHaveTextContent(
+      `Likely cost to build: ${result.totalEstimated} tokens, between ${result.totalVarianceLow} and ${result.totalVarianceHigh}.`,
+    );
+    expect(screen.getByText(/^Made with ElevenLabs/)).toHaveTextContent('A build cannot make these yet');
   });
 
   it('change one part and nothing beside it, one step of Undo each', async () => {

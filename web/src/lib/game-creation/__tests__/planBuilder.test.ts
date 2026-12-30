@@ -11,6 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { OrchestratorGDD, GameSystem, AssetNeed, EntityRole } from '@/lib/game-creation/types';
 import type { Behavior } from '@/lib/game-creation/behaviorVocabulary';
+import { PLAN_COST_ESTIMATES } from '@/lib/game-creation/planCosts';
 import { buildPlan } from '@/lib/game-creation/planBuilder';
 import { TIER_DISPLAY_NAMES } from '@/lib/billing/tierPlans';
 import { TOKEN_COSTS } from '@/lib/tokens/pricing';
@@ -1305,26 +1306,12 @@ describe('buildPlan — physics enablement step (PF-1213)', () => {
   /**
    * The behavioural test above cannot tell a registered zero-cost entry from a
    * MISSING one — `PLAN_COST_ESTIMATES[step.executor] ?? { base: 0, variance: 0 }`
-   * makes the two indistinguishable at runtime, and the map is module-private so
-   * there is nothing to import. Reading the source is the only way to pin that
+   * makes the two indistinguishable in a plan. The table itself says that
    * the executor was priced deliberately rather than defaulted by accident; an
    * unpriced executor is how a later non-zero price gets quoted as free.
    */
   it('prices physics_enable explicitly rather than falling through to the default', () => {
-    const source = fs.readFileSync(
-      path.resolve(__dirname, '../planBuilder.ts'),
-      'utf-8',
-    );
-
-    // Fail closed: an unreadable or truncated file must not pass vacuously.
-    expect(source.length).toBeGreaterThan(1000);
-    expect(source).toContain('const PLAN_COST_ESTIMATES');
-
-    const table = source.slice(source.indexOf('const PLAN_COST_ESTIMATES'));
-    const end = table.indexOf('\n};');
-    expect(end).toBeGreaterThan(0);
-
-    expect(table.slice(0, end)).toMatch(/^\s*physics_enable:\s*\{/m);
+    expect(PLAN_COST_ESTIMATES).toHaveProperty('physics_enable');
   });
 });
 
