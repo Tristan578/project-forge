@@ -7,6 +7,7 @@
  */
 
 import { createImageCheck } from '@/lib/gameUi/images';
+import { readTouchLayout } from '@/lib/play/touchLayout';
 
 export type MissingPart =
   | 'models' | 'textures' | 'sound' | 'scripts' | 'menus' | 'conversations' | 'minimap' | 'keyScreens'
@@ -95,7 +96,8 @@ export function missingWhenPublished(scene: unknown, { scriptsOn }: PublishedGam
   }
 
   const moves = entities.some(({ gameComponents }) => gameComponents !== undefined && JSON.stringify(gameComponents)?.includes('"characterController"'));
-  if (moves || (scriptsOn && uses(/\bforge\s*\.\s*input\b/))) {
+  // The switch is for everything that runs beside the engine, and so for the controls on the screen.
+  if ((moves || (scriptsOn && uses(/\bforge\s*\.\s*input\b/))) && !(scriptsOn && readTouchLayout(scene))) {
     say('keyboard', 'Players need a keyboard. The game cannot be controlled on a phone yet.');
   }
   if (scriptsOn && uses(/\bforge\s*\.\s*scene\s*\.\s*load\b/)) say('otherScenes', 'Players stay in this scene. Only one scene is published yet.');

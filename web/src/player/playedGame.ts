@@ -27,8 +27,10 @@ import type { ScriptWorkerLike } from '@/lib/scripting/sandboxOrigin';
 import { createGameSession, type SessionScripts } from '@/lib/gameSession/gameSession';
 import type { ScriptFailure } from '@/lib/play/playerMessages';
 import type { GameCameraData } from '@/stores/slices/types';
+import { readTouchLayout } from '@/lib/play/touchLayout';
 import { loadLockedWorker, WorkerRefused, type LoadingWorker } from './lockedWorker';
 import { LOADING, STARTED, type Screen } from './screen';
+import { createTouchControls } from './touchControls';
 
 /** Lines that one session may write to the browser's console. */
 const MAX_LOG_LINES = 200;
@@ -266,6 +268,9 @@ export function createPlayedGame(
   const endWins = session.onChange(() => screen.won(session.showsWin()));
 
   if (hasScripts) load();
+  const touch = document.getElementById('touch');
+  const layout = touch && readTouchLayout(scene);
+  const endTouch = touch && layout ? createTouchControls({ root: touch, game, layout, session }) : () => {};
   const renderer = createUiRenderer({
     root: document.getElementById('ui')!, game, session,
     // Only the browser's own full screen listens to Escape in a menu.
@@ -277,7 +282,10 @@ export function createPlayedGame(
     mayTakeFocusAtStart: (element) => element.id === 'status',
   });
   return {
-    setInsets: renderer.setInsets,
+    setInsets: (insets) => {
+      renderer.setInsets(insets);
+      for (const edge of ['right', 'bottom', 'left'] as const) touch?.style.setProperty(`--inset-${edge}`, `${insets[edge]}px`);
+    },
     ready,
     restart: () => {
       if (ended) return;
@@ -288,6 +296,7 @@ export function createPlayedGame(
       ended = true;
       session.stop();
       endWins();
+      endTouch();
       renderer.destroy();
       frames.reset();
       dropWorker();

@@ -44,6 +44,15 @@ describe('missingWhenPublished', () => {
     expect(parts({ entities: [{ gameComponents: { components: [{ type: 'characterController', speed: 5 }] } }] }, NOTHING)).toEqual(['keyboard']);
   });
 
+  it('says it only when the player shows no controls on a phone', () => {
+    const actions = { jump: { actionType: { type: 'Digital' }, sources: [{ type: 'Key', value: 'Space' }] } };
+    const scene = (source: string) => ({ inputBindings: { actions }, entities: [script(source), { entityId: 'hero', gameComponents: { components: [{ type: 'characterController', speed: 5 }] } }] });
+    expect(parts(scene(''), ALL)).toEqual([]);
+    expect(parts(scene(''), NOTHING)).toEqual(['scripts', 'keyboard']);
+    // Nothing is bound to what the game asks for.
+    expect(parts({ ...scene('forge.input.isPressed("jump")'), inputBindings: { actions: {} } }, ALL)).toEqual(['keyboard']);
+  });
+
   it.each([
     ['an object with a sound', { entities: [{ audioData: { assetId: 'a' } }] }],
     ['music', { entities: [], musicArrangement: { tracks: [] } }],
