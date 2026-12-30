@@ -19,6 +19,7 @@ import { AssetsSection } from './brief/AssetsSection';
 import { Fold, inWords, SelectField, TextField, TextList } from './brief/BriefFields';
 import { DecisionsSection } from './brief/DecisionsSection';
 import { BriefViewContext, useBriefView, useBriefViewState, wordsFor, type BriefView } from './brief/briefView';
+import { EstimateSection } from './brief/EstimateSection';
 import { IdeaForm } from './brief/IdeaForm';
 import { ScenesSection } from './brief/ScenesSection';
 import { SystemsSection } from './brief/SystemsSection';
@@ -115,7 +116,8 @@ function BuildButton({ brief, view: { goTo, say } }: { brief: GameBrief; view: B
     say(api ? 'Look at the plan and its cost in the Game Creator panel.' : 'Look at the plan and its cost with "Make me a game" in the toolbar.');
   };
   return (
-    <div className="border-t border-[var(--sf-border)] p-3">
+    <div className="max-h-1/2 space-y-2 overflow-y-auto border-t border-[var(--sf-border)] p-3">
+      <EstimateSection brief={brief} />
       <Button type="button" className="w-full gap-2" disabled={isBuilding} onClick={() => void build()}>
         <Hammer size={14} aria-hidden="true" /> {isBuilding ? 'A game is being built' : 'Build game'}
       </Button>

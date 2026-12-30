@@ -28,6 +28,7 @@ import { resolveEntityShape } from './entityShape';
 import { TIER_DISPLAY_NAMES } from '@/lib/billing/tierPlans';
 import { requiresWinCondition } from '@/lib/playMode/completionMode';
 import { findSystemDependencyCycle, formatDependencyCycle } from './systemDependencies';
+import { estimateLines, PLAN_COST_ESTIMATES } from './planCosts';
 
 // --- Topological sort for system dependency ordering ---
 // Ensures systems are processed after their dependsOn categories.
@@ -106,36 +107,6 @@ const ASSET_TIER_CAPS: Record<UserTier, number> = {
   hobbyist: 15,
   creator: 30,
   pro: 50,
-};
-
-// --- Token cost estimates per operation (for U5) ---
-// Base costs are derived from pricing.ts TOKEN_COSTS where applicable.
-// Variance is the proportional uncertainty for cost estimation UI.
-import { TOKEN_COSTS as PRICING } from '@/lib/tokens/pricing';
-
-const PLAN_COST_ESTIMATES: Record<string, { base: number; variance: number }> = {
-  scene_create: { base: 0, variance: 0 },
-  // Two engine commands per entity and no model call.
-  physics_enable: { base: 0, variance: 0 },
-  physics_profile: { base: 0, variance: 0 },
-  // Pure engine dispatch, no model call — same as the two above.
-  camera_setup: { base: 0, variance: 0 },
-  character_setup: { base: 0, variance: 0 },
-  game_component: { base: 0, variance: 0 },
-  // ZERO, and deliberately unlike `custom_script_generate` below. A behaviour
-  // step attaches a template that ships in the repo: no model call, no network,
-  // no tokens. Pricing it like a generated script would put a cost on the
-  // approval gate that the run never incurs, and would make the engine-native
-  // path look like the expensive one.
-  behavior_script: { base: 0, variance: 0 },
-  entity_setup: { base: PRICING.plan_entity_setup, variance: 0.1 },
-  // Spawns the ground/platforms/walls the world system planned. Pure engine
-  // dispatch — the geometry was decided at plan time, so no model is called.
-  world_build: { base: 0, variance: 0 },
-  asset_generate: { base: PRICING.plan_asset_generate, variance: 0.4 },
-  custom_script_generate: { base: PRICING.plan_script_generate, variance: 0.3 },
-  verify_all_scenes: { base: 0, variance: 0 },
-  auto_polish: { base: PRICING.plan_auto_polish, variance: 0.2 },
 };
 
 // [FIX: NB5] buildPlan() is called by the orchestrator entry point
@@ -760,10 +731,11 @@ export function buildPlan(
   // that appear on no plan the user can buy. `hobbyist` sells as "Starter".
   const tierLabel = `${TIER_DISPLAY_NAMES[userTier]} tier`;
   const pctOfBalance =
-    tokenBalance > 0 ? Math.round((totalEstimated / tokenBalance) * 100) : 100;
+    tokenBalance > 0 ? Math.round((totalEstimated / tokenBalance) * 100) : totalEstimated > 0 ? 100 : 0;
 
   const tokenEstimate: TokenEstimate = {
     breakdown,
+    lines: estimateLines(steps),
     totalEstimated,
     totalVarianceHigh,
     totalVarianceLow,

@@ -287,7 +287,24 @@ export interface ApprovalDisplayData {
 // Token Estimation
 // ---------------------------------------------------------------------------
 
+/** One kind of priced step, with what its price assumes. */
+export interface EstimateLine {
+  what: string;
+  count: number;
+  tokens: number;
+  /** How far `tokens` may be off, as a part of it. */
+  variance: number;
+  /** Who is assumed to do the work, or `null` when no AI does. */
+  provider: string | null;
+  /** Where the price comes from. */
+  basis: string;
+  /** Whether a build can do this today. */
+  available: boolean;
+}
+
 export interface TokenEstimate {
+  /** What the total assumes. Absent from a plan that was made without it. */
+  lines?: EstimateLine[];
   breakdown: Array<{
     category: string;
     estimatedTokens: number;

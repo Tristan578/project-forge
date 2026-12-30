@@ -6,7 +6,9 @@
 import { z } from 'zod';
 import { emptyBrief, type BriefFields, type BriefList } from '@/lib/game-creation/briefOps';
 import { useBriefStore, type BriefEditResult } from '@/lib/game-creation/briefStore';
+import { estimateBrief } from '@/lib/game-creation/estimateBrief';
 import { validateCompletionMode } from '@/lib/playMode/completionMode';
+import { useUserStore } from '@/stores/userStore';
 import type { ExecutionResult, ToolHandler } from './types';
 import { parseArgs } from './types';
 
@@ -48,6 +50,13 @@ export const briefHandlers: Record<string, ToolHandler> = {
     if (part === 'scenes') return { success: true, result: { scenes: brief.scenes.map((scene) => ({ ...scene, entities: scene.entities.length })) } };
     // The issues come first: the assistant gets only the start of a long answer (`MAX_TOOL_RESULT_CHARS`).
     return { success: true, result: part ? { [part]: brief[part] } : { issues, brief } };
+  },
+
+  brief_estimate: async () => {
+    const { brief } = store();
+    if (!brief) return { success: false, error: 'This project has no game brief to estimate.' };
+    const { tier, tokenBalance } = useUserStore.getState();
+    return { success: true, result: estimateBrief(brief, tier, tokenBalance?.total ?? 0) };
   },
 
   brief_create: async (args) => {

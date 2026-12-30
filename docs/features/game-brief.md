@@ -6,6 +6,8 @@ A place to plan your game before you build it: what it is about, how it plays, w
 
 A brief belongs to your project. It is saved with the project and is there again when you open it. Players never see it: a published, remixed or exported game does not contain it.
 
+Above **Build game** you see what building is likely to cost, as a range. **What this assumes** says who would do the work and what a build cannot make yet. It is an estimate, not a price.
+
 From a brief, **Build game** makes a plan with its cost. Nothing is built, and nothing is paid for, until you start that plan.
 
 ## Writing a Brief

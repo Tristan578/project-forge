@@ -23,6 +23,7 @@ import { validateBrief, type BriefIssue } from '@/lib/game-creation/briefSchema'
 import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { requestDesign } from '@/lib/game-creation/requestDesign';
 import { buildPlan } from '@/lib/game-creation/planBuilder';
+import { DECOMPOSITION_LINE } from '@/lib/game-creation/planCosts';
 import { runPipeline } from '@/lib/game-creation/pipelineRunner';
 import type { PipelineCallbacks } from '@/lib/game-creation/pipelineRunner';
 import { EXECUTOR_REGISTRY } from '@/lib/game-creation/executors';
@@ -498,6 +499,7 @@ export const createOrchestratorSlice: StateCreator<
       set({ orchestratorStatus: 'planning' });
 
       const planned = withDecisions(await planFor(brief), issues);
+      planned.tokenEstimate.lines?.push(DECOMPOSITION_LINE);
 
       // If cancelled during decomposition, don't override status
       if (get().orchestratorStatus === 'cancelled') return;

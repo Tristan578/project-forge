@@ -141,6 +141,8 @@ describe('startDecomposition', () => {
     expect(briefs().brief!.systems.every(({ id }) => Boolean(id))).toBe(true);
     expect(s().currentPlan!.gdd).toEqual(briefs().brief);
     expect(s().orchestratorWarnings).toEqual([{ message: expect.stringContaining('How fast?') as string }]);
+    // The design itself was paid for, and is in no total (#10184).
+    expect(s().tokenEstimate!.lines!.at(-1)).toMatchObject({ what: 'Writing the brief with AI', tokens: 15, provider: 'Anthropic' });
     briefs().undo();
     expect(briefs().brief).toEqual(sandboxFixture);
   });

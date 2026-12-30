@@ -15,7 +15,7 @@
 
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
-import type { TokenEstimate } from '@/lib/game-creation/types';
+import type { EstimateLine, TokenEstimate } from '@/lib/game-creation/types';
 import { SETTINGS_TOKENS_HREF } from '@/lib/navigation/settingsRoutes';
 
 /**
@@ -55,6 +55,26 @@ export function TokenCostTotal({ estimate }: { estimate: TokenEstimate }) {
   );
 }
 
+/** What the numbers assume: who would do the work, how far it may be off, and what cannot be made yet. */
+export function EstimateAssumptions({ lines }: { lines: readonly EstimateLine[] }) {
+  return (
+    <details className="text-xs text-[var(--sf-text-secondary)]">
+      <summary className="cursor-pointer py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sf-accent)]">What this assumes</summary>
+      <ul className="space-y-2 pt-1">
+        {lines.map(({ what, count, tokens, variance, provider, basis, available }) => (
+          <li key={what}>
+            <span className="font-medium text-[var(--sf-text)]">
+              {what}{count > 1 && ` (${count})`}: {tokens} tokens{variance > 0 && `, give or take ${Math.round(tokens * variance)}`}
+            </span>
+            {' '}{provider !== null && `Made with ${provider}. `}{basis}
+            {!available && <span className="text-[var(--sf-text)]"> A build cannot make these yet: you get the stand-in, and the build stops if one is required.</span>}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function TokenCostBar({
   estimate,
   hideBalanceWarning = false,
@@ -84,6 +104,11 @@ export function TokenCostBar({
           it builds; whatever it doesn&apos;t use is returned.
         </p>
       )}
+      {estimate.totalVarianceHigh > estimate.totalVarianceLow && (
+        <p className="mb-2 text-xs text-[var(--sf-text-secondary)]">
+          Likely between {estimate.totalVarianceLow} and {estimate.totalVarianceHigh}. This is an estimate, not a price.
+        </p>
+      )}
       <div className="space-y-1">
         {estimate.breakdown.map((item) => (
           <div key={item.category} className="flex items-center justify-between text-xs text-[var(--sf-text)]">
@@ -92,6 +117,7 @@ export function TokenCostBar({
           </div>
         ))}
       </div>
+      {estimate.lines && <EstimateAssumptions lines={estimate.lines} />}
       {/* `sufficientBalance` compares against the balance this tab last
           fetched, so it can be stale in either direction. The server checks
           for real when the build starts and refuses before spending anything,

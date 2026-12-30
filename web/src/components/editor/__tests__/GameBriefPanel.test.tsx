@@ -10,6 +10,7 @@ import type { GameBrief } from '@/lib/game-creation/briefSchema';
 import { FALLBACK_SCHEMA } from '@/lib/game-creation/types';
 import { PANEL_TIER_REQUIREMENTS } from '@/lib/ai/tierAccess';
 import { PANEL_DEFINITIONS } from '@/lib/workspace/panelRegistry';
+import { TOKEN_COSTS } from '@/lib/tokens/pricing';
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { openBrief } from '@/lib/game-creation/briefSceneData';
@@ -319,6 +320,36 @@ describe('Game Brief panel', () => {
     expect(screen.getByRole('button', { name: 'A game is being built' })).toBeDisabled();
     expect(fetchSpy).not.toHaveBeenCalled();
     act(() => useEditorStore.getState().resetOrchestrator());
+  });
+
+  // idea.FR-1.OP-03 (#10184)
+  describe('what it would cost', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const later = () => act(() => { vi.advanceTimersByTime(300); });
+
+    it('follows each change a moment later, without a request, and says nothing about time', () => {
+      s().createBrief(winFixture);
+      const { container } = render(<GameBriefPanel />);
+      const cost = () => Number(/(\d+) tokens/.exec(screen.getByText(/^Likely cost to build/).textContent)![1]);
+      const before = cost();
+      const add = () => s().addItem({ sceneId: 'scene-yard' }, { name: 'Wall', role: 'decoration', systems: [], appearance: 'primitive:cube' });
+      act(() => { add(); add(); add(); });
+      expect(cost()).toBe(before);
+      later();
+      expect(cost()).toBe(before + 3 * TOKEN_COSTS.plan_entity_setup);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(container).not.toHaveTextContent(/\b(second|minute|hour)s?\b/i);
+    });
+
+    it('is not there while the brief has issues', () => {
+      s().createBrief(winFixture);
+      s().updateItem('systems', 'sys-input', { dependsOn: ['movement'] });
+      s().updateItem('systems', 'sys-movement', { dependsOn: ['input'] });
+      render(<GameBriefPanel />);
+      expect(screen.getByText('Fix 1 issue to estimate the cost.')).toBeInTheDocument();
+      expect(screen.queryByText(/^Likely cost/)).toBeNull();
+    });
   });
 
   it('locks a part against the AI, and a scene with what is in it', () => {

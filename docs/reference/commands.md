@@ -1,6 +1,6 @@
 # Command Reference
 
-Reference for all 397 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
+Reference for all 398 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
 
 > This file is auto-generated from `mcp-server/manifest/commands.json`.
 > Run `npx tsx docs/scripts/generate-reference.ts` to regenerate.
@@ -15,7 +15,7 @@ Reference for all 397 registered MCP commands. Registration does not imply that 
 - [Editor](#editor) (7 commands)
 - [Camera](#camera) (4 commands)
 - [History](#history) (2 commands)
-- [Query](#query) (19 commands)
+- [Query](#query) (20 commands)
 - [Runtime](#runtime) (15 commands)
 - [Asset](#asset) (5 commands)
 - [Scripting](#scripting) (15 commands)
@@ -1881,6 +1881,22 @@ Read the game brief: the plan of the game that the creator edits in the Game Bri
 ```json
 {
   "command": "brief_get",
+  "params": {}
+}
+```
+
+Scope: `scene:read` | Token cost: 0
+
+---
+
+### `brief_estimate`
+
+Estimate what building the game brief would cost in tokens, before anything is spent. Returns the likely total with a low and a high bound and, for each kind of work, who is assumed to do it, where the price comes from and whether a build can do it today (available). A brief with issues has no estimate; the issues are returned. It is not a price, and says nothing about how long a build takes: never promise either.
+
+**Example:**
+```json
+{
+  "command": "brief_estimate",
   "params": {}
 }
 ```
