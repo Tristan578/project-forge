@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, useId, useSyncExternalStore } from 'react';
 import { X, ChevronRight, Trophy } from 'lucide-react';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { TUTORIALS, type TutorialStep } from '@/data/tutorials';
@@ -231,7 +232,8 @@ export function TutorialOverlay() {
   }, [currentStep, advanceTutorial]);
 
   // Early return after all hooks
-  if (!activeTutorialId || !tutorial || !currentStep) return null;
+  const isShown = useMessageTurn('tutorial', currentStep != null);
+  if (!isShown || !activeTutorialId || !tutorial || !currentStep) return null;
 
   // Blocking is an explicit opt-in on the tutorial (`blocksPage`), set only by
   // the "What can SpawnForge do?" tour: its promise that it spends nothing

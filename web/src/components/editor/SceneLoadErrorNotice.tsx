@@ -3,6 +3,7 @@
 
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useEditorStore } from '@/stores/editorStore';
 
 /**
@@ -11,12 +12,13 @@ import { useEditorStore } from '@/stores/editorStore';
  * overwrite stored scene data while this non-dismissible alert remains active.
  * Reads sceneLoadError rather than loadScene's boolean, so a healthy cold-open
  * deferral does not show a warning. A confirmed trustworthy recovery clears it.
+ * On a phone it waits for its turn, also behind the recovery copy, which can end the lockout.
  * @returns An assertive alert with reload guidance, or null without a lockout.
  */
 export function SceneLoadErrorNotice() {
   const sceneLoadError = useEditorStore((s) => s.sceneLoadError);
 
-  if (!sceneLoadError) return null;
+  if (!useMessageTurn('scene', sceneLoadError !== null) || !sceneLoadError) return null;
 
   return (
     <div

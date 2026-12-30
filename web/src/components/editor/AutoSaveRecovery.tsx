@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { AlertTriangle, Loader2, RefreshCw, X } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useEditorStore } from '@/stores/editorStore';
 import { isSetEditedSinceOpen, planFileSet, type SetChoice } from '@/lib/scenes/projectSet';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
@@ -190,8 +191,9 @@ export function AutoSaveRecovery() {
 
   // Hook must be called unconditionally (React rules), but only activates when dialog renders
   const dialogRef = useDialogA11y(handleDismiss);
+  const isShown = useMessageTurn('recovery', entry !== null && !dismissed);
 
-  if (!entry || dismissed) return null;
+  if (!isShown || !entry) return null;
 
   const timeAgo = formatTimeAgo(entry.savedAt);
 

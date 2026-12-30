@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import { ShieldAlert, X } from 'lucide-react';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 
 export function RemixQuarantineNotice({ count }: { count: number }) {
   const [dismissed, setDismissed] = useState(false);
 
-  if (!Number.isSafeInteger(count) || count <= 0 || dismissed) return null;
+  if (!useMessageTurn('remix', Number.isSafeInteger(count) && count > 0 && !dismissed)) return null;
 
   return (
     <div
