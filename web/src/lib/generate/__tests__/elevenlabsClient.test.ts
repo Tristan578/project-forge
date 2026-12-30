@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { silentMp3 } from '@/test/utils/silentMp3';
 import { ElevenLabsClient } from '../elevenlabsClient';
 
 describe('ElevenLabsClient', () => {
@@ -11,7 +12,7 @@ describe('ElevenLabsClient', () => {
 
   describe('generateSfx', () => {
     it('sends correct request and returns audio result', async () => {
-      const fakeBuffer = new Uint8Array([1, 2, 3, 4]).buffer;
+      const fakeBuffer = silentMp3().buffer;
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
         arrayBuffer: () => Promise.resolve(fakeBuffer),
@@ -36,7 +37,7 @@ describe('ElevenLabsClient', () => {
     });
 
     it('defaults durationSeconds to 5 when not specified', async () => {
-      const fakeBuffer = new Uint8Array([]).buffer;
+      const fakeBuffer = silentMp3().buffer;
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
         arrayBuffer: () => Promise.resolve(fakeBuffer),
@@ -51,7 +52,7 @@ describe('ElevenLabsClient', () => {
     });
 
     it('encodes the audio buffer as non-empty base64 string', async () => {
-      const fakeBuffer = new Uint8Array([72, 101, 108, 108, 111]).buffer;
+      const fakeBuffer = silentMp3().buffer;
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
         arrayBuffer: () => Promise.resolve(fakeBuffer),
@@ -65,6 +66,15 @@ describe('ElevenLabsClient', () => {
       expect(result.audioBase64.length).toBeGreaterThan(0);
       // Valid base64 characters only
       expect(result.audioBase64).toMatch(/^[A-Za-z0-9+/]+=*$/);
+    });
+
+    it.each([
+      ['nothing', new Uint8Array()],
+      ['an error page', new TextEncoder().encode('<html>Service unavailable</html>'.repeat(200))],
+    ])('refuses %s that comes with status 200', async (_what, bytes) => {
+      vi.mocked(fetch).mockResolvedValue(new Response(bytes));
+      await expect(new ElevenLabsClient({ apiKey: mockApiKey }).generateSfx({ prompt: 'wind' }))
+        .rejects.toThrow('Sound effect generation produced no audio');
     });
 
     it('throws on non-ok response', async () => {
@@ -111,7 +121,7 @@ describe('ElevenLabsClient', () => {
     it('passes a composed (pre-aborted) signal to fetch when signal param is provided (generateSfx)', async () => {
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
-        arrayBuffer: () => Promise.resolve(new Uint8Array([]).buffer),
+        arrayBuffer: () => Promise.resolve(silentMp3().buffer),
       } as Response);
 
       const controller = new AbortController();
@@ -128,7 +138,7 @@ describe('ElevenLabsClient', () => {
     it('passes a timeout signal to fetch when no signal param is provided (generateSfx)', async () => {
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
-        arrayBuffer: () => Promise.resolve(new Uint8Array([]).buffer),
+        arrayBuffer: () => Promise.resolve(silentMp3().buffer),
       } as Response);
 
       const client = new ElevenLabsClient({ apiKey: mockApiKey });

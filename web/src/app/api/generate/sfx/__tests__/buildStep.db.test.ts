@@ -40,6 +40,7 @@ import { _memoryCache } from '@/lib/api/responseCache';
 import { deductFromReservation, releaseUnusedBudget, reserveTokenBudget } from '@/lib/tokens/budget';
 import { BUILD_STEP_HEADER } from '@/lib/tokens/buildStep';
 import { getTokenCost } from '@/lib/tokens/pricing';
+import { silentMp3 } from '@/test/utils/silentMp3';
 import { POST } from '../route';
 
 const SOUND = getTokenCost('sfx_generation');
@@ -59,7 +60,7 @@ beforeEach(async () => {
   answersAreLost.current = false;
   vi.stubEnv('PLATFORM_ELEVENLABS_KEY', 'test-key');
   vi.stubGlobal('fetch', provider);
-  provider.mockReset().mockImplementation(async () => new Response(new Uint8Array(64).fill(1)));
+  provider.mockReset().mockImplementation(async () => new Response(silentMp3()));
 });
 
 async function userWith(tokens: SeedUserOverrides): Promise<string> {
@@ -110,6 +111,20 @@ describe('a sound of a running build', () => {
     expect((await releaseUnusedBudget(user, reservation, 7)).refunded).toBe(30 - SOUND - 7);
     expect(await balance(user)).toBe(100 - SOUND - 7);
     expect(await ledger(user)).toBe(SOUND + 7);
+  });
+
+  it.each([
+    ['nothing', new Uint8Array()],
+    ['a sound without sound', new Uint8Array(4000).fill(0xff)],
+  ])('costs nothing when the provider delivers %s', async (_what, bytes) => {
+    const user = await userWith({ monthlyTokens: 100 });
+    const reservation = await reserve(user, 30);
+    provider.mockResolvedValue(new Response(bytes));
+    const response = await generate(`${reservation}/step_4`);
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toContain('Your tokens have been refunded');
+    await releaseUnusedBudget(user, reservation, 0);
+    expect(await balance(user)).toBe(100);
   });
 
   it.each(['before', 'after'])('costs nothing when the provider fails %s the build has ended', async (when) => {
