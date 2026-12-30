@@ -7,7 +7,7 @@
  */
 import { showsInScene } from '@/lib/ui/screenScenes';
 import { refusalOf } from '@/lib/engine/playSceneLoad';
-import { createGameScreens, type GameScreens } from '@/lib/gameUi/gameScreens';
+import { createGameScreens, type GameScreens, type HudsToCarry } from '@/lib/gameUi/gameScreens';
 import { createGameState, type GameState } from '@/lib/gameUi/gameState';
 import { getPlayerHealth, onPlayerHealth } from './playerHealth';
 import type { StateValue } from '@/lib/gameUi/values';
@@ -105,7 +105,7 @@ export interface GameSessionHost {
 
 /** What the screens are drawn from. A new one for each start. */
 export interface SessionUi {
-  screens: GameScreens;
+  screens: Omit<GameScreens, 'huds'>;
   state: Pick<GameState, 'get'>;
 }
 
@@ -180,6 +180,8 @@ export function createGameSession(host: GameSessionHost): GameSession {
   let lostScreenShown = false;
   /** Frames since then in which they had none. */
   let framesWithout = 0;
+  /** The HUDs as they are now, for the next scene. */
+  let hudsNow: GameScreens['huds'] | null = null;
   /** Opens the screens that the author has chosen for a moment, and returns whether there are any. */
   let openFor: ((moment: 'showOnWin' | 'showOnNoHealth') => boolean) | null = null;
   let pauseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -188,7 +190,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
   /** The scene that runs, or `null` for the one that Play started with. */
   let level: GameLevel | null = null;
   /** What the last scene hands on to the next. */
-  let handedOn: { score: number; state: string } | null = null;
+  let handedOn: { score: number; state: string; huds: HudsToCarry | undefined } | null = null;
   /** Another scene comes as soon as the game is covered. */
   let isLeaving = false;
   /** Scenes that cannot be played. A script can ask again in every frame. */
@@ -264,7 +266,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     menusAtWin = null;
     winShown = winMayShow = hasEndScreen = wasAlive = hasLost = lostScreenShown = false;
     framesWithout = 0;
-    openFor = null;
+    openFor = hudsNow = null;
     endHealth();
     runner?.stop();
     runner = null;
@@ -361,7 +363,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     phase = 'playing';
     paused = false;
     won = false;
-    const { score: before, state: carriedState } = handedOn ?? { score: 0, state: undefined };
+    const { score: before, state: carriedState, huds } = handedOn ?? { score: 0, state: undefined, huds: undefined };
     handedOn = null;
     score = before;
     startedAt = performance.now();
@@ -375,7 +377,8 @@ export function createGameSession(host: GameSessionHost): GameSession {
     const { ui: authored, sceneId } = host.ui();
     const { screens: all, whole } = withinLimits(authored?.screens ?? []);
     if (!whole) reportOnce(`A game can have ${MAX_SCREENS} screens with ${MAX_WIDGETS.toLocaleString('en')} widgets. The others are left out.`);
-    const screens = createGameScreens(all, sceneId, changed);
+    const screens = createGameScreens(all, sceneId, changed, huds);
+    hudsNow = screens.huds;
     openFor = (moment) => {
       const chosen = all.filter((screen) => screen[moment] && showsInScene(screen, sceneId));
       for (const { id } of chosen) screens.act('show', id);
@@ -523,7 +526,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
       return `The scene "${found.level.name}" cannot be played.`;
     }
   };
-  /** `forge.scene.load`. The score and `forge.state` go on, everything else begins anew. */
+  /** `forge.scene.load`. The score, `forge.state` and the HUDs go on, everything else begins anew. */
   const loadScene = (name: string, transition: Partial<SceneTransitionConfig>, state: string) => {
     if (!takesInput() || isLeaving || refusedLevels.has(name)) return;
     const found = host.levels?.find(name) ?? NO_LEVELS;
@@ -538,7 +541,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     }
     if (!mayStartAgain()) return;
     const go = () => {
-      handedOn = { score, state };
+      handedOn = { score, state, huds: hudsNow?.() };
       startAgain(found.level);
     };
     isLeaving = true;

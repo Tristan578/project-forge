@@ -64,7 +64,8 @@ See the [Scene Transitions](./scene-transitions.md) guide for the full list of t
 | Scene | The named one | The one that plays | The one that was open at Play |
 | Score | Kept | 0 | 0 |
 | `forge.state` | Kept | Empty | Empty |
-| Objects, menus, HUDs, health | As at the start | As at the start | As at the start |
+| HUDs that show on start | Kept, with what scripts wrote into them | As at the start | As at the start |
+| Objects, menus, health | As at the start | As at the start | As at the start |
 
 So a script passes lives or items on with `forge.state.set("lives", 2)`. Values that are plain data go on, up to 500,000 characters together.
 

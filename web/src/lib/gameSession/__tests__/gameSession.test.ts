@@ -109,6 +109,68 @@ describe('another scene as a level', () => {
     expect(posted('init')[0].state).toBeUndefined();
   });
 
+  it('keeps the HUD as it is, where it shows, and starts menus and what shows for a moment anew', async () => {
+    const text = (id: string) => ({ ...createWidget('text', { name: id }), id });
+    const screens = [
+      screen('HUD', { showOnStart: true, widgets: [text('lives')] }),
+      screen('Hint', { showOnStart: true }),
+      screen('Main only', { showOnStart: true, sceneIds: ['main'], widgets: [text('quest')] }),
+      screen('Two only', { showOnStart: true, sceneIds: ['two'] }),
+      screen('Well done', { widgets: [text('praise')] }),
+      screen('Bag', { showOnStart: true, blockInput: true, widgets: [text('coins')] }),
+    ];
+    let sceneId = 'main';
+    const { session, engineDoes, worker, posted, open } = setUp({ ui: () => ({ ui: { screens }, sceneId }) });
+    const goTo = async (name: string, id: string) => {
+      vi.advanceTimersByTime(2000);
+      worker().say(toLevel(name));
+      sceneId = id;
+      await vi.advanceTimersByTimeAsync(0);
+      await engineDoes('edit');
+      await engineDoes('play');
+    };
+    const textOf = (screenId: string, id: string) => session.ui()!.screens.override(screenId, { id })?.text;
+    session.engineMode('play');
+    const write = (name: string, widget: string, count: number) => worker().say({ type: 'ui_widget', action: 'set_text', screen: name, widget, text: 'new', count });
+    [['HUD', 'lives'], ['Main only', 'quest'], ['Well done', 'praise'], ['Bag', 'coins']].forEach(([name, widget], index) => write(name, widget, index + 1));
+    worker().say({ type: 'ui_screen', action: 'show', target: 'Well done', count: 5 });
+    worker().say({ type: 'ui_screen', action: 'hide', target: 'Hint', count: 6 });
+    worker().say({ type: 'ui_screen', action: 'hide', target: 'Bag', count: 7 });
+    expect(open()).toEqual(['HUD', 'Main only', 'Well done']);
+
+    await goTo('Two', 'two');
+    expect(open()).toEqual(['HUD', 'Two only', 'Bag']);
+    expect([textOf('HUD', 'lives'), textOf('Well done', 'praise'), textOf('Bag', 'coins')]).toEqual(['new', undefined, undefined]);
+    expect((posted('init')[0].ui as { visible: object }).visible).toMatchObject({ HUD: true, Hint: false, Bag: true });
+
+    await goTo('main', 'main');
+    expect(open()).toEqual(['HUD', 'Main only', 'Bag']);
+    expect(textOf('Main only', 'quest')).toBe('new');
+
+    // A game that starts again has nothing of the last one.
+    session.restart();
+    await engineDoes('edit');
+    await engineDoes('play');
+    expect(open()).toEqual(['HUD', 'Hint', 'Main only', 'Bag']);
+    expect(textOf('HUD', 'lives')).toBeUndefined();
+  });
+
+  it('leaves the HUD of the next scene alone when a script hides all screens', async () => {
+    const screens = [screen('One', { showOnStart: true, sceneIds: ['main'] }), screen('Two', { showOnStart: true, sceneIds: ['two'] })];
+    let sceneId = 'main';
+    const { session, engineDoes, worker, open } = setUp({ ui: () => ({ ui: { screens }, sceneId }) });
+    session.engineMode('play');
+    vi.advanceTimersByTime(2000);
+    worker().say({ type: 'ui_screen', action: 'hide_all', target: '', count: 1 });
+    expect(open()).toEqual([]);
+    worker().say(toLevel('Two'));
+    sceneId = 'two';
+    await vi.advanceTimersByTimeAsync(0);
+    await engineDoes('edit');
+    await engineDoes('play');
+    expect(open()).toEqual(['Two']);
+  });
+
   it.each(['the person', 'a script that names the first scene'])('gives way to the first scene for %s', async (who) => {
     const { session, host, engineDoes, worker } = setUp();
     session.engineMode('play');

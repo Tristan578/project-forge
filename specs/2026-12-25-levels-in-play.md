@@ -27,7 +27,8 @@ It is the shortest way, and it puts the author's work at risk. While Level 2 is 
 | Scene | the named one | the one that runs | the first one |
 | Score | kept | 0 | 0 |
 | `forge.state` | kept (see below) | empty | empty |
-| Menus, HUDs, health, win | from the beginning | from the beginning | from the beginning |
+| HUDs that show on start | as they are | from the beginning | from the beginning |
+| Menus, health, win | from the beginning | from the beginning | from the beginning |
 
 - A load is accepted while a menu pauses the game, as a restart is. The new level plays.
 - `host.restarting()` and `host.ready()` are used for a load too: the player needs a new, checked worker for each run.
