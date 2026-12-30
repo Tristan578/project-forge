@@ -34,6 +34,7 @@ const audioManagerMock = vi.hoisted(() => ({
   detectLoopPoints: vi.fn(),
   setMusicIntensity: vi.fn(),
   setAdaptiveMusic: vi.fn(),
+  transitionMusic: vi.fn(),
 }));
 
 vi.mock('@/lib/audio/audioManager', () => ({ audioManager: audioManagerMock }));
@@ -53,6 +54,8 @@ function makeStore(overrides: Partial<LocalCommandStore> = {}): LocalCommandStor
     spriteAnimators: {},
     animationStateMachines: {},
     setAdaptiveMusicIntensity: vi.fn(),
+    setCurrentMusicSegment: vi.fn(),
+    addScriptLog: vi.fn(),
     setGameCamera: vi.fn(),
     setSpriteAnimator: vi.fn(),
     setAnimationStateMachine: vi.fn(),
@@ -424,6 +427,22 @@ describe('audio commands reach audioManager', () => {
     run('set_music_intensity', { intensity: given }, store);
     expect(audioManagerMock.setMusicIntensity).toHaveBeenCalledWith(DEFAULT_TRACK, expected, undefined);
     expect(store.setAdaptiveMusicIntensity).toHaveBeenCalledWith(expected);
+  });
+
+  it('changes the music to a segment, and says in the script console why it did not', () => {
+    audioManagerMock.transitionMusic.mockReturnValueOnce(null);
+    const { handled, store } = run('transition_music_segment', { segment: 'combat', crossfadeDurationMs: 2000 });
+    expect(handled).toBe(true);
+    expect(audioManagerMock.transitionMusic).toHaveBeenCalledWith(DEFAULT_TRACK, 'combat', 2000);
+    expect(store.setCurrentMusicSegment).toHaveBeenCalledWith('combat');
+    expect(store.addScriptLog).not.toHaveBeenCalled();
+
+    audioManagerMock.transitionMusic.mockReturnValueOnce('The music has no segments yet.');
+    const refused = run('transition_music_segment', { segment: 'boss' }).store;
+    expect(refused.setCurrentMusicSegment).not.toHaveBeenCalled();
+    expect(refused.addScriptLog).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warn', message: 'forge.audio.transitionMusic: The music has no segments yet.',
+    }));
   });
 
   it('records a freshly loaded stem set as silent, matching the AI path', () => {

@@ -338,6 +338,8 @@ declare namespace forge {
     function setMusicIntensity(level: number): void;
     /** Load multi-stem music (pad, bass, melody, drums) for adaptive playback */
     function loadStems(stems: Record<string, string>): void;
+    /** Change the music to another of its segments, with a crossfade (default: 1000 ms) */
+    function transitionMusic(segment: string, crossfadeMs?: number): void;
     /** Save the current mixer state as a named snapshot */
     function saveSnapshot(name: string, crossfadeDurationMs?: number): void;
     /** Restore a previously saved mixer snapshot */

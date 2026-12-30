@@ -4,6 +4,7 @@ import type {
   AnimationStateMachineData,
   GameCameraData,
   SpriteAnimatorData,
+  ScriptLogEntry,
 } from '@/stores/slices/types';
 
 /**
@@ -52,6 +53,8 @@ export interface LocalCommandStore {
   spriteAnimators: Record<string, SpriteAnimatorData>;
   animationStateMachines: Record<string, AnimationStateMachineData>;
   setAdaptiveMusicIntensity: (intensity: number) => void;
+  setCurrentMusicSegment: (segment: string) => void;
+  addScriptLog: (entry: ScriptLogEntry) => void;
   setGameCamera: (entityId: string, data: GameCameraData) => void;
   setSpriteAnimator: (entityId: string, data: SpriteAnimatorData) => void;
   setAnimationStateMachine: (entityId: string, data: AnimationStateMachineData) => void;
@@ -202,6 +205,17 @@ export function handleLocalScriptCommand(
       // records too — without this the inspector keeps whatever the previous
       // track was at.
       getStore().setAdaptiveMusicIntensity(0);
+      getStore().setCurrentMusicSegment('');
+      return true;
+    }
+    case 'transition_music_segment': {
+      const segment = String(payload.segment);
+      const error = audioManager.transitionMusic(DEFAULT_MUSIC_TRACK_ID, segment, payload.crossfadeDurationMs as number | undefined);
+      if (error) {
+        getStore().addScriptLog({ entityId: '', level: 'warn', message: `forge.audio.transitionMusic: ${error}`, timestamp: Date.now() });
+      } else {
+        getStore().setCurrentMusicSegment(segment);
+      }
       return true;
     }
 

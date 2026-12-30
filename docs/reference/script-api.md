@@ -261,6 +261,7 @@ function onUpdate() {
 | `forge.audio.fadeOut(entityId, durationMs)` | `void` | Fade out audio (stops after fade) |
 | `forge.audio.setMusicIntensity(level)` | `void` | Set adaptive music intensity (0–1) |
 | `forge.audio.loadStems(stems)` | `void` | Load multi-stem music for adaptive playback |
+| `forge.audio.transitionMusic(segment, crossfadeMs?)` | `void` | Change the music to another of its segments, with a crossfade (default 1000 ms) |
 | `forge.audio.saveSnapshot(name, crossfadeDurationMs?)` | `void` | Save current mixer state as a snapshot |
 | `forge.audio.loadSnapshot(name, durationMs?)` | `void` | Restore a saved mixer snapshot |
 | `forge.audio.detectLoopPoints(assetId)` | `Promise<{start, end} \| null>` | Detect seamless loop points |

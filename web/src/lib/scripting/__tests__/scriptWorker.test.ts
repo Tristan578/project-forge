@@ -2553,6 +2553,7 @@ describe('scriptWorker', () => {
       forge.audio.fadeOut("e1", 1000);
       forge.audio.setMusicIntensity(0.75);
       forge.audio.loadStems({ drums: "asset1", bass: "asset2" });
+      forge.audio.transitionMusic("combat", 2000);
     }`;
 
     await handler(initMsg([{ entityId: 'e1', enabled: true, source: code }]));
@@ -2563,6 +2564,7 @@ describe('scriptWorker', () => {
     expect(cmds).toContainEqual(expect.objectContaining({ cmd: 'audio_fade_out', entityId: 'e1', durationMs: 1000 }));
     expect(cmds).toContainEqual(expect.objectContaining({ cmd: 'set_music_intensity', intensity: 0.75 }));
     expect(cmds).toContainEqual(expect.objectContaining({ cmd: 'set_music_stems', stems: { drums: 'asset1', bass: 'asset2' } }));
+    expect(cmds).toContainEqual(expect.objectContaining({ cmd: 'transition_music_segment', segment: 'combat', crossfadeDurationMs: 2000 }));
   });
 
   // ─── Audio Bus API ──────────────────────────────────────────────

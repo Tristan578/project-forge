@@ -184,6 +184,8 @@ export function createGameScripts(
           spriteAnimators: {},
           animationStateMachines: {},
           setAdaptiveMusicIntensity: () => {},
+          setCurrentMusicSegment: () => {},
+          addScriptLog: ({ level, message }) => log(level, message),
           setGameCamera,
           setSpriteAnimator: () => {},
           setAnimationStateMachine: () => {},

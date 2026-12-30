@@ -1116,6 +1116,9 @@ function buildForgeApi(scriptEntityId: string) {
       loadStems: (stems: Record<string, string>) => {
         pendingCommands.push({ cmd: 'set_music_stems', stems });
       },
+      transitionMusic: (segment: string, crossfadeMs?: number) => {
+        pendingCommands.push({ cmd: 'transition_music_segment', segment, crossfadeDurationMs: crossfadeMs });
+      },
       saveSnapshot: (name: string, crossfadeDurationMs?: number) => {
         pendingCommands.push({ cmd: 'audio_save_snapshot', name, crossfadeDurationMs: crossfadeDurationMs ?? 1000 });
       },
