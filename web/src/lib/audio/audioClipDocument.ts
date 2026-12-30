@@ -8,8 +8,8 @@
  * touched. Every edit in the standalone ClipEditor prototype or, in a follow-up
  * slice, typed AI command — is expressed as a change to this small document,
  * so trim/fade/gain/loop are lossless, reversible, and identical whether they
- * arrive by drag handle or by AI. Playback/export integration is tracked by
- * #9936; these pure helpers describe the envelope without changing source bytes.
+ * arrive by drag handle or by AI. `audioManager` plays what {@link renderClip} makes
+ * of it, without changing source bytes.
  *
  * SAMPLE-ACCURATE. All times are stored in seconds but are snapped to the
  * source's sample grid on every edit, so a "0.25s" trim on a 48 kHz clip is
@@ -397,6 +397,65 @@ export function setLoop(
   if (errors.length > 0) return { ok: false, errors };
 
   return { ok: true, data: { ...doc, loopStartSec: loopStart, loopEndSec: loopEnd } };
+}
+
+/**
+ * Keep a saved clip inside the source that is there now. Browsers decode the same file
+ * at their own sample rate, which can make it shorter by a sample.
+ * @param doc Validated clip document.
+ * @param bounds Decoded source duration and sample rate.
+ * @returns The clip on this source's sample grid, or null when none of it is left.
+ */
+export function fitClipToSource(doc: AudioClipDocument, bounds: ClipBounds): AudioClipDocument | null {
+  const endSec = Math.min(doc.trimEndSec, bounds.durationSec);
+  const fitted = setTrim(doc, { startSec: doc.trimStartSec, endSec }, bounds);
+  return fitted.ok ? fitted.data : null;
+}
+
+// ---------------------------------------------------------------------------
+// Playback
+// ---------------------------------------------------------------------------
+
+/** What to play for a clip. The loop points are seconds in `buffer`. */
+export interface RenderedClip {
+  buffer: AudioBuffer;
+  loopStartSec: number;
+  loopEndSec: number;
+}
+
+/**
+ * Write the trim window with its gain and fades into a buffer of its own. So pausing,
+ * pitch and loops work on it as on any sound, and the source keeps its samples.
+ * The fades belong to the clip: a loop over all of it plays them each time.
+ * @param ctx Context that creates the buffer.
+ * @param source Decoded source, left unchanged.
+ * @param doc Validated clip document.
+ * @returns The edited sound, or null when the source is too short for it.
+ */
+export function renderClip(ctx: BaseAudioContext, source: AudioBuffer, doc: AudioClipDocument): RenderedClip | null {
+  const { sampleRate } = source;
+  const clip = fitClipToSource(doc, { durationSec: source.duration, sampleRate });
+  if (!clip) return null;
+
+  const start = secondsToSamples(clip.trimStartSec, sampleRate);
+  const length = secondsToSamples(clip.trimEndSec, sampleRate) - start;
+  const fadeInEnd = secondsToSamples(clip.fadeInSec, sampleRate);
+  const fadeOutStart = length - secondsToSamples(clip.fadeOutSec, sampleRate);
+  const gain = gainLinear(clip);
+  const buffer = ctx.createBuffer(source.numberOfChannels, length, sampleRate);
+  for (let channel = 0; channel < source.numberOfChannels; channel++) {
+    const input = source.getChannelData(channel).subarray(start, start + length);
+    const output = buffer.getChannelData(channel);
+    for (let i = 0; i < length; i++) {
+      const fade = i < fadeInEnd || i >= fadeOutStart ? fadeGainAt(clip, i / sampleRate) : 1;
+      output[i] = input[i] * gain * fade;
+    }
+  }
+  return {
+    buffer,
+    loopStartSec: clip.loopStartSec - clip.trimStartSec,
+    loopEndSec: clip.loopEndSec - clip.trimStartSec,
+  };
 }
 
 // ---------------------------------------------------------------------------

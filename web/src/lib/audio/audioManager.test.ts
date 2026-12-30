@@ -3,6 +3,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { audioManager } from './audioManager';
+import type { AudioClipDocument } from './audioClipDocument';
 
 // Type-safe singleton access helpers
 interface AudioInstance {
@@ -305,6 +306,37 @@ describe('audioManager', () => {
       });
 
       expect(getInternal().instances.has('entity1')).toBe(true);
+    });
+
+    it('plays the edited sound, from its start and with its loop points (#10010)', () => {
+      const sound = { volume: 1, pitch: 1, loopAudio: true, spatial: false, maxDistance: 50, refDistance: 1, rolloffFactor: 1 };
+      const clip: AudioClipDocument = {
+        version: 1, sourceAssetId: 'test-asset', sourceHash: '', trimStartSec: 0.25, trimEndSec: 0.75,
+        gainDb: 0, fadeInSec: 0, fadeOutSec: 0, loopStartSec: 0.5, loopEndSec: 0.75,
+      };
+      const start = vi.spyOn(MockAudioBufferSourceNode.prototype, 'start');
+      const sourceOf = () => getInternal().instances.get('entity1')!.source!;
+
+      audioManager.createInstance('entity1', 'test-asset', { ...sound, clip });
+      audioManager.play('entity1');
+      const edited = sourceOf().buffer!;
+      expect(edited.length).toBe(22050);
+      expect(start).toHaveBeenLastCalledWith(0, 0);
+      expect([sourceOf().loopStart, sourceOf().loopEnd]).toEqual([0.25, 0.5]);
+
+      // The same sound again after a pause, without the work of making it.
+      audioManager.pause('entity1');
+      audioManager.resume('entity1');
+      expect(sourceOf().buffer).toBe(edited);
+
+      // Without an edit, the file as it is. The same for one that is longer than the file.
+      const unedited = audioManager.getBuffer('test-asset');
+      for (const other of [undefined, { ...clip, trimStartSec: 5, trimEndSec: 6, loopStartSec: 5, loopEndSec: 6 }]) {
+        audioManager.createInstance('entity1', 'test-asset', { ...sound, ...(other && { clip: other }) });
+        audioManager.play('entity1');
+        expect(sourceOf().buffer).toBe(unedited);
+      }
+      start.mockRestore();
     });
 
     it('creates instance with spatial audio', () => {

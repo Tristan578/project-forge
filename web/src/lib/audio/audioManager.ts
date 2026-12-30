@@ -9,6 +9,7 @@
 import type { EffectInstance, AudioSnapshot, LoopPoint } from './audioTypes';
 import { createEffectInstance as createEffect, generateIRBuffer } from './audioEffects';
 import { detectLoopPoints as detectLoops } from './loopDetection';
+import { renderClip, type AudioClipDocument, type RenderedClip } from './audioClipDocument';
 
 // Re-export public types for backward compatibility
 export type { AudioSnapshot, LoopPoint } from './audioTypes';
@@ -33,6 +34,9 @@ interface AudioInstance {
    * was silently discarded.
    */
   pitch: number;
+  /** The edit of the sound, and what it sounds like once it was played. */
+  clip?: AudioClipDocument | undefined;
+  rendered?: RenderedClip | null;
 }
 
 interface BusState {
@@ -259,6 +263,7 @@ class AudioManager {
       refDistance: number;
       rolloffFactor: number;
       bus?: string;
+      clip?: AudioClipDocument;
     },
     slot?: string
   ): void {
@@ -308,6 +313,7 @@ class AudioManager {
       // straight onto `source.playbackRate` — a `pitch: 0` off a tool call
       // would otherwise be permanent silence with no error anywhere.
       pitch: clampFinite(audioData.pitch, PITCH_RANGE.min, PITCH_RANGE.max, PITCH_RANGE.fallback),
+      clip: audioData.clip,
     };
 
     this.instances.set(key, instance);
@@ -341,8 +347,13 @@ class AudioManager {
 
     // Create source node
     const source = ctx.createBufferSource();
-    source.buffer = buffer;
+    if (instance.clip && instance.rendered === undefined) instance.rendered = renderClip(ctx, buffer, instance.clip);
+    source.buffer = instance.rendered?.buffer ?? buffer;
     source.loop = instance.loop;
+    if (instance.rendered) {
+      source.loopStart = instance.rendered.loopStartSec;
+      source.loopEnd = instance.rendered.loopEndSec;
+    }
     source.playbackRate.value = instance.pitch;
 
     // Route through bus
