@@ -413,7 +413,11 @@ while IFS=$'\t' read -r severity url title nodes_csv fix; do
         if [ -z "$unexpected" ]; then
           echo "  WAIVED  [$severity] $id — $title (at pinned location(s): $pinned_display)"
           if [ "$fix" != "(none)" ]; then
-            echo "::warning::waived advisory $id in $WORKSPACE at [$pinned_display] can be fixed without a major version change (npm offers: $fix) — relock and prune its ALLOWED_ADVISORIES entry"
+            # npm says `true` for a fix inside the declared ranges; an object is a
+            # version outside them, which a relock alone never picks.
+            step="relock"
+            [ "$fix" != "npm audit fix" ] && step="change the declared version of $fix, then relock"
+            echo "::warning::waived advisory $id in $WORKSPACE at [$pinned_display] can be fixed without a major version change (npm offers: $fix) — $step, and prune its ALLOWED_ADVISORIES entry once a fresh audit no longer reports it"
           fi
         else
           echo "  BLOCK   [$severity] $id — $title"

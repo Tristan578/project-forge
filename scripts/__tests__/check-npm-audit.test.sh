@@ -789,19 +789,20 @@ if ! grep -qiF "not present" <<<"$out"; then pass "no anti-rot note for a waived
 # --- 6x. A waived advisory that became fixable → warning, still exit 0 -------
 # A waiver says "this cannot be relocked away". npm's `fixAvailable` says when
 # that stops being true (#10323); a fix that needs a major version is no relock.
+# An object is a version outside the declared range: there a relock is not enough.
 for fix_case in \
-  'true|true|npm audit fix' \
-  'a non-major object|{"name":"brace-expansion","version":"1.1.17","isSemVerMajor":false}|brace-expansion@1.1.17' \
-  'a major object|{"name":"eslint-config-next","version":"14.2.35","isSemVerMajor":true}|' \
-  'false|false|' \
-  'absent|null|'; do
-  IFS='|' read -r label fix_json offered <<<"$fix_case"
+  'true|true|npm audit fix|relock' \
+  'a non-major object|{"name":"brace-expansion","version":"1.1.17","isSemVerMajor":false}|brace-expansion@1.1.17|change the declared version of brace-expansion@1.1.17, then relock' \
+  'a major object|{"name":"eslint-config-next","version":"14.2.35","isSemVerMajor":true}||' \
+  'false|false||' \
+  'absent|null||'; do
+  IFS='|' read -r label fix_json offered step <<<"$fix_case"
   jq --argjson fix "$fix_json" '.vulnerabilities["brace-expansion"] |= (if $fix == null then . else .fixAvailable = $fix end)' \
     "$FIX/waived.json" > "$FIX/fixable.json"
   res="$(run_gate "cat $FIX/fixable.json")"; rc="${res%%|*}"; out="${res#*|}"
   warnings="$(grep -F "::warning::" <<<"$out" || true)"
   expected=''
-  [ -n "$offered" ] && expected="::warning::waived advisory $WAIVED_ID in ws at [$WAIVED_PIN] can be fixed without a major version change (npm offers: $offered) — relock and prune its ALLOWED_ADVISORIES entry"
+  [ -n "$offered" ] && expected="::warning::waived advisory $WAIVED_ID in ws at [$WAIVED_PIN] can be fixed without a major version change (npm offers: $offered) — $step, and prune its ALLOWED_ADVISORIES entry once a fresh audit no longer reports it"
   if [ "$rc" = "0" ] && [ "$warnings" = "$expected" ]; then
     pass "waived row with fixAvailable $label: exit 0, fix named in a warning: ${offered:-none}"
   else
