@@ -43,7 +43,7 @@ describe('Game Brief panel', () => {
     expect(PANEL_TIER_REQUIREMENTS).not.toHaveProperty('game-brief');
   });
 
-  it('writes the overview and the systems by hand, without any request', () => {
+  it('writes a whole overview, its systems, scenes and entities by hand, without any request', () => {
     render(<GameBriefPanel />);
     press('Create brief');
     expect(document.activeElement).toBe(screen.getByLabelText('Title'));
@@ -68,20 +68,50 @@ describe('Game Brief panel', () => {
       for (const category of system.dependsOn) tick('Needs these first', category.charAt(0).toUpperCase() + category.slice(1));
     });
 
-    const { title, description, projectType, systems } = brief();
-    expect(withoutIds({ title, description, projectType, systems })).toEqual(withoutIds({
-      title: winFixture.title, description: winFixture.description, projectType: winFixture.projectType, systems: winFixture.systems,
+    press(/^Scenes/);
+    press('Main');
+    const [scene] = winFixture.scenes;
+    write('Scene name', scene.name);
+    write('What it is for', scene.purpose);
+    for (const category of scene.systems) tick('Systems at work here', category.charAt(0).toUpperCase() + category.slice(1));
+    for (const entity of scene.entities) {
+      press('Add entity');
+      write('Name', entity.name);
+      pick('Role', entity.role);
+      pick('Shape', entity.appearance);
+      for (const category of entity.systems) tick('Systems it uses', category.charAt(0).toUpperCase() + category.slice(1));
+    }
+
+    const { title, description, projectType, systems, scenes } = brief();
+    expect(withoutIds({ title, description, projectType, systems, scenes })).toEqual(withoutIds({
+      title: winFixture.title, description: winFixture.description, projectType: winFixture.projectType,
+      systems: winFixture.systems, scenes: winFixture.scenes,
     }));
-    // There is nobody to move until the scenes are written.
-    expect(s().issues.map(({ code }) => code)).toEqual(['MOVEMENT_WITHOUT_PLAYER']);
+    expect(s().issues).toEqual([]);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('leads from an issue to its field, and drops the issue once it is put right', () => {
+    s().createBrief(winFixture);
+    s().addItem('scenes', { name: 'Yard', purpose: '', systems: [], entities: [], transitions: [] });
+    render(<GameBriefPanel />);
+    expect(screen.getByText('1 thing to settle')).toBeInTheDocument();
+    press(/has the same name as/);
+    const name = screen.getByLabelText<HTMLInputElement>('Scene name');
+    expect(document.activeElement).toBe(name);
+    expect(name).toHaveAccessibleDescription(/every scene needs its own name/);
+    write('Scene name', 'Gate');
+    expect(brief().scenes[1]!.name).toBe('Gate');
+    expect(screen.queryByText(/to settle/)).toBeNull();
+  });
+
   it.each<[string, Array<string | number>, string]>([
+    ['a transition', ['scenes', 0, 'transitions', 0, 'to'], 'To'],
+    ['an entity', ['scenes', 0, 'entities', 1, 'name'], 'Name'],
     ['a system', ['systems', 2, 'type'], 'How it works, in a word or two'],
     ['the title', ['title'], 'Title'],
   ])('can reach the field of %s from anywhere', (_what, path, label) => {
-    s().createBrief(winFixture);
+    s().createBrief({ ...winFixture, scenes: [{ ...winFixture.scenes[0], transitions: [{ to: 'Gone', trigger: 'exit' }] }] });
     useBriefStore.setState({ issues: [{ path, code: 'SCHEMA', severity: 'error', message: 'look here' }] });
     render(<GameBriefPanel />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Look here' })[0]);
@@ -89,10 +119,10 @@ describe('Game Brief panel', () => {
   });
 
   it('goes to the nearest part when the field itself is not shown', () => {
-    s().createBrief({ ...winFixture, systems: winFixture.systems.map((system) => (system.category === 'camera' ? { ...system, dependsOn: ['camera'] } : system)) });
+    s().createBrief({ ...winFixture, scenes: [{ ...winFixture.scenes[0], entities: [] }] });
     render(<GameBriefPanel />);
-    press(/form a cycle/);
-    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Needs these first' }));
+    press(/no entity in any scene has role/);
+    expect(document.activeElement).toHaveTextContent('Scenes (1)');
   });
 
   it.each([
@@ -170,11 +200,11 @@ describe('Game Brief panel', () => {
   });
 
   it('has names for all its controls, whichever part is open', async () => {
-    s().createBrief(winFixture);
+    s().createBrief({ ...winFixture, scenes: [...winFixture.scenes, { ...winFixture.scenes[0], id: 's2', entities: [], transitions: [{ to: 'Yard', trigger: 'exit' }] }] });
     const { container } = render(<><GameBriefPanel /><GameBriefPanel /></>);
     expect((await axe(container)).violations).toEqual([]);
     const panel = within(screen.getAllByTestId('game-brief-panel')[0]);
-    for (const names of [[/^Systems/, 'Movement: walk']]) {
+    for (const names of [[/^Systems/, 'Movement: walk'], [/^Scenes/, 'Yard', 'Lantern (interactable)']]) {
       for (const name of names) fireEvent.click(panel.getAllByRole('button', { name })[0]);
       expect((await axe(container)).violations).toEqual([]);
     }
