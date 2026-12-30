@@ -8,6 +8,9 @@ use bevy::gltf::Gltf;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use super::asset_import_guard::texture_slot_holds_colour;
+use super::material::MaterialData;
+
 /// Unique reference linking an entity to an imported asset.
 #[derive(Component, Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,6 +87,27 @@ pub(crate) fn resolve_import_asset_id(requested: Option<&str>) -> String {
 /// Populated by apply_texture_load in bridge, consumed by sync_material_data in core.
 #[derive(Resource, Default)]
 pub struct TextureHandleMap(pub HashMap<String, Handle<Image>>);
+
+impl TextureHandleMap {
+    /// Put the texture `asset_id` into `slot` of `material`. `Err` says why not, for the author.
+    pub fn assign(
+        &self, images: &Assets<Image>, asset_id: &str, slot: &str, material: &mut MaterialData,
+    ) -> Result<(), String> {
+        let target = material.texture_mut(slot).ok_or_else(|| format!("there is no texture slot named \"{slot}\""))?;
+        let image = self.0.get(asset_id).and_then(|handle| images.get(handle));
+        let Some(image) = image else {
+            return Err("its file is not loaded".to_string());
+        };
+        // Decided when the file was decoded, and it cannot be changed without the file.
+        let holds_colour = image.texture_descriptor.format.is_srgb();
+        if holds_colour != texture_slot_holds_colour(slot) {
+            let (is, needs) = if holds_colour { ("colours", "numbers") } else { ("numbers", "colours") };
+            return Err(format!("it was loaded as an image of {is}, and this slot needs one of {needs}. Upload the file here instead"));
+        }
+        *target = Some(asset_id.to_string());
+        Ok(())
+    }
+}
 
 /// The files of models, in the memory that the "memory" asset source reads.
 #[derive(Resource, Default)]

@@ -44,6 +44,15 @@ pub struct RemoveTextureRequest {
     pub slot: String,
 }
 
+/// Put a texture that the project has into a slot of a material.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignTextureRequest {
+    pub asset_id: String,
+    pub entity_id: String,
+    pub slot: String,
+}
+
 /// One caller's request for a scene export.
 ///
 /// `request_id` is the correlation token echoed back on the `SCENE_EXPORTED`
@@ -130,6 +139,10 @@ impl PendingCommands {
         self.delete_asset_requests.push(request);
     }
 
+    pub fn queue_assign_texture(&mut self, request: AssignTextureRequest) {
+        self.assign_texture_requests.push(request);
+    }
+
     pub fn queue_remove_texture(&mut self, request: RemoveTextureRequest) {
         self.remove_texture_requests.push(request);
     }
@@ -179,6 +192,10 @@ pub fn queue_place_asset_from_bridge(request: PlaceAssetRequest) -> bool {
 
 pub fn queue_delete_asset_from_bridge(request: DeleteAssetRequest) -> bool {
     super::with_pending(|pc| pc.queue_delete_asset(request)).is_some()
+}
+
+pub fn queue_assign_texture_from_bridge(request: AssignTextureRequest) -> bool {
+    super::with_pending(|pc| pc.queue_assign_texture(request)).is_some()
 }
 
 pub fn queue_remove_texture_from_bridge(request: RemoveTextureRequest) -> bool {

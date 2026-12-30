@@ -534,6 +534,7 @@ mod tests {
         ("place_asset_requests", "editor-authoring: place_asset"),
         ("delete_asset_requests", "editor-authoring: delete_asset"),
         ("remove_texture_requests", "editor-authoring: remove_texture"),
+        ("assign_texture_requests", "editor-authoring: assign_texture"),
         ("audio_import_requests", "editor-authoring: import_audio"),
         ("instantiate_prefab_requests", "editor-authoring: instantiate_prefab"),
         ("enter_edit_mode_requests", "editor-authoring: enter_edit_mode (mesh editing)"),

@@ -1014,8 +1014,7 @@ pub(super) fn apply_texture_load(
 
         // Where the texture goes, checked before anything is decoded or
         // registered: a texture whose target cannot take it changes nothing
-        // and is reported, instead of leaving behind an asset that no command
-        // can assign yet (#10398, #10399).
+        // and is reported, instead of leaving behind an asset that nothing uses (#10399).
         let target_problem = match asset_import_guard::texture_slot_owner(&request.slot) {
             Some(asset_import_guard::TextureSlotOwner::Sprite) => (!sprite_query
                 .iter()
@@ -1106,6 +1105,29 @@ pub(super) fn apply_texture_load(
     }
 }
 
+/// System that puts textures that the project has into other slots (#10398).
+#[cfg(not(feature = "runtime"))]
+pub(super) fn apply_assign_texture(
+    mut pending: ResMut<PendingCommands>,
+    mut mat_query: Query<(&EntityId, &mut MaterialData)>,
+    asset_registry: Res<AssetRegistry>,
+    images: Res<Assets<Image>>,
+    texture_handles: Res<TextureHandleMap>,
+) {
+    for request in pending.assign_texture_requests.drain(..) {
+        let result = match mat_query.iter_mut().find(|(eid, _)| eid.0 == request.entity_id) {
+            Some((_, mut mat_data)) => texture_handles
+                .assign(&images, &request.asset_id, &request.slot, &mut mat_data)
+                .map(|()| events::emit_material_changed(&request.entity_id, &mat_data)),
+            None => Err("the entity has no material to apply it to".to_string()),
+        };
+        if let Err(reason) = result {
+            let name = asset_registry.assets.get(&request.asset_id).map_or(&request.asset_id, |asset| &asset.name);
+            events::emit_texture_load_error(Some(&request.asset_id), name, &request.entity_id, &request.slot, &reason);
+        }
+    }
+}
+
 /// System that processes remove-texture requests.
 #[cfg(not(feature = "runtime"))]
 pub(super) fn apply_remove_texture(
@@ -1115,19 +1137,9 @@ pub(super) fn apply_remove_texture(
     for request in pending.remove_texture_requests.drain(..) {
         for (eid, mut mat_data) in mat_query.iter_mut() {
             if eid.0 == request.entity_id {
-                match request.slot.as_str() {
-                    "base_color" => mat_data.base_color_texture = None,
-                    "normal_map" => mat_data.normal_map_texture = None,
-                    "metallic_roughness" => mat_data.metallic_roughness_texture = None,
-                    "emissive" => mat_data.emissive_texture = None,
-                    "occlusion" => mat_data.occlusion_texture = None,
-                    "depth_map" => mat_data.depth_map_texture = None,
-                    "clearcoat" => mat_data.clearcoat_texture = None,
-                    "clearcoat_roughness" => mat_data.clearcoat_roughness_texture = None,
-                    "clearcoat_normal" => mat_data.clearcoat_normal_texture = None,
-                    _ => {
-                        tracing::warn!("Unknown texture slot: {}", request.slot);
-                    }
+                match mat_data.texture_mut(&request.slot) {
+                    Some(texture) => *texture = None,
+                    None => tracing::warn!("Unknown texture slot: {}", request.slot),
                 }
                 events::emit_material_changed(&request.entity_id, &mat_data);
                 break;

@@ -998,6 +998,7 @@ impl Plugin for SelectionPlugin {
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,
                     scene_io::apply_remove_texture,
+                    scene_io::apply_assign_texture,
                 ).in_set(PlayCommandSet))
                 .add_systems(Update, (
                     scene_io::apply_place_asset,

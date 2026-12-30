@@ -68,10 +68,10 @@ interface TextureSlotProps {
 function TextureSlot({ label, slot, textureRef, entityId, tooltipTerm }: TextureSlotProps) {
   const loadTexture = useEditorStore((s) => s.loadTexture);
   const removeTexture = useEditorStore((s) => s.removeTexture);
+  const assignTexture = useEditorStore((s) => s.assignTexture);
   const assetRegistry = useEditorStore((s) => s.assetRegistry);
   const fileRef = useRef<HTMLInputElement>(null);
   const selectId = useId();
-  const noteId = useId();
 
   const assetName = textureRef ? assetRegistry[textureRef]?.name : null;
 
@@ -112,18 +112,12 @@ function TextureSlot({ label, slot, textureRef, entityId, tooltipTerm }: Texture
       fileRef.current?.click();
     } else if (value === '__none__') {
       removeTexture(entityId, slot);
+    } else {
+      assignTexture(value, entityId, slot);
     }
-    // Any other value is an existing asset's id. Assigning one to a slot
-    // needs a command the engine does not have yet (#10398); the option is
-    // disabled, and a programmatic change lands here and does nothing. It
-    // used to send an empty body as a texture, which the engine refused.
-  }, [removeTexture, entityId, slot]);
+  }, [removeTexture, assignTexture, entityId, slot]);
 
   const hasAssets = textureAssets.length > 0;
-  // Assets other than the slot's own: listed so a person can see them, but
-  // not offered, because assigning by id needs an engine command that does
-  // not exist yet (#10398). The slot's current texture reads as itself.
-  const hasOtherAssets = textureAssets.some((asset) => asset.id !== textureRef);
 
   return (
     <div>
@@ -140,15 +134,10 @@ function TextureSlot({ label, slot, textureRef, entityId, tooltipTerm }: Texture
               id={selectId}
               value={textureRef ?? '__none__'}
               onChange={(e) => handleSelectChange(e.target.value)}
-              aria-describedby={hasOtherAssets ? noteId : undefined}
               className="min-w-0 flex-1 rounded border border-[var(--sf-border)] bg-[var(--sf-bg-surface)] px-1.5 py-0.5 text-xs text-zinc-300"
             >
               <option value="__none__">None</option>
-              {textureAssets.map((asset) => (
-                asset.id === textureRef
-                  ? <option key={asset.id} value={asset.id}>{asset.name}</option>
-                  : <option key={asset.id} value={asset.id} disabled>{asset.name} (assign not available yet)</option>
-              ))}
+              {textureAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
               <option value="__upload__">Upload new...</option>
             </select>
             {textureRef && (
@@ -195,14 +184,6 @@ function TextureSlot({ label, slot, textureRef, entityId, tooltipTerm }: Texture
           onChange={(e) => handleFileSelect(e.target.files)}
         />
       </div>
-      {/* The note is a block under the row, never a flex sibling of the
-          select: as one it kept its width and squeezed the select to
-          nothing whenever another texture asset existed. */}
-      {hasAssets && hasOtherAssets && (
-        <p id={noteId} className="mt-0.5 pl-[5.5rem] text-[10px] text-zinc-500">
-          Assign not available yet (#10398); upload instead
-        </p>
-      )}
     </div>
   );
 }

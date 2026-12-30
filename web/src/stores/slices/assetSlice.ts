@@ -38,6 +38,8 @@ export interface AssetSlice {
   /** @param assetId A UUID to register the texture under; the engine makes one if absent. */
   loadTexture: (dataBase64: string, name: string, entityId: string, slot: string, assetId?: string) => AssetCommandResult;
   removeTexture: (entityId: string, slot: string) => void;
+  /** Use a texture that the project has. A refusal comes as `TEXTURE_LOAD_ERROR`. */
+  assignTexture: (assetId: string, entityId: string, slot: string) => void;
   importAudio: (dataBase64: string, name: string, assetId?: string) => AssetCommandResult;
   /** Give the engine the bytes of a file that the scene already names. Answers `ASSET_RESTORED`. */
   restoreAsset: (assetId: string, kind: ProjectAssetKind, dataBase64: string) => AssetCommandResult;
@@ -151,6 +153,9 @@ export const createAssetSlice: StateCreator<AssetSlice, [], [], AssetSlice> = (s
   },
   removeTexture: (entityId, slot) => {
     if (dispatchCommand) dispatchCommand('remove_texture', { entityId, slot });
+  },
+  assignTexture: (assetId, entityId, slot) => {
+    if (dispatchCommand) dispatchCommand('assign_texture', { assetId, entityId, slot });
   },
   importAudio: (dataBase64, name, assetId) => {
     // The engine receives `dataBase64` to validate the payload and record its
