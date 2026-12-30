@@ -18,6 +18,7 @@ import {
   CAPABILITY_RULES,
   EXCLUSION_RULES,
   FOLDER_RULES,
+  METRIC_DOMAINS,
   PLANNED_CAPABILITIES,
   COVERED_SCOPES,
   COVERAGE_SCOPE,
@@ -252,7 +253,9 @@ describe('real ruleset — the whole repository is mapped', () => {
       areas: AREA_RULES,
       folders: FOLDER_RULES,
       exclusions: EXCLUSION_RULES,
-      planned: PLANNED_CAPABILITIES,
+      // As `scan.ts` adds the requirements of the product.
+      planned: [...PLANNED_CAPABILITIES, { capabilityId: 'ai.FR-1', domain: 'product-ai', requirement: 'Real assets', confidence: 'reviewed' }],
+      metricDomains: METRIC_DOMAINS,
       aliases: [
         { from: 'stores.chat', to: 'shell-stores.chat' },
         { from: 'mcp-manifest.commands', to: 'mcp.command-manifest' },
@@ -299,6 +302,16 @@ describe('real ruleset — the whole repository is mapped', () => {
     expect(realScan([file]).gaps).toEqual([{ type: 'unmapped-in-covered-scope', path: file }]);
   });
 
+  it('says which metrics apply to a capability', () => {
+    const metrics = (id: string) => findCapability(realScan(), id)?.metrics;
+    expect(metrics('api.generate')).toEqual(['completeness', 'friction', 'latency', 'uptime']);
+    expect(metrics('engine.audio')).toEqual(['completeness', 'latency']);
+    expect(metrics('docs.guides')).toEqual(['completeness']);
+    expect(metrics('ai.FR-1')).toEqual(['completeness']);
+    // A name that no rule has would apply to nothing, and nobody would see it.
+    expect([...new Set(Object.values(METRIC_DOMAINS).flat())].filter((domain) => !COVERAGE_SCOPE.covered.includes(domain))).toEqual([]);
+  });
+
   it('takes a new file of a known folder without a change here', () => {
     expect(realScan(['web/src/app/api/generate/haiku/route.ts', 'engine/src/core/wind.rs']).gaps).toEqual([]);
   });
@@ -314,7 +327,7 @@ describe('real ruleset — the whole repository is mapped', () => {
     const result = realScan();
     const planned = result.capabilities.filter((c) => c.planned);
     expect(planned.map((c) => c.capabilityId).sort()).toEqual([
-      'shell-stores.telemetry-denominator',
+      'ai.FR-1',
     ]);
     expect(
       result.gaps.some(
@@ -358,7 +371,7 @@ describe('scan — ownership and primary artifacts', () => {
     });
     expect(findCapability(result, 'current')).toEqual({
       capabilityId: 'current', domain: 'app', confidence: 'reviewed', planned: true,
-      requirement: 'Finish the integration', primaryOwner, members: ['app/owned.ts'], secondaryLinks: [],
+      requirement: 'Finish the integration', metrics: ['completeness'], primaryOwner, members: ['app/owned.ts'], secondaryLinks: [],
     });
     expect(result.gaps).toEqual([primaryOwner === 'app/missing.ts'
       ? { type: 'missing-primary-owner', capabilityId: 'current', path: primaryOwner }
@@ -493,11 +506,11 @@ describe('artifact contracts', () => {
         unmappedTotal: 1, notYetCoveredTotal: 1, reconciles: true,
       },
       capabilities: [
-        { capabilityId: 'cap.core', domain: 'core', confidence: 'reviewed', planned: false, requirement: null,
+        { capabilityId: 'cap.core', domain: 'core', confidence: 'reviewed', planned: false, requirement: null, metrics: ['completeness'],
           primaryOwner: 'src/main.ts', members: ['src/main.ts', 'src/shared.ts'], secondaryLinks: [] },
-        { capabilityId: 'cap.future', domain: 'future', confidence: 'reviewed', planned: true, requirement: 'Deliver the future feature.',
+        { capabilityId: 'cap.future', domain: 'future', confidence: 'reviewed', planned: true, requirement: 'Deliver the future feature.', metrics: ['completeness'],
           primaryOwner: null, members: [], secondaryLinks: [] },
-        { capabilityId: 'cap.links', domain: 'links', confidence: 'extracted', planned: false, requirement: null,
+        { capabilityId: 'cap.links', domain: 'links', confidence: 'extracted', planned: false, requirement: null, metrics: ['completeness'],
           primaryOwner: 'src/linked.ts', members: ['src/linked.ts'], secondaryLinks: ['src/main.ts', 'src/shared.ts'] },
       ],
       exclusions: [{ path: 'src/generated.ts', category: 'generated', reason: 'Generated mirror.' }],

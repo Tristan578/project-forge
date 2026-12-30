@@ -5,6 +5,7 @@
     { "from": "stores.chat", "to": "shell-stores.chat" },
     { "from": "stores.editor", "to": "shell-stores.editor" },
     { "from": "mcp-manifest.commands", "to": "mcp.command-manifest" },
-    { "from": "mcp.dependency-edges", "to": "tool.observatory" }
+    { "from": "mcp.dependency-edges", "to": "tool.observatory" },
+    { "from": "shell-stores.telemetry-denominator", "to": "tool.observatory" }
   ]
 }
