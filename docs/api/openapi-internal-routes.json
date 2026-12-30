@@ -31,6 +31,7 @@
     "/api/admin/users/{id}": "admin",
     "/api/auth/webhook": "webhook",
     "/api/bridges/aseprite/execute": "bridge",
+    "/api/bridges/aseprite/reference": "bridge",
     "/api/bridges/aseprite/status": "bridge",
     "/api/bridges/discover": "bridge",
     "/api/capabilities": "meta",
