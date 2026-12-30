@@ -66,6 +66,7 @@ pub(super) mod scan {
         ("core/game_camera.rs", include_str!("../game_camera.rs")),
         ("core/physics.rs", include_str!("../physics.rs")),
         ("core/reparent.rs", include_str!("../reparent.rs")),
+        ("core/scene_settings.rs", include_str!("../scene_settings.rs")),
         ("core/simulation_clock.rs", include_str!("../simulation_clock.rs")),
     ];
 
@@ -530,6 +531,7 @@ mod tests {
         ("add_mesh_attachment2d_requests", "editor-authoring: add_skeleton2d_mesh_attachment"),
         ("scene_export_requests", "editor-authoring: export_scene"),
         ("new_scene_requests", "editor-authoring: new_scene"),
+        ("clear_scene_requested", "editor-authoring: clear_scene"),
         ("gltf_import_requests", "editor-authoring: import_gltf"),
         ("texture_load_requests", "editor-authoring: load_texture"),
         ("place_asset_requests", "editor-authoring: place_asset"),

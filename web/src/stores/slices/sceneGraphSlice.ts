@@ -109,6 +109,11 @@ export interface SceneGraphSlice {
     position?: [number, number, number]
   ) => string | undefined;
   deleteSelectedEntities: () => void;
+  /**
+   * Empty the open scene: its objects, light, sky, fog, effects and controls. Unlike `newScene`
+   * it stays the open scene, and Undo brings it all back. `false`: the engine did not do it.
+   */
+  clearScene: () => boolean;
   duplicateSelectedEntity: () => void;
   reparentEntity: (
     entityId: string,
@@ -442,6 +447,12 @@ export const createSceneGraphSlice: StateCreator<
     if (dispatchCommand) {
       dispatchCommand('delete_entities', { entityIds });
     }
+  },
+
+  clearScene: () => {
+    if (!dispatchCommand) return false;
+    const answer = dispatchCommand('clear_scene', {}) as unknown as { success: boolean } | undefined;
+    return answer?.success !== false;
   },
 
   duplicateSelectedEntity: () => {

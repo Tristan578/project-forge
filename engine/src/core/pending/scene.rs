@@ -146,6 +146,10 @@ pub fn queue_scene_load_from_bridge(request: SceneLoadRequest) -> bool {
     super::with_pending(|pc| pc.queue_scene_load(request)).is_some()
 }
 
+pub fn queue_clear_scene_from_bridge() -> bool {
+    super::with_pending(|pc| pc.clear_scene_requested = true).is_some()
+}
+
 pub fn queue_new_scene_from_bridge() -> bool {
     super::with_pending(|pc| pc.queue_new_scene()).is_some()
 }

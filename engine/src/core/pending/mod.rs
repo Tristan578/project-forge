@@ -280,6 +280,8 @@ pub struct PendingCommands {
     pub scene_export_requests: Vec<SceneExportRequest>,
     pub scene_load_requests: Vec<SceneLoadRequest>,
     pub new_scene_requests: Vec<NewSceneRequest>,
+    /// `clear_scene` was asked for. See [`crate::core::scene_settings::apply_clear_scene`].
+    pub clear_scene_requested: bool,
     pub gltf_import_requests: Vec<GltfImportRequest>,
     pub texture_load_requests: Vec<TextureLoadRequest>,
     pub place_asset_requests: Vec<PlaceAssetRequest>,

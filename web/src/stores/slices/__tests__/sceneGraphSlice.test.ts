@@ -258,6 +258,17 @@ describe('sceneGraphSlice', () => {
     });
   });
 
+  describe('clearScene', () => {
+    it('asks the engine, and says whether it did it', () => {
+      expect(store.getState().clearScene()).toBe(true);
+      expect(mockDispatch).toHaveBeenCalledWith('clear_scene', {});
+      setSceneGraphDispatcher(() => ({ success: false, error: 'no' }));
+      expect(store.getState().clearScene()).toBe(false);
+      setSceneGraphDispatcher(null as never);
+      expect(store.getState().clearScene()).toBe(false);
+    });
+  });
+
   describe('deleteSelectedEntities', () => {
     it('should dispatch delete_entities with selected IDs', () => {
       store.setState({ selectedIds: new Set(['cube-1', 'cam-1']) });

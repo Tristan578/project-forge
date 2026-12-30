@@ -4,7 +4,7 @@ use bevy::math::Vec3;
 use serde::Deserialize;
 use crate::core::asset_import_guard::{self, MAX_GLTF_BASE64_LEN, MAX_TEXTURE_BASE64_LEN};
 use crate::core::pending::scene::{
-    queue_scene_export_from_bridge, queue_scene_load_from_bridge, queue_new_scene_from_bridge,
+    queue_scene_export_from_bridge, queue_scene_load_from_bridge, queue_new_scene_from_bridge, queue_clear_scene_from_bridge,
     queue_gltf_import_from_bridge, queue_texture_load_from_bridge, queue_place_asset_from_bridge,
     queue_delete_asset_from_bridge, queue_remove_texture_from_bridge, queue_audio_import_from_bridge,
     SceneExportRequest, SceneLoadRequest, GltfImportRequest, TextureLoadRequest, RemoveTextureRequest,
@@ -23,6 +23,7 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
         "load_scene" => Some(handle_load_scene(payload.clone())),
         "validate_scene" => Some(handle_validate_scene(payload)),
         "new_scene" => Some(handle_new_scene(payload.clone())),
+        "clear_scene" => Some(handle_clear_scene()),
         "import_gltf" => Some(handle_import_gltf(payload.clone())),
         "load_texture" => Some(handle_load_texture(payload.clone())),
         "remove_texture" => Some(handle_remove_texture(payload.clone())),
@@ -150,6 +151,15 @@ fn handle_load_scene(payload: serde_json::Value) -> super::CommandResult {
 fn handle_new_scene(_payload: serde_json::Value) -> super::CommandResult {
     if queue_new_scene_from_bridge() {
         tracing::info!("Queued new scene");
+        Ok(())
+    } else {
+        Err("PendingCommands resource not initialized".to_string())
+    }
+}
+
+/// Empty the open scene. Unlike `new_scene` it stays the open one, and Undo brings it all back.
+fn handle_clear_scene() -> super::CommandResult {
+    if queue_clear_scene_from_bridge() {
         Ok(())
     } else {
         Err("PendingCommands resource not initialized".to_string())

@@ -135,13 +135,6 @@ export const ONE_UNDO_STEP: ReadonlyMap<string, string> = new Map([
   ['setup_game_from_description', 'Set up game'],
 ]);
 
-/** What one Undo does not bring back after such a tool, for the model to tell the creator. */
-function notUndone(toolName: string, input: Record<string, unknown>): string | undefined {
-  return toolName === 'create_scene_from_description' && input.clearExisting === true
-    ? 'One Undo takes all of it back, but does not bring back the scene that was there before.'
-    : undefined;
-}
-
 /**
  * Notes which arguments a handler looks at. One that it never looks at is one that it does
  * not know: the assistant wrote `roughness` where the tool has `perceptualRoughness`, and
@@ -200,11 +193,7 @@ export async function executeToolCall(
       const { args, unread } = watchArguments(input);
       const step = ONE_UNDO_STEP.get(toolName);
       if (step === undefined) return withUnreadArguments(await handler(args, ctx), toolName, unread());
-      const answer = withUnreadArguments(await store.asOneUndoStep(step, () => handler(args, ctx)), toolName, unread());
-      const undo = notUndone(toolName, input);
-      const { result } = answer;
-      if (!answer.success || undo === undefined || typeof result !== 'object' || result === null) return answer;
-      return { ...answer, result: { ...result, undo } };
+      return withUnreadArguments(await store.asOneUndoStep(step, () => handler(args, ctx)), toolName, unread());
     }
 
     return { success: false, error: `Unknown tool: ${toolName}` };

@@ -88,6 +88,7 @@ function makeStore(overrides: Record<string, unknown> = {}): EditorState {
     setQualityPreset: vi.fn(),
     reparentEntity: vi.fn(),
     newScene: vi.fn(),
+    clearScene: vi.fn(() => true),
     setScript: vi.fn(),
     updatePostProcessing: vi.fn(),
     spawnTerrain: vi.fn(),
@@ -477,7 +478,7 @@ describe('legacy: create_scene_from_description', () => {
     expect(store.updateTransform).toHaveBeenCalled();
   });
 
-  it('calls newScene when clearExisting is true', async () => {
+  it('clears the scene when clearExisting is true', async () => {
     const store = makeStore({ primaryId: 'ent1' });
 
     await executeToolCall('create_scene_from_description', {
@@ -485,10 +486,10 @@ describe('legacy: create_scene_from_description', () => {
       clearExisting: true,
     }, store);
 
-    expect(store.newScene).toHaveBeenCalledOnce();
+    expect(store.clearScene).toHaveBeenCalledOnce();
   });
 
-  it('does NOT call newScene when clearExisting is false', async () => {
+  it('does NOT clear the scene when clearExisting is false', async () => {
     const store = makeStore({ primaryId: 'ent1' });
 
     await executeToolCall('create_scene_from_description', {
@@ -496,7 +497,7 @@ describe('legacy: create_scene_from_description', () => {
       clearExisting: false,
     }, store);
 
-    expect(store.newScene).not.toHaveBeenCalled();
+    expect(store.clearScene).not.toHaveBeenCalled();
   });
 
   it('applies environment settings when provided', async () => {

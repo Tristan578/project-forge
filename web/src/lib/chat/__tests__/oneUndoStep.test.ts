@@ -44,20 +44,17 @@ describe('what a tool of the assistant makes is one step of Undo', () => {
     expect(commands()).not.toContain('begin_undo_group');
   });
 
-  it('says what Undo does not bring back, and nothing when it brings back all', async () => {
-    const undo = async (tool: string, input: Record<string, unknown>) => {
-      const answer = await run(tool, input);
-      expect(answer.error).toBeUndefined();
-      return (answer.result as { undo?: string }).undo;
-    };
-    const scene = { entities: [{ name: 'Box', type: 'cube' }] };
-    expect(await undo('create_scene_from_description', scene)).toBeUndefined();
-    expect(await undo('create_scene_from_description', { ...scene, clearExisting: true })).toContain('not bring back the scene that was there before');
-    // The engine's history holds these settings (#10844).
-    expect(await undo('create_scene_from_description', { ...scene, environment: { ambientBrightness: 1 } })).toBeUndefined();
-    expect(await undo('apply_style', { targetEntityIds: [], postProcessing: { bloomEnabled: true } })).toBeUndefined();
-    expect(await undo('configure_game_mechanics', { inputPreset: 'racing' })).toBeUndefined();
-    expect(await undo('setup_game_from_description', { description: 'collect coins' })).toBeUndefined();
+  // #10844: the engine's history holds the settings of the scene too, and a cleared scene.
+  it('puts the settings into the group, and names nothing that Undo leaves out', async () => {
+    const answer = await run('create_scene_from_description', {
+      entities: [{ name: 'Box', type: 'cube' }], clearExisting: true, environment: { ambientBrightness: 1 },
+    });
+    expect(commands()).toEqual(['begin_undo_group', 'clear_scene', 'update_ambient_light', 'spawn_entity', 'end_undo_group']);
+    expect(answer.result).not.toHaveProperty('undo');
+    dispatch.mockClear();
+    await run('setup_game_from_description', { description: 'collect coins' });
+    expect(commands().slice(0, 4)).toEqual(['begin_undo_group', 'set_project_type', 'set_skybox', 'update_ambient_light']);
+    expect(commands().at(-1)).toBe('end_undo_group');
   });
 
   it('takes no name for a tool that every object has', async () => {

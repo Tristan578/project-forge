@@ -103,4 +103,77 @@ test('an object made in five steps is undone and redone as one @engine-smoke', a
   await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().undo(); });
   await expect.poll(present, soon).toBe(0);
   await expect.poll(async () => (await history()).canUndo, soon).toBe(false);
+
+  // #10844. The settings of the scene, in the engine and in the panels that it reports to.
+  const look = async () => {
+    const saved = JSON.parse(await save(page)) as {
+      environment: { fogEnabled: boolean; skyboxPreset: string | null }; ambientLight: { brightness: number };
+      postProcessing: { bloom: { enabled: boolean } }; inputBindings: { preset: string | null };
+    };
+    const engine = {
+      fog: saved.environment.fogEnabled, sky: saved.environment.skyboxPreset, light: saved.ambientLight.brightness,
+      bloom: saved.postProcessing.bloom.enabled, controls: saved.inputBindings.preset,
+    };
+    const panel = await page.evaluate(() => {
+      const { environment, ambientLight, postProcessing, inputPreset } = (window.__EDITOR_STORE as Store).getState();
+      return {
+        fog: environment.fogEnabled, sky: environment.skyboxPreset, light: ambientLight.brightness,
+        bloom: postProcessing.bloom.enabled, controls: inputPreset,
+      };
+    });
+    return { engine, panel };
+  };
+  const undo = () => page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().undo(); });
+  const before = await look();
+  await page.evaluate(() => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    return store.asOneUndoStep('Apply style', () => {
+      store.setSkybox('night');
+      store.updateEnvironment({ fogEnabled: true });
+      store.updateAmbientLight({ brightness: 77 });
+      store.updateBloom({ enabled: true });
+      store.setInputPreset('racing');
+    });
+  });
+  const night = { fog: true, sky: 'night', light: 77, bloom: true, controls: 'racing' };
+  await expect.poll(look, soon).toEqual({ engine: night, panel: night });
+  await expect.poll(async () => (await history()).undoDescription, soon).toBe('Apply style');
+  await undo();
+  await expect.poll(look, soon).toEqual(before);
+  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().redo(); });
+  await expect.poll(look, soon).toEqual({ engine: night, panel: night });
+
+  // One drag of a slider is one step.
+  await page.evaluate(async () => {
+    const { holdSceneSettings, updateAmbientLight } = (window.__EDITOR_STORE as Store).getState();
+    holdSceneSettings(true);
+    for (const brightness of [100, 200, 300]) {
+      updateAmbientLight({ brightness });
+      await new Promise((next) => { requestAnimationFrame(() => requestAnimationFrame(next)); });
+    }
+    holdSceneSettings(false);
+  });
+  await expect.poll(async () => (await history()).undoDescription, soon).toBe('Ambient Light Change');
+  await undo();
+  await expect.poll(look, soon).toEqual({ engine: night, panel: night });
+
+  // The assistant clears the scene and builds a new one: the old one comes back, with its look.
+  const old = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', 'Old'));
+  const objects = (names: (string | undefined)[]) => page.evaluate((ids) => {
+    const { nodes } = (window.__EDITOR_STORE as Store).getState().sceneGraph;
+    return ids.map((entity) => entity !== undefined && Object.hasOwn(nodes, entity));
+  }, names);
+  await expect.poll(() => objects([old]), soon).toEqual([true]);
+  const fresh = await page.evaluate(() => {
+    const { asOneUndoStep, clearScene, spawnEntity } = (window.__EDITOR_STORE as Store).getState();
+    return asOneUndoStep('Create scene', () => {
+      if (!clearScene()) throw new Error('The engine did not clear the scene');
+      return spawnEntity('cube', 'New');
+    });
+  });
+  await expect.poll(() => objects([old, fresh]), soon).toEqual([false, true]);
+  await expect.poll(async () => (await look()).engine, soon).toMatchObject({ fog: false, sky: null, light: 300, bloom: false });
+  await undo();
+  await expect.poll(() => objects([old, fresh]), soon).toEqual([true, false]);
+  await expect.poll(look, soon).toEqual({ engine: night, panel: night });
 });

@@ -136,6 +136,7 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     // an engine that always accepts.
     loadScene: vi.fn(() => true),
     newScene: vi.fn(),
+    clearScene: vi.fn(() => true),
     // Read by the `new_scene`, `switch_scene` and `create_scene_from_description`
     // handlers right after a `false` from `newScene` to name its cause
     // (#10202 review). `null` reads as the engine refusing, which is what
