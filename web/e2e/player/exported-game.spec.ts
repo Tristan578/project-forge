@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { expect, test as base, type Page } from '@playwright/test';
 import { generateGameHTML } from '@/lib/export/gameTemplate';
 import type { MobileTouchConfig } from '@/lib/export/touchControls';
@@ -110,7 +111,7 @@ const test = base.extend<object, { world: World }>({
           ? generateZipIndexHtml({ ...look, loadingScreenHtml: '', loadingScript: '', hasWebGPU: false, hasWebGL2: true })
           : generateGameHTML({
             ...look, sceneData: JSON.stringify(scene), player: code, mobileTouchConfig: JSON.stringify(TOUCH),
-            embeddedWasm: { webgl2: { jsBase64: base64(ENGINE), wasmBase64: '' } },
+            embeddedWasm: { webgl2: { jsBase64: base64(ENGINE), wasmBase64: gzipSync('').toString('base64') } },
           }));
         if (way === 'disk') {
           const file = path.join(folder, `game-${count += 1}.html`);

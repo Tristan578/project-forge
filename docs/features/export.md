@@ -49,6 +49,7 @@ The exported game uses a **runtime build** of the engine:
 - Large textures increase the HTML file size — optimize images before importing
 - Names of uploaded files and prompts for generated assets are not in the exported game. The names of objects and the text of scripts are
 - An exported game cannot load anything from other websites
+- Most of the file is the engine, which is in it twice, for WebGPU and for WebGL2. It is packed, and the export dialog says how large the file will be. Playing a single HTML file needs Chrome 80, Firefox 113, Safari 16.4 or newer to unpack it
 
 ## Related
 - [Save & Load](./save-load.md) — saving the editable scene

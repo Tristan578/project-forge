@@ -17,7 +17,8 @@
 #     "jsHash": "<sha256-first-16-hex>",
 #     "buildId": "<xor-of-wasmHash-and-jsHash>",
 #     "hash": "<wasmHash>",  ← backward compat with legacy clients
-#     "wasmBytes": <size>    ← unpacked size, for the progress bar of the download
+#     "wasmBytes": <size>,   ← unpacked size, for the progress bar of the download
+#     "wasmGzipBytes": <size> ← packed size, for the export dialog
 #   }
 set -euo pipefail
 
@@ -86,8 +87,8 @@ for variant_dir in "$BASE_DIR"/engine-pkg-*; do
   js_hash=$(hash16 "$js_path")
   build_id=$(xor_hex "$wasm_hash" "$js_hash")
 
-  printf '{"wasmFile":"forge_engine_bg.wasm","jsFile":"forge_engine.js","wasmHash":"%s","jsHash":"%s","buildId":"%s","hash":"%s","wasmBytes":%s}' \
-    "$wasm_hash" "$js_hash" "$build_id" "$wasm_hash" "$(($(wc -c < "$wasm_path")))" \
+  printf '{"wasmFile":"forge_engine_bg.wasm","jsFile":"forge_engine.js","wasmHash":"%s","jsHash":"%s","buildId":"%s","hash":"%s","wasmBytes":%s,"wasmGzipBytes":%s}' \
+    "$wasm_hash" "$js_hash" "$build_id" "$wasm_hash" "$(($(wc -c < "$wasm_path")))" "$(($(gzip -c "$wasm_path" | wc -c)))" \
     > "$variant_dir/wasm-manifest.json"
 
   echo "  $variant_name: wasmHash=$wasm_hash jsHash=$js_hash buildId=$build_id"

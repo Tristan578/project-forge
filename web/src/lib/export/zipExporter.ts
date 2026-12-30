@@ -10,7 +10,7 @@ import { generateLoadingHtml, generateLoadingScript, type LoadingScreenConfig } 
 import { generatePostMessageBridge } from './embedGenerator';
 import type { ExportFormat } from './presets';
 import { compressTexture, COMPRESSION_PRESETS, type CompressionConfig } from './textureCompression';
-import { contentPolicyTag, escapeHtml, escapeScriptContent, validateCssColor } from './exportUtils';
+import { contentPolicyTag, engineStep, escapeHtml, escapeScriptContent, pack, validateCssColor } from './exportUtils';
 import { generatePlayFragment, loadExportedPlayer } from './playFragment';
 import { generatePerfHarnessBootstrap } from './perfHarnessFragment';
 
@@ -28,6 +28,7 @@ export interface ZipExportOptions {
   /** Project dimension; see `GameTemplateOptions.projectType`. */
   projectType?: '2d' | '3d' | undefined;
   signal?: AbortSignal | undefined;
+  onProgress?: ((step: string) => void) | undefined;
 }
 
 interface ZipEntry {
@@ -40,12 +41,13 @@ interface ZipEntry {
  * Uses runtime variants (stripped editor systems) for smaller exported games.
  * Falls back to editor variants if runtime variants aren't available.
  */
-async function fetchWasmEngineFiles(signal?: AbortSignal): Promise<ZipEntry[]> {
+async function fetchWasmEngineFiles(signal?: AbortSignal, onProgress?: ZipExportOptions['onProgress']): Promise<ZipEntry[]> {
   const entries: ZipEntry[] = [];
   const variants = ['webgl2', 'webgpu'];
   const files = ['forge_engine.js', 'forge_engine_bg.wasm'];
 
-  for (const variant of variants) {
+  for (const [index, variant] of variants.entries()) {
+    onProgress?.(engineStep(index, variants.length));
     for (const file of files) {
       // Try runtime variant first (smaller, no editor systems)
       const runtimeUrl = `/engine-pkg-${variant}-runtime/${file}`;
@@ -134,7 +136,7 @@ export async function exportAsZip(
 
   // 4. Fetch and include WASM engine files
   if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
-  const wasmEntries = await fetchWasmEngineFiles(signal);
+  const wasmEntries = await fetchWasmEngineFiles(signal, options.onProgress);
   for (const entry of wasmEntries) {
     entries.push(entry);
   }
@@ -455,7 +457,7 @@ https://spawnforge.ai
 /**
  * Create a valid ZIP archive using browser APIs.
  * Implements the ZIP format (PKZIP APPNOTE spec) without external dependencies.
- * Files are stored uncompressed (method 0) for maximum compatibility.
+ * The engine is packed (method 8), because it is by far the largest file; the others are stored (method 0).
  */
 async function createZip(entries: ZipEntry[]): Promise<Blob> {
   const encoder = new TextEncoder();
@@ -472,6 +474,9 @@ async function createZip(entries: ZipEntry[]): Promise<Blob> {
     const filenameBytes = encoder.encode(entry.path);
     const crc = crc32(contentBytes);
     const size = contentBytes.length;
+    const isPacked = entry.path.endsWith('.wasm');
+    const method = isPacked ? 8 : 0;
+    const storedBytes = isPacked ? new Uint8Array(await pack(contentBytes, 'deflate-raw')) : contentBytes;
 
     // -- Local File Header --
     const localHeader = new Uint8Array(30 + filenameBytes.length);
@@ -480,11 +485,11 @@ async function createZip(entries: ZipEntry[]): Promise<Blob> {
     lhView.setUint32(0, 0x04034b50, true);   // Local file header signature
     lhView.setUint16(4, 20, true);            // Version needed to extract (2.0)
     lhView.setUint16(6, 0, true);             // General purpose bit flag
-    lhView.setUint16(8, 0, true);             // Compression method (0 = stored)
+    lhView.setUint16(8, method, true);        // Compression method
     lhView.setUint16(10, 0, true);            // Last mod time
     lhView.setUint16(12, 0, true);            // Last mod date
     lhView.setUint32(14, crc, true);          // CRC-32
-    lhView.setUint32(18, size, true);         // Compressed size
+    lhView.setUint32(18, storedBytes.length, true); // Compressed size
     lhView.setUint32(22, size, true);         // Uncompressed size
     lhView.setUint16(26, filenameBytes.length, true); // Filename length
     lhView.setUint16(28, 0, true);            // Extra field length
@@ -492,7 +497,7 @@ async function createZip(entries: ZipEntry[]): Promise<Blob> {
     localHeader.set(filenameBytes, 30);
 
     fileRecords.push(localHeader);
-    fileRecords.push(contentBytes);
+    fileRecords.push(storedBytes);
 
     // -- Central Directory Entry --
     const centralEntry = new Uint8Array(46 + filenameBytes.length);
@@ -502,11 +507,11 @@ async function createZip(entries: ZipEntry[]): Promise<Blob> {
     cdView.setUint16(4, 20, true);             // Version made by
     cdView.setUint16(6, 20, true);             // Version needed to extract
     cdView.setUint16(8, 0, true);              // General purpose bit flag
-    cdView.setUint16(10, 0, true);             // Compression method (stored)
+    cdView.setUint16(10, method, true);        // Compression method
     cdView.setUint16(12, 0, true);             // Last mod time
     cdView.setUint16(14, 0, true);             // Last mod date
     cdView.setUint32(16, crc, true);           // CRC-32
-    cdView.setUint32(20, size, true);          // Compressed size
+    cdView.setUint32(20, storedBytes.length, true); // Compressed size
     cdView.setUint32(24, size, true);          // Uncompressed size
     cdView.setUint16(28, filenameBytes.length, true); // Filename length
     cdView.setUint16(30, 0, true);             // Extra field length
@@ -519,7 +524,7 @@ async function createZip(entries: ZipEntry[]): Promise<Blob> {
     centralEntry.set(filenameBytes, 46);
     centralDirectory.push(centralEntry);
 
-    localOffset += localHeader.length + contentBytes.length;
+    localOffset += localHeader.length + storedBytes.length;
   }
 
   // -- End of Central Directory Record --

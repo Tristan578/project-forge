@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, waitFor } from '@/test/utils/componentTestUtils';
 import { ExportDialog } from '../ExportDialog';
 import { useEditorStore } from '@/stores/editorStore';
+import { exportGame } from '@/lib/export/exportEngine';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -78,6 +79,42 @@ describe('ExportDialog', () => {
     setupStore();
     render(<ExportDialog isOpen onClose={vi.fn()} />);
     expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('says how large the file will be, for each kind of file (#10676)', async () => {
+    setupStore();
+    // The runtime engine of WebGPU is missing, so the editor's goes into the export.
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.includes('webgpu-runtime')
+      ? new Response(null, { status: 404 }) : Response.json({ wasmGzipBytes: url.includes('webgpu') ? 15_000_000 : 12_000_000 }))));
+    render(<ExportDialog isOpen onClose={vi.fn()} />);
+    await screen.findByText(/about 36 MB/);
+    fireEvent.click(screen.getByRole('radio', { name: /ZIP Bundle/ }));
+    expect(screen.getByText(/about 27 MB/)).toBeInTheDocument();
+    cleanup();
+    // An engine from before says nothing of it.
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ wasmBytes: 97_000_000 })));
+    render(<ExportDialog isOpen onClose={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.queryByText(/MB/)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('says what the export is doing (#10676)', () => {
+    setupStore({ isExporting: true });
+    const { rerender } = render(<ExportDialog isOpen onClose={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    setupStore();
+    rerender(<ExportDialog isOpen onClose={vi.fn()} />);
+    let finish = (_blob: Blob) => {};
+    vi.mocked(exportGame).mockImplementationOnce(({ onProgress }) => {
+      onProgress?.('Adding the engine, part 1 of 2');
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    setupStore({ isExporting: true });
+    rerender(<ExportDialog isOpen onClose={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Adding the engine, part 1 of 2');
+    finish(new Blob([]));
   });
 
   // ── Not open ──────────────────────────────────────────────────────────

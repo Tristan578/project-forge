@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inflateRawSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
@@ -24,13 +25,14 @@ function onUpdate() {
   if (walked > 1) forge.game.win();
 }`;
 
-/** The files of a ZIP that stores them as they are, as ours does. */
+/** The files of a ZIP that stores them as they are or packed, as ours does. */
 function unzip(zip: Buffer): Map<string, Buffer> {
   const files = new Map<string, Buffer>();
   for (let at = 0; zip.readUInt32LE(at) === 0x04034b50;) {
     const [size, nameLength, extraLength] = [zip.readUInt32LE(at + 18), zip.readUInt16LE(at + 26), zip.readUInt16LE(at + 28)];
     const from = at + 30 + nameLength + extraLength;
-    files.set(zip.toString('utf8', at + 30, at + 30 + nameLength), zip.subarray(from, from + size));
+    const data = zip.subarray(from, from + size);
+    files.set(zip.toString('utf8', at + 30, at + 30 + nameLength), zip.readUInt16LE(at + 8) === 8 ? inflateRawSync(data) : data);
     at = from + size;
   }
   return files;
@@ -41,7 +43,6 @@ async function exportFrom(page: Page, format: string): Promise<Buffer> {
   await page.getByRole('button', { name: /export/i }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Export Game' });
   await dialog.getByRole('radio', { name: format }).check();
-  // The engine is in the file, as text: about 130 MB.
   const download = page.waitForEvent('download', { timeout: E2E_TIMEOUT_WASM_MS * 2 });
   await dialog.getByRole('button', { name: /^export/i }).last().click();
   return readFile(await (await download).path());
@@ -71,6 +72,8 @@ test.describe('an exported game', () => {
       }, [walker, SCRIPT] as const);
       await page.waitForTimeout(500);
       const exported = await exportFrom(page, format);
+      // The engine has about 100 MB, and about 14 MB packed (#10676).
+      expect(exported.length).toBeLessThan(30_000_000);
 
       const files = format === 'ZIP Bundle' ? unzip(exported) : new Map([['index.html', exported]]);
       const missing: string[] = [];

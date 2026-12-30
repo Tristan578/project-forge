@@ -6,7 +6,7 @@ import { generatePerfHarnessBootstrap } from './perfHarnessFragment';
 
 export interface EmbeddedWasmData {
   jsBase64: string;     // JS glue code, base64-encoded
-  wasmBase64: string;   // WASM binary, base64-encoded
+  wasmBase64: string;   // WASM binary, packed with gzip, base64-encoded
 }
 
 export interface GameTemplateOptions {
@@ -208,6 +208,8 @@ function generateEmbeddedWasmLoader(includeDebug: boolean): string {
         var wasmRaw = atob(wasmB64);
         var wasmBytes = new Uint8Array(wasmRaw.length);
         for (var i = 0; i < wasmRaw.length; i++) wasmBytes[i] = wasmRaw.charCodeAt(i);
+        // Without a fetch, which the policy of a single file refuses
+        wasmBytes = new Uint8Array(await new Response(new Response(wasmBytes).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 
         // Dynamic import of the JS glue module from Blob URL
         var wasm_module = await import(jsBlobUrl);

@@ -11,6 +11,7 @@ import type { LoadingScreenConfig } from '@/lib/export/loadingScreen';
 import { COMPRESSION_PRESETS, estimateCompression, type CompressionConfig, type CompressionFormat } from '@/lib/export/textureCompression';
 import { showError } from '@/lib/toast';
 import { ExportLimits } from './ExportLimits';
+import { ExportSize } from './ExportSize';
 
 function parseResolution(res: string): [number, number] {
   const parts = res.split('x');
@@ -58,6 +59,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
   const [compressionQuality, setCompressionQuality] = useState(85);
   const [embedSnippet, setEmbedSnippet] = useState<string | null>(null);
   const [snippetCopied, setSnippetCopied] = useState(false);
+  const [step, setStep] = useState('');
   const [exportError, setExportError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -143,6 +145,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
     const controller = new AbortController();
     abortRef.current = controller;
     setExporting(true);
+    setStep('');
     setExportError(null);
     try {
       const preset = selectedPreset ? getPreset(selectedPreset) : undefined;
@@ -165,6 +168,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
         orientationLock: orientationLock === 'none' ? undefined : orientationLock,
         textureCompressionConfig,
         signal: controller.signal,
+        onProgress: setStep,
       });
 
       // If user cancelled during export, skip download
@@ -594,6 +598,11 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
             <p className="text-xs text-amber-500/70">A game title is required to export</p>
           </div>
         )}
+
+        <div className="px-4 pb-2">
+          <ExportSize mode={mode} />
+          <p role="status" className="text-xs text-zinc-300">{isExporting && step}</p>
+        </div>
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-2 border-t border-zinc-700 px-4 py-3">
