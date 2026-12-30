@@ -17,6 +17,7 @@ import { stripControlChars } from '@/lib/chat/sanitizer';
 import { commitEditsBeforeCapture, requestSceneExport } from '@/stores/slices/sceneSlice';
 import { validateSceneFile, type SceneValidation } from '@/lib/scenes/sceneValidation';
 import { COMPLETION_MODE_INFO } from '@/lib/playMode/completionMode';
+import { MAX_BUTTONS, MIN_TOUCH_OPACITY, TOUCH_SIZE_LIMITS, type MobileTouchConfig } from '@/lib/play/touchLayout';
 
 /**
  * `describeSceneLoadRefusal`, for a tool result the model reads. The engine's
@@ -238,6 +239,38 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     ctx.store.setInputPreset(p.data.preset, p.data.player);
     return { success: true, result: { message: `Applied input preset: ${p.data.preset}` } };
+  },
+
+  set_touch_controls: async (args, ctx): Promise<ExecutionResult> => {
+    const p = parseArgs(z.object({
+      enabled: z.boolean().optional(),
+      stick: z.enum(['left', 'right', 'none']).optional(),
+      buttons: z.array(z.string()).max(MAX_BUTTONS).optional(),
+      automaticButtons: z.boolean().optional(),
+      size: z.number().min(TOUCH_SIZE_LIMITS.min).max(TOUCH_SIZE_LIMITS.max).optional(),
+      opacity: z.number().min(MIN_TOUCH_OPACITY).max(1).optional(),
+    }), args);
+    if (p.error) return p.error;
+    const { automaticButtons, buttons, ...rest } = p.data;
+    if (automaticButtons && buttons) return { success: false, error: 'Give either `buttons` or `automaticButtons`, not both.' };
+    // The players of a phone are player 0.
+    const bound = ctx.store.inputBindings.filter(({ player }) => (player ?? 0) === 0).map(({ actionName }) => actionName);
+    const unknown = buttons?.filter((name) => !bound.includes(name)) ?? [];
+    if (unknown.length > 0) {
+      return { success: false, error: `No key is bound to ${unknown.map((name) => JSON.stringify(name)).join(', ')}, so a button for it would do nothing. Bound actions: ${bound.join(', ') || 'none'}.` };
+    }
+    const change = Object.fromEntries(Object.entries({ ...rest, buttons: automaticButtons ? null : buttons })
+      .filter(([, value]) => value !== undefined)) as Partial<MobileTouchConfig>;
+    const isChange = Object.keys(change).length > 0;
+    if (isChange) ctx.store.updateMobileTouchConfig(change);
+    const { enabled, stick, buttons: chosen, size, opacity } = { ...ctx.store.mobileTouchConfig, ...change };
+    return {
+      success: true,
+      result: {
+        enabled, stick, size, opacity, buttons: chosen ?? 'automatic',
+        message: `${isChange ? 'Changed' : 'These are'} the controls on a touch screen. They show in published and exported games, not in the editor.`,
+      },
+    };
   },
 
   get_input_bindings: async (_args, ctx): Promise<ExecutionResult> => {

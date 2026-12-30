@@ -66,6 +66,13 @@ if (forge.input.justReleased("shoot")) {
 const steer = forge.input.getAxis("steer_left");  // Returns -1 when pressed, 0 when not
 ```
 
+## On a phone
+Published and exported games show a stick and buttons on a touch screen. They hold down the keys that are bound to your actions, so scripts and the Character Controller need no change. The stick stands for W, A, S, D and the arrow keys. Each other action that the game uses gets a button. **Scene Settings → Mobile Controls** changes this, and so does the assistant:
+
+```json
+{"command": "set_touch_controls", "params": {"stick": "right", "buttons": ["jump", "interact"]}}
+```
+
 ## Tips
 - Input only reads during **Play mode**
 - Presets load a full set of bindings — applying a preset replaces all current bindings
