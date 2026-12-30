@@ -116,6 +116,81 @@ export function CheckGroup<T extends string>({ label, path, chosen, offered, sav
   );
 }
 
+interface LineProps {
+  /** The list that the line is in. */
+  path: BriefIssuePath;
+  removeLabel: string;
+  remove: () => BriefEditResult;
+  children: ReactNode;
+}
+
+/** One line of a list with its Remove button. After removing it, the focus goes to where a line is added. */
+export function Line({ path, removeLabel, remove, children }: LineProps) {
+  const { idOf, say } = useBriefView();
+  return (
+    <div className="flex items-end gap-2">
+      <div className="min-w-0 flex-1">{children}</div>
+      <Button
+        type="button" variant="ghost" size="sm" className="min-w-11 sm:min-w-8" aria-label={removeLabel}
+        onClick={() => {
+          say(refusalOf(remove()) ?? 'Removed. Undo brings it back.');
+          document.getElementById(`${idOf(path)}-new`)?.focus();
+        }}
+      >
+        <Trash2 size={14} aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+/** Adds a line to a list. `add` answers why not, or `null`. */
+export function AddLine({ label, path, add }: FieldProps & { add: (text: string) => string | null }) {
+  const { idOf, say } = useBriefView();
+  const [text, setText] = useState('');
+  const id = `${idOf(path)}-new`;
+  const submit = () => {
+    if (text.trim() === '') return;
+    const refusal = add(text.trim());
+    say(refusal ?? `Added "${text.trim()}".`);
+    if (refusal === null) setText('');
+  };
+  return (
+    <div className="flex items-end gap-2">
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <Label htmlFor={id}>{label}</Label>
+        <Input
+          id={id} value={text} onChange={({ target }) => setText(target.value)}
+          onKeyDown={({ key }) => { if (key === 'Enter') submit(); }}
+        />
+      </div>
+      <Button type="button" variant="outline" size="sm" onClick={submit} disabled={text.trim() === ''}>Add</Button>
+    </div>
+  );
+}
+
+interface TextListProps {
+  /** What one line is called: "Constraint 1". */
+  noun: string;
+  path: BriefIssuePath;
+  lines: readonly string[];
+  /** Changes the line at `index`, which is `expected` now. `undefined` stands for no line, there or afterwards. */
+  change: (index: number, expected: string | undefined, next: string | undefined) => BriefEditResult;
+}
+
+export function TextList({ noun, path, lines, change }: TextListProps) {
+  const name = inWords(noun);
+  return (
+    <>
+      {lines.map((line, index) => (
+        <Line key={index} path={path} removeLabel={`Remove ${noun} ${index + 1}`} remove={() => change(index, line, undefined)}>
+          <TextField label={`${name} ${index + 1}`} path={[...path, index]} value={line} save={(next) => change(index, line, next)} />
+        </Line>
+      ))}
+      <AddLine label={`New ${noun}`} path={path} add={(text) => refusalOf(change(lines.length, undefined, text))} />
+    </>
+  );
+}
+
 interface FoldProps {
   title: string;
   path: BriefIssuePath;

@@ -15,12 +15,19 @@ import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { isOrchestratorRunLive } from '@/stores/slices/orchestratorSlice';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { Fold, SelectField, TextField } from './brief/BriefFields';
-import { BriefViewContext, useBriefViewState, wordsFor, type BriefView } from './brief/briefView';
+import { AssetsSection } from './brief/AssetsSection';
+import { Fold, inWords, SelectField, TextField, TextList } from './brief/BriefFields';
+import { DecisionsSection } from './brief/DecisionsSection';
+import { BriefViewContext, useBriefView, useBriefViewState, wordsFor, type BriefView } from './brief/briefView';
 import { ScenesSection } from './brief/ScenesSection';
 import { SystemsSection } from './brief/SystemsSection';
+import { CompletionModePicker } from './CompletionModeSection';
 
 const DIMENSIONS = [{ value: '3d', label: '3D' }, { value: '2d', label: '2D' }];
+type Feel = GameBrief['feelDirective'];
+const choices = (values: readonly string[]) => values.map((value) => ({ value, label: inWords(value) }));
+const PACES = choices(['slow', 'medium', 'fast'] satisfies Array<Feel['pacing']>);
+const WEIGHTS = choices(['floaty', 'light', 'medium', 'heavy', 'weighty'] satisfies Array<Feel['weight']>);
 const ICON_BUTTON = 'min-w-11 px-2 sm:min-w-8';
 
 function Issues({ goTo }: Pick<BriefView, 'goTo'>) {
@@ -46,9 +53,17 @@ function Issues({ goTo }: Pick<BriefView, 'goTo'>) {
 }
 
 function Sections({ brief }: { brief: GameBrief }) {
-  const { setFields } = useBriefStore.getState();
+  const { setFields, setFeel, setConstraint } = useBriefStore.getState();
+  const { idOf } = useBriefView();
+  const { feelDirective: feel, constraints } = brief;
+  const decisions = brief.openDecisions ?? [];
+  const setReference = (index: number, _expected: string | undefined, next: string | undefined) =>
+    setFeel({ referenceGames: feel.referenceGames.toSpliced(index, 1, ...(next === undefined ? [] : [next])) });
   return (
     <div className="divide-y divide-[var(--sf-border)] border-y border-[var(--sf-border)]">
+      {decisions.length > 0 && (
+        <Fold title={`Open questions (${decisions.length})`} path={['openDecisions']} id="openDecisions"><DecisionsSection decisions={decisions} /></Fold>
+      )}
       <Fold title="Overview" path={['overview']} id="overview">
         <TextField label="Title" path={['title']} value={brief.title} save={(title) => setFields({ title })} />
         <TextField label="What the game is about" path={['description']} value={brief.description} multiline save={(description) => setFields({ description })} />
@@ -56,9 +71,28 @@ function Sections({ brief }: { brief: GameBrief }) {
           label="2D or 3D" path={['projectType']} value={brief.projectType} options={DIMENSIONS}
           save={(projectType) => setFields({ projectType: projectType as GameBrief['projectType'] })}
         />
+        <TextField label="How it looks" path={['styleDirective']} value={brief.styleDirective} save={(styleDirective) => setFields({ styleDirective })} />
       </Fold>
       <Fold title={`Systems (${brief.systems.length})`} path={['systems']} id="systems"><SystemsSection systems={brief.systems} /></Fold>
       <Fold title={`Scenes (${brief.scenes.length})`} path={['scenes']} id="scenes"><ScenesSection brief={brief} /></Fold>
+      <Fold title={`Assets (${brief.assetManifest.length})`} path={['assetManifest']} id="assetManifest"><AssetsSection brief={brief} /></Fold>
+      <Fold title="How it ends" path={['completionMode']} id="completionMode">
+        <CompletionModePicker
+          mode={brief.completionMode} labelledBy={idOf(['completionMode'])}
+          onChoose={(completionMode) => setFields({ completionMode })}
+        />
+      </Fold>
+      <Fold title="How it feels" path={['feelDirective']} id="feelDirective">
+        <TextField label="Mood" path={['feelDirective', 'mood']} value={feel.mood} save={(mood) => setFeel({ mood })} />
+        <SelectField label="Pace" path={['feelDirective', 'pacing']} value={feel.pacing} options={PACES} save={(pacing) => setFeel({ pacing: pacing as Feel['pacing'] })} />
+        <SelectField label="Weight of movement" path={['feelDirective', 'weight']} value={feel.weight} options={WEIGHTS} save={(weight) => setFeel({ weight: weight as Feel['weight'] })} />
+        <TextField label="The game in one line" path={['feelDirective', 'oneLiner']} value={feel.oneLiner} save={(oneLiner) => setFeel({ oneLiner })} />
+        <TextList noun="similar game" path={['feelDirective', 'referenceGames']} lines={feel.referenceGames} change={setReference} />
+      </Fold>
+      <Fold title={`Constraints (${constraints.length})`} path={['constraints']} id="constraints">
+        <p className="text-xs text-[var(--sf-text-secondary)]">What the game must have, or must not have.</p>
+        <TextList noun="constraint" path={['constraints']} lines={constraints} change={setConstraint} />
+      </Fold>
     </div>
   );
 }

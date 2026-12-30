@@ -42,6 +42,7 @@ Detailed guides for every editor capability:
 - [CSG Booleans](./features/csg-booleans.md) — union, subtract, intersect
 
 ### Gameplay Systems
+- [Game Brief](./features/game-brief.md) — plan your game by hand, then build it
 - [Game Components](./features/game-components.md) — drag-and-drop behaviors (CharacterController, Health, Collectible, etc.)
 - [Dialogue System](./features/dialogue-system.md) — dialogue trees, branching conversations, conditions & actions
 - [Game Cameras](./features/game-cameras.md) — 6 camera modes (third-person, first-person, side-scroller, top-down, fixed, orbital)

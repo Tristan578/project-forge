@@ -31,8 +31,12 @@ export function useBriefView(): BriefView {
   return view;
 }
 
+/** The parts of the brief that have a section of their own. The others are in the overview. */
+const SECTIONS = ['openDecisions', 'systems', 'scenes', 'assetManifest', 'completionMode', 'feelDirective', 'constraints'];
+
 function trailTo(brief: GameBrief, [part, index, list, inner]: BriefIssuePath): string[] {
-  if (part !== 'systems' && part !== 'scenes') return ['overview'];
+  if (typeof part !== 'string' || !SECTIONS.includes(part)) return ['overview'];
+  if (part !== 'systems' && part !== 'scenes' && part !== 'assetManifest') return [part];
   const item = typeof index === 'number' ? brief[part][index] : undefined;
   const entity = item && 'entities' in item && list === 'entities' && typeof inner === 'number' ? item.entities[inner] : undefined;
   return [part, item?.id, entity?.id].filter((id) => id !== undefined);

@@ -32,6 +32,43 @@ import {
  */
 const ICON_BUTTON_TARGET = 'min-w-[44px] px-2 sm:min-w-8';
 
+interface CompletionModePickerProps {
+  /** Without one, the default is shown. Choosing it then still counts. */
+  mode: CompletionMode | undefined;
+  onChoose: (mode: CompletionMode) => void;
+  /** Its heading. */
+  labelledBy: string;
+}
+
+/** The modes and what each one means, for the scene here and for the game brief (#10178). */
+export function CompletionModePicker({ mode: chosen, onChoose, labelledBy }: CompletionModePickerProps) {
+  const idBase = useId();
+  const effective: CompletionMode = chosen ?? DEFAULT_COMPLETION_MODE;
+  return (
+    <div role="radiogroup" aria-labelledby={labelledBy} className="space-y-1">
+      {COMPLETION_MODES.map((mode) => {
+        const info = COMPLETION_MODE_INFO[mode];
+        return (
+          <Radio
+            key={mode}
+            id={`${idBase}-${mode}`}
+            label={info.label}
+            description={info.description}
+            name={idBase + '-completion-mode'}
+            value={mode}
+            checked={effective === mode}
+            onChange={() => onChoose(mode)}
+            // Choosing the already checked legacy default must persist Win too.
+            onClick={() => {
+              if (chosen === undefined && mode === effective) onChoose(mode);
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * Scene-level completion-mode radio group with undo/redo and a status line.
  * @returns The picker section for the Scene Settings panel.
@@ -53,8 +90,6 @@ export function CompletionModeSection() {
   // Scoped ids: the panel can be mounted more than once in a dock layout.
   const idBase = useId();
   const headingId = `${idBase}-heading`;
-
-  const effective: CompletionMode = completionMode ?? DEFAULT_COMPLETION_MODE;
 
   const handleChoose = useCallback(
     (mode: CompletionMode) => {
@@ -113,28 +148,7 @@ export function CompletionModeSection() {
         </div>
       </div>
 
-      <div role="radiogroup" aria-labelledby={headingId} className="space-y-1">
-        {COMPLETION_MODES.map((mode) => {
-          const info = COMPLETION_MODE_INFO[mode];
-          const inputId = `${idBase}-${mode}`;
-          return (
-            <Radio
-              key={mode}
-              id={inputId}
-              label={info.label}
-              description={info.description}
-              name={idBase + '-completion-mode'}
-              value={mode}
-              checked={effective === mode}
-              onChange={() => handleChoose(mode)}
-              // Choosing the already checked legacy default must persist Win too.
-              onClick={() => {
-                if (completionMode === undefined && mode === effective) handleChoose(mode);
-              }}
-            />
-          );
-        })}
-      </div>
+      <CompletionModePicker mode={completionMode} onChoose={handleChoose} labelledBy={headingId} />
 
       {completionMode === undefined && (
         <p className="mt-1 text-[10px] text-[var(--sf-text-secondary)]">

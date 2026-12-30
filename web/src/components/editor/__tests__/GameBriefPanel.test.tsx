@@ -5,12 +5,20 @@ import { axe } from 'jest-axe';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@/test/utils/componentTestUtils';
 import { useBriefStore } from '@/lib/game-creation/briefStore';
 import type { GameBrief } from '@/lib/game-creation/briefSchema';
+import { FALLBACK_SCHEMA } from '@/lib/game-creation/types';
 import { PANEL_TIER_REQUIREMENTS } from '@/lib/ai/tierAccess';
 import { PANEL_DEFINITIONS } from '@/lib/workspace/panelRegistry';
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import winFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
+import type * as CompletionModeModule from '../CompletionModeSection';
+import { CompletionModePicker } from '../CompletionModeSection';
 import { GameBriefPanel } from '../GameBriefPanel';
+
+vi.mock('../CompletionModeSection', async (original) => {
+  const real = await original<typeof CompletionModeModule>();
+  return { ...real, CompletionModePicker: vi.fn(real.CompletionModePicker) };
+});
 
 const s = () => useBriefStore.getState();
 const brief = () => s().brief as GameBrief;
@@ -35,6 +43,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -44,12 +53,13 @@ describe('Game Brief panel', () => {
     expect(PANEL_TIER_REQUIREMENTS).not.toHaveProperty('game-brief');
   });
 
-  it('writes a whole overview, its systems, scenes and entities by hand, without any request', () => {
+  it('writes the whole example by hand, without any request', () => {
     render(<GameBriefPanel />);
     press('Create brief');
     expect(document.activeElement).toBe(screen.getByLabelText('Title'));
     write('Title', winFixture.title);
     write('What the game is about', winFixture.description);
+    write('How it looks', winFixture.styleDirective);
     pick('2D or 3D', '2d');
     pick('2D or 3D', '3d');
 
@@ -83,11 +93,30 @@ describe('Game Brief panel', () => {
       for (const category of entity.systems) tick('Systems it uses', category.charAt(0).toUpperCase() + category.slice(1));
     }
 
-    const { title, description, projectType, systems, scenes } = brief();
-    expect(withoutIds({ title, description, projectType, systems, scenes })).toEqual(withoutIds({
-      title: winFixture.title, description: winFixture.description, projectType: winFixture.projectType,
-      systems: winFixture.systems, scenes: winFixture.scenes,
-    }));
+    press(/^Assets/);
+    for (const asset of winFixture.assetManifest) {
+      press('Add asset');
+      pick('Type', asset.type);
+      write('What it shows, or sounds like', asset.description);
+      pick('For', asset.entityRef);
+      write('Style', asset.styleDirective);
+      pick('Priority', asset.priority);
+      write('Stand-in until it is there, such as primitive:sphere', asset.fallback);
+    }
+    press('How it ends');
+    fireEvent.click(screen.getByRole('radio', { name: 'Win' }));
+    press('How it feels');
+    write('Mood', winFixture.feelDirective.mood);
+    pick('Pace', winFixture.feelDirective.pacing);
+    pick('Weight of movement', winFixture.feelDirective.weight);
+    write('The game in one line', winFixture.feelDirective.oneLiner);
+    press(/^Constraints/);
+    for (const constraint of winFixture.constraints) {
+      write('New constraint', constraint);
+      press('Add');
+    }
+
+    expect(withoutIds(brief())).toEqual(withoutIds(winFixture));
     expect(s().issues).toEqual([]);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -187,6 +216,73 @@ describe('Game Brief panel', () => {
     expect(screen.getByRole('status')).toHaveTextContent('A brief needs at least one system.');
   });
 
+  describe('open questions (idea.FR-1.OP-01)', () => {
+    const DECISION = { id: 'd1', path: 'feelDirective.pacing', question: 'How fast is it?', options: ['fast', 'slow'] };
+    beforeEach(() => {
+      s().createBrief({ ...winFixture, openDecisions: [DECISION] });
+      render(<GameBriefPanel />);
+      press(/open decision about/i);
+      expect(document.activeElement).toBe(screen.getByRole('group', { name: 'How fast is it?' }));
+    });
+
+    it.each([
+      ['fast', 'fast'],
+      ['Leave it as it is', winFixture.feelDirective.pacing],
+    ])('%s: the question goes, and one Undo asks again', (answer, pacing) => {
+      press(answer);
+      expect(brief()).toMatchObject({ openDecisions: [], feelDirective: { pacing } });
+      expect(screen.queryByText(/to settle/)).toBeNull();
+      expect(document.activeElement).toHaveTextContent('Overview');
+      press('Undo brief change');
+      expect(brief().openDecisions).toEqual([DECISION]);
+      expect(brief().feelDirective).toEqual(winFixture.feelDirective);
+    });
+  });
+
+  it('refuses a stand-in from the web, and reports an asset for an entity that is gone', () => {
+    s().createBrief(winFixture);
+    render(<GameBriefPanel />);
+    press(/^Assets/);
+    press(/^3D model/);
+    const label = 'Stand-in until it is there, such as primitive:sphere';
+    const before = s();
+    write(label, 'http://example.com/a.png');
+    const words = FALLBACK_SCHEMA.safeParse('http://example.com/a.png').error!.issues[0].message;
+    expect(screen.getByLabelText(label)).toHaveAccessibleDescription(words);
+    expect(s()).toBe(before);
+    act(() => { s().removeItem({ sceneId: 'scene-yard' }, 'ent-lantern'); });
+    press(/names no entity in any scene/);
+    expect(document.activeElement).toBe(screen.getByLabelText('For'));
+    expect(screen.getByLabelText('For')).toBeInvalid();
+    pick('For', 'Keeper');
+    expect(s().issues).toEqual([]);
+  });
+
+  it('takes the ending from the same control as the scene, as one step (idea.FR-1.OP-04)', () => {
+    s().createBrief(winFixture);
+    render(<GameBriefPanel />);
+    press('How it ends');
+    expect(CompletionModePicker).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Sandbox' }));
+    expect(brief().completionMode).toBe('sandbox');
+    expect(useEditorStore.getState().sceneGraph.completionMode).toBeUndefined();
+    press('Undo brief change');
+    expect(brief()).toEqual(winFixture);
+  });
+
+  it('changes and removes a constraint, and says which text it means', () => {
+    s().createBrief(winFixture);
+    const change = vi.spyOn(s(), 'setConstraint');
+    render(<GameBriefPanel />);
+    press(/^Constraints/);
+    write('Constraint 2', 'Two scenes');
+    press('Remove constraint 1');
+    expect(brief().constraints).toEqual(['Two scenes']);
+    expect(document.activeElement).toBe(screen.getByLabelText('New constraint'));
+    // The store refuses it if the text at that place is another one by now.
+    expect(change.mock.calls).toEqual([[1, 'One scene', 'Two scenes'], [0, 'No enemies', undefined]]);
+  });
+
   it('plans the game from the brief, once it has nothing to settle (idea.FR-1.OP-04)', async () => {
     const openPanel = vi.spyOn(useWorkspaceStore.getState(), 'openPanel');
     s().createBrief({ ...winFixture, scenes: [{ ...winFixture.scenes[0], entities: [] }] });
@@ -223,7 +319,7 @@ describe('Game Brief panel', () => {
     const { container } = render(<><GameBriefPanel /><GameBriefPanel /></>);
     expect((await axe(container)).violations).toEqual([]);
     const panel = within(screen.getAllByTestId('game-brief-panel')[0]);
-    for (const names of [[/^Systems/, 'Movement: walk'], [/^Scenes/, 'Yard', 'Lantern (interactable)']]) {
+    for (const names of [[/^Systems/, 'Movement: walk'], [/^Scenes/, 'Yard', 'Lantern (interactable)'], [/^Assets/, /^3D model/], ['How it ends'], ['How it feels'], [/^Constraints/]]) {
       for (const name of names) fireEvent.click(panel.getAllByRole('button', { name })[0]);
       expect((await axe(container)).violations).toEqual([]);
     }
