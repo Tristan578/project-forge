@@ -1,30 +1,24 @@
 /**
- * Reviewed capability-mapping ruleset for the observatory scanner.
+ * How the tracked files of this repository map to capabilities (#9752).
  *
- * This slice covers initial path scopes across two domains:
- *   - `shell-stores` — the web shell's Zustand stores (`web/src/stores/`) and
- *     the workspace/shell layer (`web/src/lib/workspace/`).
- *   - `mcp`          — the MCP command manifest (`mcp-server/manifest/`).
+ * - {@link CAPABILITY_RULES}: capabilities that were looked at one by one.
+ * - {@link EXCLUSION_RULES}: files that are no part of a capability, each with a reason.
+ * - {@link AREA_RULES}: areas that are one capability.
+ * - {@link FOLDER_RULES}: everything else. Each folder is a capability of its own, and this
+ *   file only says to which domain it belongs.
  *
- * Every other domain named in the epic is listed in {@link COVERAGE_SCOPE} as
- * NOT yet covered. Unowned, non-excluded files there surface as explicit
- * `notYetCovered` entries. Extending coverage = add a covered scope
- * here plus reviewed rules for it (see ./README.md).
+ * The rules cover the whole repository, so a file that none of them knows is a gap.
  *
  * Confidence semantics:
  *   - `reviewed`  a declared mapping-confidence label, not runtime evidence.
- *   - `extracted` a candidate (e.g. a directory catch-all) that still needs a
- *                 review to split it into specific capabilities.
+ *   - `extracted` a candidate from the folders, that still needs a review to split it into
+ *                 specific capabilities.
  */
 
-import type { CapabilityRule, ExclusionRule, PlannedCapability, CoverageScope } from './scan.ts';
+import type { AreaRule, CapabilityRule, ExclusionRule, FolderRule, PlannedCapability, CoverageScope } from './scan.ts';
 
-/** Unowned, non-excluded paths outside these prefixes become `notYetCovered`. */
-export const COVERED_SCOPES: string[] = [
-  'web/src/stores/',
-  'web/src/lib/workspace/',
-  'mcp-server/manifest/',
-];
+/** The whole repository. */
+export const COVERED_SCOPES: string[] = [''];
 
 /**
  * Ordered mapping rules. Order is precedence: the FIRST rule whose `own`
@@ -114,6 +108,77 @@ export const CAPABILITY_RULES: CapabilityRule[] = [
   },
 ];
 
+/** Areas that are one capability. They take what is neither reviewed nor excluded. */
+export const AREA_RULES: AreaRule[] = [
+  { capabilityId: 'shell.assets', domain: 'web-shell', own: ['web/public/**', 'web/src/assets/**', 'web/src/data/**', 'web/src/i18n/**'] },
+  { capabilityId: 'shell.entry', domain: 'web-shell', own: ['web/src/*', 'web/src/app/*', 'web/src/types/**'] },
+  { capabilityId: 'data.migrations', domain: 'api-data-storage', own: ['web/drizzle/**', 'web/drizzle.config.ts'] },
+  { capabilityId: 'play.published-player', domain: 'play-runtime', own: ['web/src/player/**'] },
+  { capabilityId: 'engine.shaders', domain: 'rendering-2d-3d', own: ['engine/src/shaders/**'] },
+  { capabilityId: 'engine.crate', domain: 'engine-core', own: ['engine/*', 'engine/.cargo/**', 'engine/src/*'] },
+  { capabilityId: 'quality.web-tests', domain: 'quality-telemetry', own: ['web/src/test/**', 'web/src/__tests__/**', 'web/src/__integration__/**', 'web/load-tests/**', 'web/src/app/__tests__/**', 'web/src/app/api/__tests__/**', 'web/src/lib/__tests__/**'] },
+  { capabilityId: 'quality.benchmarks', domain: 'quality-telemetry', own: ['benchmarks/**'] },
+  { capabilityId: 'tooling.web-build', domain: 'ci-build-tooling', own: ['web/*', 'web/eslint-rules/**', 'web/scripts/**'] },
+  { capabilityId: 'tooling.agents', domain: 'ci-build-tooling', own: ['**/AGENTS.md', '**/CLAUDE.md', '.agent/**', '.agents/**', '.claude/**', '.claude-plugin/**', '.codex/**', '.gemini/**', '.windsurf/**', 'autoforge/**', 'web/.claude/**', '.github/agents/**', '.github/aw/**', '.github/hooks/**', '.github/instructions/**', '.github/skills/**'] },
+  { capabilityId: 'tooling.ci', domain: 'ci-build-tooling', own: ['.github/*', '.github/workflows/**'] },
+  { capabilityId: 'tooling.changesets', domain: 'ci-build-tooling', own: ['.changeset/**'] },
+  { capabilityId: 'tooling.repository', domain: 'ci-build-tooling', own: ['*', '.wrangler/**', 'issues/**'] },
+];
+
+/** The first rule whose root holds the file decides, so a folder goes before the one it is in. */
+export const FOLDER_RULES: FolderRule[] = [
+  {
+    // No default domain: a new folder here is a decision.
+    root: 'web/src/lib/',
+    id: 'lib',
+    domains: {
+      'ai-chat-generation': ['ai', 'chat', 'game-creation', 'generate', 'generation', 'mcp', 'providers'],
+      'api-data-storage': ['api', 'apiValidation', 'async', 'db', 'moderation', 'qstash', 'rateLimit', 'security', 'throttle', 'upstash', 'validation'],
+      'auth-billing': ['auth', 'billing', 'costs', 'credits', 'keys', 'tokens'],
+      'play-runtime': ['audio', 'cutscene', 'engine', 'game', 'music', 'physics', 'play', 'playMode', 'playtest', 'wasm'],
+      'quality-telemetry': ['analysis', 'analytics', 'e2e', 'errors', 'flags', 'initLog', 'logging', 'monitoring', 'observatory', 'perf', 'status', 'testing'],
+      'rendering-2d-3d': ['environment', 'materialPresets', 'shaders', 'skeleton2d', 'sprite', 'sprites', 'tilemap'],
+      'save-load-assets': ['assets', 'bridges', 'export', 'importers', 'prefabs', 'projects', 'publishing', 'sceneFile', 'scenes', 'storage', 'templates', 'thumbnail'],
+      'scripting-workers': ['scripting'],
+      'web-shell': ['blog', 'celebrations', 'changelog', 'colorUtils', 'config', 'constants', 'dndUtils', 'docs', 'dom', 'email', 'hierarchyFilter', 'i18n', 'navigation', 'og', 'responsive', 'text', 'toast', 'transformClipboard', 'types', 'ui', 'utils'],
+    },
+  },
+  {
+    // The same: a new group of routes is a decision.
+    root: 'web/src/app/api/',
+    id: 'api',
+    domains: {
+      'ai-chat-generation': ['capabilities', 'chat', 'game', 'generate', 'jobs'],
+      'auth-billing': ['auth', 'billing', 'keys', 'stripe', 'tokens', 'user', 'webhooks'],
+      'save-load-assets': ['bridges', 'play', 'projects', 'publish'],
+      'quality-telemetry': ['cron', 'health', 'sentry', 'status', 'test', 'vitals'],
+      'web-shell': ['admin', 'community', 'creator', 'docs', 'feedback', 'marketplace', 'moderation', 'openapi', 'waitlist'],
+    },
+  },
+  { root: 'web/src/app/', id: 'page', domain: 'web-shell' },
+  { root: 'web/src/components/', id: 'ui', domain: 'web-shell' },
+  { root: 'web/src/hooks/', id: 'hook', domain: 'web-shell' },
+  { root: 'web/e2e/', id: 'e2e', domain: 'quality-telemetry' },
+  // The commands and the pending queue of a module are part of it.
+  ...['commands/', 'pending/', ''].map((folder) => ({
+    root: `engine/src/core/${folder}`,
+    id: 'engine',
+    domain: 'engine-core',
+    domains: {
+      'rendering-2d-3d': ['animation*', 'blend_tree2d', 'camera*', 'csg', 'custom_wgsl', 'environment', 'game_camera', 'lighting', 'lod', 'material', 'mesh_*', 'particles', 'physics_2d*', 'post_processing', 'procedural_mesh', 'quality', 'render_errors', 'shader_effects', 'skeletal_animation2d', 'skeleton2d', 'sprite', 'terrain', 'tilemap', 'tileset'],
+    },
+  })),
+  { root: 'engine/src/bridge/', id: 'bridge', domain: 'engine-bridge' },
+  { root: 'mcp-server/', id: 'mcp', domain: 'mcp' },
+  { root: 'infra/', id: 'infra', domain: 'cdn-infrastructure' },
+  { root: 'packages/', id: 'package', domain: 'packages' },
+  { root: 'apps/', id: 'app', domain: 'apps' },
+  { root: 'docs/', id: 'docs', domain: 'documentation' },
+  { root: 'specs/', id: 'spec', domain: 'documentation' },
+  { root: 'scripts/', id: 'script', domain: 'ci-build-tooling' },
+  { root: 'tools/', id: 'tool', domain: 'ci-build-tooling' },
+];
+
 /**
  * Reasoned exclusions applied repo-wide. Each requires a category and a reason.
  * Exclusions never override an explicit mapping rule (OWN > EXCLUDE), so they
@@ -190,27 +255,11 @@ export const PLANNED_CAPABILITIES: PlannedCapability[] = [
   },
 ];
 
-/**
- * Human-facing coverage summary embedded in unmapped-report.md. `notYetCovered`
- * enumerates the epic domains this slice deliberately does not touch yet.
- */
+/** Human-facing coverage summary embedded in unmapped-report.md. */
 export const COVERAGE_SCOPE: CoverageScope = {
-  covered: [
-    'shell-stores — web/src/stores/ (Zustand stores) + web/src/lib/workspace/ (shell layer)',
-    'mcp — mcp-server/manifest/ (MCP command manifest)',
-  ],
-  notYetCovered: [
-    'engine-core — engine/src/core/ (pure Rust ECS)',
-    'engine-bridge — engine/src/bridge/ (wasm-bindgen boundary)',
-    'rendering-2d-3d — engine 2D/3D systems, WebGPU/WebGL2 binaries',
-    'ai-chat-generation — web/src/lib/ai, generation providers',
-    'scripting-workers — web/src/lib/scripting, script workers/sandbox',
-    'save-load-assets — save/load, assets, export, publish pipelines',
-    'auth-billing — Clerk auth, Stripe billing',
-    'api-data-storage — web/src/app/api, database, storage',
-    'cdn-infrastructure — Cloudflare R2/Worker, deploy infra',
-    'packages — packages/* shared libraries',
-    'apps — apps/docs, apps/design',
-    'ci-build-tooling — .github/workflows, scripts/, developer tooling',
-  ],
+  covered: [...new Set([
+    ...[...CAPABILITY_RULES, ...AREA_RULES].map(({ domain }) => domain),
+    ...FOLDER_RULES.flatMap(({ domain, domains = {} }) => [...(domain ? [domain] : []), ...Object.keys(domains)]),
+  ])],
+  notYetCovered: [],
 };

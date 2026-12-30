@@ -1,8 +1,7 @@
 # Observatory repository inventory
 
-This internal tool inventories tracked source files. The initial rules cover
-`web/src/stores/`, `web/src/lib/workspace/`, and `mcp-server/manifest/`.
-Other areas remain explicitly uncovered under [#9752](https://github.com/Tristan578/project-forge/issues/9752).
+This internal tool maps every tracked file of the repository to one capability,
+or excludes it with a reason ([#9752](https://github.com/Tristan578/project-forge/issues/9752)).
 
 File attribution does not establish that a feature works, has runtime evidence,
 or meets its acceptance criteria.
@@ -53,8 +52,21 @@ deferred inventory-drift policy.
 
 ## Rules
 
-`capabilityRules.ts` defines the coverage scopes, ownership rules, exclusions,
-planned capabilities, and domain labels.
+`capabilityRules.ts` defines the ownership rules, exclusions, planned
+capabilities, and domain labels. For each file, the first of these that knows it
+decides:
+
+1. `CAPABILITY_RULES`: capabilities that were looked at one by one.
+2. `EXCLUSION_RULES`: generated, vendored and binary files.
+3. `AREA_RULES`: areas that are one capability, like the agents' own files.
+4. `FOLDER_RULES`: everything else. Each folder is a capability, and so is each
+   module of a flat folder: `web/src/lib/audio/` is `lib.audio`, and
+   `engine/src/core/commands/audio.rs` is part of `engine.audio`. The rules only
+   say to which domain a name belongs.
+
+So a new file in a known folder needs no change here. A new folder in
+`web/src/lib/` or a new group of routes in `web/src/app/api/` does: it is a gap
+until its name is in the list of a domain.
 
 ```ts
 interface CapabilityRule {
@@ -67,7 +79,7 @@ interface CapabilityRule {
 }
 ```
 
-- Declaration order determines ownership: the first matching `own` rule wins.
+- Within a list, declaration order determines ownership: the first matching `own` rule wins.
   Other matching capabilities receive secondary links. Explicit `crossLink`
   patterns add links to files owned elsewhere.
 - Ownership takes precedence over exclusions. Exclusions require a nonblank
@@ -99,12 +111,10 @@ Reports render filenames and configuration strings as literal text so unusual
 names cannot introduce Markdown headings or table columns. Output ordering is
 stable and contains no timestamps; identical inputs produce identical artifacts.
 
-To add a domain, update its path scopes, ordered ownership rules, reasoned
-exclusions, planned requirements, and coverage labels together, then run the
-tests and inspect both artifacts.
+After a change to the rules, run the tests and inspect both artifacts.
 
 ## Remaining work
 
-Dynamic dependency edges, the complete operation-family registry, other domain
-mappings, and repository-wide inventory-drift enforcement remain outside this
-initial slice. They remain part of #9752.
+Dependency edges, the complete operation-family registry, and enforcement of the
+inventory in CI remain part of #9752. Most capabilities are extracted from the
+folders and are waiting for a review.
