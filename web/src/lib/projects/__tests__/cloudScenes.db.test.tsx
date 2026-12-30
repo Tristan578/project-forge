@@ -224,6 +224,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// The card on the dashboard shows it (#10702).
+it('counts the objects of all scenes with a save, and again after a change', async () => {
+  const stored = async () => (await sql()`SELECT entity_count FROM projects WHERE id = ${id}`)[0].entity_count;
+  await saveTwoLevels();
+  expect(await stored()).toBe(2);
+  engine = { ...engine, entities: [...level('a').entities as object[], ...level('b').entities as object[], ...level('c').entities as object[]] };
+  await save();
+  expect(await stored()).toBe(4);
+});
+
 describe('another computer', () => {
   it('has all scenes, with their order, names and start scene, and the open one', async () => {
     await saveTwoLevels();

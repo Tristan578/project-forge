@@ -27,6 +27,11 @@ describe('ProjectCard', () => {
     vi.clearAllMocks();
   });
 
+  it.each([[0, null], [1, '1 object'], [7, '7 objects']])('says how many objects there are, if it knows (%i)', (entityCount, words) => {
+    render(<ProjectCard project={{ ...mockProject, entityCount }} onOpen={mockOnOpen} onDelete={mockOnDelete} onRename={mockOnRename} />);
+    expect(screen.queryByText(/\d+ (object|entit)/)?.textContent ?? null).toBe(words);
+  });
+
   it('renders project name and entity count', () => {
     render(
       <ProjectCard
@@ -37,7 +42,7 @@ describe('ProjectCard', () => {
       />
     );
     expect(screen.getByText('My Game')).toBeDefined();
-    expect(screen.getByText('12 entities')).toBeDefined();
+    expect(screen.getByText('12 objects')).toBeDefined();
   });
 
   it('shows relative time', () => {

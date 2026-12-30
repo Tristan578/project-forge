@@ -143,6 +143,8 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
     });
   };
   await store([...byVersion.keys()].filter((version) => !session.known.has(version)));
+  // For the card on the dashboard (#10702).
+  const entityCount = list?.scenes.reduce((sum, { data }) => sum + (Array.isArray(data?.entities) ? data.entities.length : 0), 0);
 
   const saveId = crypto.randomUUID();
   // It can take another turn after a lost answer, and one after content that the cloud has cleaned up.
@@ -150,7 +152,7 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
     session.unconfirmed.add(saveId);
     const response = await send(
       `/api/projects/${projectId}`,
-      JSON.stringify({ name, sceneData, baseRevision: session.revision, baseUpdatedAt: session.updatedAt, saveId, openVersion, scenes }),
+      JSON.stringify({ name, sceneData, baseRevision: session.revision, baseUpdatedAt: session.updatedAt, saveId, openVersion, scenes, entityCount }),
       tooBig(mine.name, ', together with the menus and conversations of the project'),
     );
     const answer = await response.json().catch(() => null) as {
