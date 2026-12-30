@@ -51,9 +51,8 @@ const answers = new Map<string, (response: http.ServerResponse) => void>();
 const requests: http.IncomingMessage[] = [];
 const server = http.createServer((request, response) => {
   requests.push(request);
-  const answer = answers.get(request.url!);
-  if (answer) answer(response);
-  else response.writeHead(404).end();
+  for (const [path, answer] of answers) if (path === request.url) return void answer(response);
+  response.writeHead(404).end();
 });
 
 const png = (response: http.ServerResponse) => response.writeHead(200, { 'content-type': 'image/png' }).end('picture');
