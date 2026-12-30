@@ -1,6 +1,6 @@
 # Command Reference
 
-Reference for all 383 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
+Reference for all 384 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
 
 > This file is auto-generated from `mcp-server/manifest/commands.json`.
 > Run `npx tsx docs/scripts/generate-reference.ts` to regenerate.
@@ -39,7 +39,7 @@ Reference for all 383 registered MCP commands. Registration does not imply that 
 - [Sprite](#sprite) (8 commands)
 - [Sprite_animation](#sprite_animation) (6 commands)
 - [Physics2d](#physics2d) (10 commands)
-- [Tilemap](#tilemap) (11 commands)
+- [Tilemap](#tilemap) (12 commands)
 - [Skeleton2d](#skeleton2d) (13 commands)
 - [Modeling](#modeling) (6 commands)
 - [Security](#security) (2 commands)
@@ -7893,6 +7893,40 @@ Author stored collision-shape metadata for one tilemap cell. These shapes do not
     "x": 1,
     "y": 1,
     "shape": "none"
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `paint_terrain_region`
+
+Paint a rectangle of one tilemap layer with a terrain. The rule set picks the edge and corner tiles, also where the rectangle joins cells of the same terrain. get_tilemap lists the rule sets of each layer.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `entityId` | string | Yes | Scene entity ID carrying the existing tilemap |
+| `layerIndex` | integer | Yes | Zero-based index of an existing tilemap layer |
+| `x` | integer | Yes | Leftmost column of the rectangle |
+| `y` | integer | Yes | Topmost row of the rectangle |
+| `width` | integer | Yes | Columns of the rectangle. It has to end inside the map |
+| `height` | integer | Yes | Rows of the rectangle. It has to end inside the map |
+| `ruleSetId` | string | Yes | The id of one of the layer's autotileRuleSets |
+
+**Example:**
+```json
+{
+  "command": "paint_terrain_region",
+  "params": {
+    "entityId": "entity_1",
+    "layerIndex": 1,
+    "x": 1,
+    "y": 1,
+    "width": 1,
+    "height": 1,
+    "ruleSetId": "my_ruleSetId"
   }
 }
 ```

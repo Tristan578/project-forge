@@ -10892,6 +10892,69 @@
       "visibility": "public"
     },
     {
+      "name": "paint_terrain_region",
+      "description": "Paint a rectangle of one tilemap layer with a terrain. The rule set picks the edge and corner tiles, also where the rectangle joins cells of the same terrain. get_tilemap lists the rule sets of each layer.",
+      "category": "tilemap",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "description": "Scene entity ID carrying the existing tilemap",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "layerIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero-based index of an existing tilemap layer",
+            "maximum": 4294967295
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Leftmost column of the rectangle",
+            "maximum": 4294967295
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Topmost row of the rectangle",
+            "maximum": 4294967295
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Columns of the rectangle. It has to end inside the map",
+            "maximum": 4294967295
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Rows of the rectangle. It has to end inside the map",
+            "maximum": 4294967295
+          },
+          "ruleSetId": {
+            "type": "string",
+            "description": "The id of one of the layer's autotileRuleSets"
+          }
+        },
+        "required": [
+          "entityId",
+          "layerIndex",
+          "x",
+          "y",
+          "width",
+          "height",
+          "ruleSetId"
+        ]
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
       "name": "fill_tiles",
       "description": "Fill an inclusive rectangular range of one tilemap layer with a single tile",
       "category": "tilemap",

@@ -471,6 +471,36 @@ describe('handlers2d tilemap edge cases', () => {
     });
   });
 
+  // #10045: the assistant and the terrain brush share one store action.
+  describe('paint_terrain_region', () => {
+    const args = { entityId: 'e1', layerIndex: 0, x: 1, y: 2, width: 3, height: 4, ruleSetId: 'grass' };
+    const done = { status: 'done', name: '', entityId: 'e1', leftOut: '', gone: 0 };
+
+    it('paints through the store action and waits for the engine', async () => {
+      const { result, store } = await invoke('paint_terrain_region', args, { paintTerrainRegion: vi.fn(async () => done) });
+      expect(store.paintTerrainRegion).toHaveBeenCalledWith('e1', 0, { x: 1, y: 2, width: 3, height: 4 }, 'grass');
+      expect(result).toEqual({ success: true, result: { message: 'Painted 3x4 cells of layer 0 at (1, 2)' } });
+    });
+
+    it.each([
+      [{ status: 'refused', reason: "The layer 'Ground' has no rule set 'grass'. It has: [sand]" }, /has: \[sand\]\. Nothing was painted/],
+      [{ status: 'not-sent', reason: undefined }, /did not take the command\. Nothing was painted/],
+      [{ status: 'unanswered' }, /did not answer in time/],
+    ])('says why nothing was painted: %o', async (answer, error) => {
+      const { result } = await invoke('paint_terrain_region', args, { paintTerrainRegion: vi.fn(async () => answer) });
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(error);
+    });
+
+    it('refuses cells that cannot be there without asking the engine', async () => {
+      for (const bad of [{ x: -1 }, { y: 0.5 }, { width: 0 }, { height: 0 }, { ruleSetId: undefined }]) {
+        const { result, store } = await invoke('paint_terrain_region', { ...args, ...bad }, { paintTerrainRegion: vi.fn(async () => done) });
+        expect(result.success, JSON.stringify(bad)).toBe(false);
+        expect(store.paintTerrainRegion).not.toHaveBeenCalled();
+      }
+    });
+  });
+
   describe('add_tilemap_layer', () => {
     it('adds layer to existing tilemap', async () => {
       const { result, store } = await invoke(

@@ -309,6 +309,7 @@ const TOOL_LABELS: Record<string, string> = {
   import_tileset: 'Import Tileset',
   set_tile: 'Set Tile',
   fill_tiles: 'Fill Tiles',
+  paint_terrain_region: 'Paint Terrain',
   clear_tiles: 'Clear Tiles',
   add_tilemap_layer: 'Add Tilemap Layer',
   remove_tilemap_layer: 'Remove Tilemap Layer',

@@ -17,6 +17,7 @@
 export const STORE_TRANSLATED_2D_COMMANDS = {
   set_grid_2d: 'merges editor grid settings into the store (setGrid2d)',
   set_tile_collision_shape: 'store action sends the engine `layer`, from the tool argument `layerIndex`',
+  paint_terrain_region: 'store action sends the engine `layer`, from the tool argument `layerIndex`',
   fill_tiles: 'expands the rectangle in the store and writes the whole tilemap (setTilemapData)',
   add_bone2d: 'adds the bone to the stored skeleton; setSkeleton2d sends create_skeleton2d',
   update_bone2d: 'edits the stored bone; setSkeleton2d sends create_skeleton2d',

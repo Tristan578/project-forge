@@ -80,7 +80,7 @@ describe('bridge allowlist (#9293)', () => {
     }
   });
 
-  it('allows only the enumerated categories, and 323 of the 383 manifest commands', () => {
+  it('allows only the enumerated categories, and 324 of the 384 manifest commands', () => {
     const allowed = new Set(bridgeAllowedCommands());
     const deniedScopes = new Set(['ai:generate', 'project:manage']);
     for (const cmd of manifest.commands) {
@@ -90,8 +90,8 @@ describe('bridge allowlist (#9293)', () => {
     }
     // Pinned, not "greater than": the previous deny-list allowed 308, and a
     // ">250" assertion could not tell the two apart.
-    expect(manifest.commands.length).toBe(383);
-    expect(allowed.size).toBe(323);
+    expect(manifest.commands.length).toBe(384);
+    expect(allowed.size).toBe(324);
   });
 
   // The dialog in the tab promises that the agent cannot author scripts (#10581).
