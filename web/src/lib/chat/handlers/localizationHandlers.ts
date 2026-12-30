@@ -46,6 +46,7 @@ function buildSceneForExtraction(store: Parameters<ToolHandler>[1]['store']): Sc
     type: widget.type,
     ...(widget.type === 'text' && typeof widget.config.content === 'string' ? { text: widget.config.content } : {}),
     ...(widget.type === 'button' && typeof widget.config.label === 'string' ? { label: widget.config.label } : {}),
+    ...(widget.type === 'toggle' ? { onLabel: widget.config.onLabel, offLabel: widget.config.offLabel } : {}),
   }]));
 
   return scene;

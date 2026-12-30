@@ -8,6 +8,9 @@
  * This module is pure functions only — no I/O, no side effects.
  */
 
+import { choicesOf, getTree, type DialogueNode as TreeNode, type DialogueTree } from '@/lib/dialogue/trees';
+import type { UIScreen, UIWidget } from '@/stores/uiBuilderTypes';
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -135,6 +138,9 @@ interface UiWidget {
   text?: string | undefined;
   placeholder?: string | undefined;
   label?: string | undefined;
+  /** Of a toggle. */
+  onLabel?: string | undefined;
+  offLabel?: string | undefined;
 }
 
 export interface SceneForExtraction {
@@ -231,6 +237,10 @@ export function extractTranslatableStrings(scene: SceneForExtraction): Translata
           context: `Label for a ${widgetType} UI element`,
         });
       }
+      for (const [field, position] of [['onLabel', 'on'], ['offLabel', 'off']] as const) {
+        const label = widget[field]?.trim();
+        if (label) strings.push({ id: `ui.${widgetId}.${field}`, text: label, context: `Label of a toggle that is ${position}` });
+      }
       if (widget.placeholder && widget.placeholder.trim().length > 0) {
         strings.push({
           id: `ui.${widgetId}.placeholder`,
@@ -247,6 +257,47 @@ export function extractTranslatableStrings(scene: SceneForExtraction): Translata
     seen.set(s.id, s);
   }
   return Array.from(seen.values());
+}
+
+// ---------------------------------------------------------------------------
+// Playing in a language: the same ids as above
+// ---------------------------------------------------------------------------
+
+function translateNode(node: TreeNode, at: string, texts: Record<string, string>): TreeNode {
+  if (node.type !== 'text' && node.type !== 'choice') return node;
+  const text = texts[`${at}.text`];
+  const speaker = texts[`${at}.speaker`];
+  const spoken = { ...(text === undefined ? {} : { text }), ...(speaker === undefined ? {} : { speaker }) };
+  if (node.type === 'text') return { ...node, ...spoken };
+  return { ...node, ...spoken, choices: choicesOf(node).map((choice) => ({ ...choice, text: texts[`${at}.choice.${choice.id}`] ?? choice.text })) };
+}
+
+/** The conversations in the language of `bundle`. A text without a translation stays as it is. */
+export function translateTrees(trees: Record<string, DialogueTree>, bundle: LocaleBundle): Record<string, DialogueTree> {
+  return Object.fromEntries(Object.entries(trees).map(([key, authored]) => {
+    const tree = getTree(trees, key);
+    return [key, tree
+      ? { ...tree, nodes: tree.nodes.map((node) => translateNode(node, `dialogue.${tree.id}.${node.id}`, bundle.translations)) }
+      : authored];
+  }));
+}
+
+function translateWidget(widget: UIWidget, texts: Record<string, string>): UIWidget {
+  const at = `ui.${widget.id}`;
+  switch (widget.type) {
+    case 'text': return { ...widget, config: { ...widget.config, content: texts[`${at}.text`] ?? widget.config.content } };
+    case 'button': return { ...widget, config: { ...widget.config, label: texts[`${at}.label`] ?? widget.config.label } };
+    case 'toggle': return {
+      ...widget,
+      config: { ...widget.config, onLabel: texts[`${at}.onLabel`] ?? widget.config.onLabel, offLabel: texts[`${at}.offLabel`] ?? widget.config.offLabel },
+    };
+    default: return widget;
+  }
+}
+
+/** The menus and HUDs in the language of `bundle`. A text without a translation stays as it is. */
+export function translateScreens(screens: readonly UIScreen[], bundle: LocaleBundle): UIScreen[] {
+  return screens.map((screen) => ({ ...screen, widgets: screen.widgets.map((widget) => translateWidget(widget, bundle.translations)) }));
 }
 
 // ---------------------------------------------------------------------------

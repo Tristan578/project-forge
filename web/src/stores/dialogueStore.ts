@@ -3,6 +3,7 @@ import {
   choicesOf, getTree, isWalkableTree, readTree, repairIngestedTree, walkabilityComplaint, type DialogueNode, type DialogueTree, type TextNode,
 } from '@/lib/dialogue/trees';
 import { createDialogueRuntime, IDLE, type DialogueData, type DialogueRuntime } from '@/lib/dialogue/runtime';
+import { translateTrees, type LocaleBundle } from '@/lib/i18n/gameLocalization';
 import { showError } from '@/lib/toast';
 import { hasOwnKey } from '@/lib/utils/ownLookup';
 
@@ -85,9 +86,25 @@ export function setDialogueReporter(report: ((message: string) => void) | null):
   reportToAuthor = report;
 }
 
+let language: LocaleBundle | null = null;
+/** The trees that were translated last, and into what. */
+let translated: { from: Record<string, DialogueTree>; bundle: LocaleBundle; trees: Record<string, DialogueTree> } | null = null;
+
+/** The language that conversations are in while they run. `null` for the one they were written in. */
+export function setDialogueLanguage(bundle: LocaleBundle | null): void {
+  language = bundle;
+}
+
 /** The dialogue of the editor's Play. Its state is in the store, for the components. */
 export const editorDialogue: DialogueRuntime = createDialogueRuntime({
-  get: () => useDialogueStore.getState(),
+  get: () => {
+    const state = useDialogueStore.getState();
+    if (!language) return state;
+    if (translated?.from !== state.dialogueTrees || translated.bundle !== language) {
+      translated = { from: state.dialogueTrees, bundle: language, trees: translateTrees(state.dialogueTrees, language) };
+    }
+    return { ...state, dialogueTrees: translated.trees };
+  },
   set: (change) => useDialogueStore.setState(change),
   stopped: (message) => {
     showError(message);
