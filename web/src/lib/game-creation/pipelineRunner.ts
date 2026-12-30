@@ -436,7 +436,7 @@ export async function runPipeline(
       }
 
       try {
-        lastResult = await executor.execute(step.input, effectiveContext);
+        lastResult = await executor.execute(step.input, { ...effectiveContext, stepId: step.id });
       } catch (err) {
         lastResult = {
           success: false,

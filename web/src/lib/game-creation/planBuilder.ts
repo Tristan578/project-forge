@@ -19,7 +19,7 @@ import type {
   SystemCategory,
   GameSystem,
 } from './types';
-import { FALLBACK_SCHEMA } from './types';
+import { ASSET_COST_CATEGORY, FALLBACK_SCHEMA } from './types';
 import { SYSTEM_REGISTRY, defaultWinConditionStep } from './systems';
 import type { PlannedEntity } from './systems';
 import { physicsProfileForRole } from './physicsRoles';
@@ -137,6 +137,12 @@ const PLAN_COST_ESTIMATES: Record<string, { base: number; variance: number }> = 
   verify_all_scenes: { base: 0, variance: 0 },
   auto_polish: { base: PRICING.plan_auto_polish, variance: 0.2 },
 };
+
+/** A sound has a fixed price, and the reservation has to cover it. */
+function stepCost(executor: ExecutorName, input: { type?: unknown }): { base: number; variance: number } {
+  if (executor === 'asset_generate' && input.type === 'sound') return { base: PRICING.sfx_generation, variance: 0 };
+  return PLAN_COST_ESTIMATES[executor] ?? { base: 0, variance: 0 };
+}
 
 // [FIX: NB5] buildPlan() is called by the orchestrator entry point
 // (web/src/lib/game-creation/index.ts :: createGame()) after decomposeIntoSystems().
@@ -623,6 +629,7 @@ export function buildPlan(
       'asset_generate',
       {
         ...asset,
+        entityId: plannedEntities.find(({ entity }) => entity.name === asset.entityRef)?.entityId,
         fallback: safeFallback,
         maxRetries: 2,
         optional: asset.priority === 'nice-to-have',
@@ -691,7 +698,7 @@ export function buildPlan(
         assetList: cappedAssets.map(a => ({
           description: a.description,
           type: a.type,
-          estimatedTokenCost: PLAN_COST_ESTIMATES.asset_generate.base,
+          estimatedTokenCost: stepCost('asset_generate', a).base,
           hasFallback: FALLBACK_SCHEMA.safeParse(a.fallback).success,
         })),
       },
@@ -724,10 +731,10 @@ export function buildPlan(
   // close enough for a user-facing cost estimate.
   const costByCategory: Record<string, { tokens: number; varianceSumSq: number }> = {};
   for (const step of steps) {
-    const cost = PLAN_COST_ESTIMATES[step.executor] ?? { base: 0, variance: 0 };
+    const cost = stepCost(step.executor, step.input);
     const cat =
       step.executor === 'asset_generate'
-        ? 'Asset creation'
+        ? ASSET_COST_CATEGORY
         : step.executor === 'custom_script_generate'
           ? 'Script generation'
           : 'Engine operations';
