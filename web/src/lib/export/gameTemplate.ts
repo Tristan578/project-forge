@@ -1,4 +1,3 @@
-import { generateTouchCSS, generateTouchJS } from './touchControls';
 import type { MobileTouchConfig } from './touchControls';
 import { contentPolicyTag, escapeHtml, escapeScriptContent, validateCssColor } from './exportUtils';
 import { generatePlayFragment } from './playFragment';
@@ -75,9 +74,6 @@ export function generateGameHTML(options: GameTemplateOptions): string {
     }
   }
 
-  const touchCSS = touchConfig?.enabled ? generateTouchCSS() : '';
-  const touchJS = touchConfig?.enabled ? generateTouchJS(touchConfig) : '';
-
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -94,7 +90,6 @@ export function generateGameHTML(options: GameTemplateOptions): string {
     .spinner { width: 40px; height: 40px; border: 3px solid rgba(255,255,255,0.2); border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     #loading p { color: rgba(255,255,255,0.6); font-family: system-ui; font-size: 14px; margin-top: 16px; }
-    ${touchCSS}
   </style>
 </head>
 <body>
@@ -103,14 +98,11 @@ export function generateGameHTML(options: GameTemplateOptions): string {
     <p>Loading ${escapeHtml(title)}...</p>
   </div>
   <canvas id="game-canvas"></canvas>
-  <div id="forge-touch-overlay"></div>
 
   <script>
     // Scene data
     window.__forgeSceneData = ${escapeScriptContent(sceneData)};
   </script>
-
-  ${touchJS ? `<script>${touchJS}</script>` : ''}
 
   <script>
 ${escapeScriptContent(player)}

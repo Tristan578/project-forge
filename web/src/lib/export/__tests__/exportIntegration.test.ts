@@ -252,7 +252,7 @@ describe('Export Pipeline Integration', () => {
       expect(html).toContain('#1a1a2e');
     });
 
-    it('should include touch overlay div always', () => {
+    it('leaves the touch controls to the player, which reads them from the scene', () => {
       const html = generateGameHTML(
         makeBaseOptions({
           mobileTouchConfig: JSON.stringify({
@@ -264,7 +264,8 @@ describe('Export Pipeline Integration', () => {
         })
       );
 
-      expect(html).toContain('forge-touch-overlay');
+      expect(html).toContain('/* player */');
+      expect(html).not.toMatch(/forge-touch|__forgeTouch/);
     });
 
     it('should handle custom resolution object', () => {

@@ -1,4 +1,5 @@
 import { makePlayerUi } from '@/lib/play/playerGameUi';
+import { TOUCH_CONTROLS_KEY } from '@/lib/play/touchLayout';
 import { GAME_UI_SCENE_KEY } from '@/lib/scenes/sceneSetKeys';
 import { toPlayerScene } from '@/lib/security/sceneForOthers';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -194,7 +195,8 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
 function sceneForPlayers(sceneData: Record<string, unknown>): Record<string, unknown> {
   const playerUi = makePlayerUi({ ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify(useUIBuilderStore.getState().serialize()) });
   if (!playerUi) throw new SceneTooLarge('The menus and HUDs of this scene are too big to export. Use smaller or fewer images in them.');
-  return { ...toPlayerScene(sceneData), ...playerUi.keys };
+  const { mobileTouchConfig } = useEditorStore.getState();
+  return { ...toPlayerScene(sceneData), ...playerUi.keys, ...(mobileTouchConfig && { [TOUCH_CONTROLS_KEY]: { enabled: mobileTouchConfig.enabled } }) };
 }
 
 /**

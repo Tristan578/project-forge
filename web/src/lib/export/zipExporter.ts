@@ -240,8 +240,7 @@ export async function exportAsZip(
 /**
  * Generate index.html for ZIP export (loads WASM engine and assets from separate files).
  *
- * Exported for tests that pin the generated game-loop structure — notably that
- * the touch-input merge runs before `__forgeScriptUpdate` each frame (#8754).
+ * Exported for tests.
  */
 export function generateZipIndexHtml(options: {
   title: string;
@@ -313,7 +312,6 @@ export function generateZipIndexHtml(options: {
 <body>
   ${loadingScreenHtml}
   <canvas id="game-canvas"></canvas>
-  <div id="forge-touch-overlay"></div>
 
   <script>
     ${escapeScriptContent(debugScript)}

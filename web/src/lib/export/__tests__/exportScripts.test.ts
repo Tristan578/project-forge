@@ -29,6 +29,14 @@ it('takes the scripts of the exported scene, not those of the store', async () =
   });
 });
 
+it('says in the scene whether the creator wants controls on a phone', async () => {
+  for (const enabled of [true, false]) {
+    useEditorStore.getState().updateMobileTouchConfig({ enabled });
+    await exportGame({ title: 'Game', mode: 'zip', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
+    expect(vi.mocked(exportAsZip).mock.lastCall![0]).toMatchObject({ touchControls: { enabled } });
+  }
+});
+
 // The same rules as for a published game (`sceneForOthers.ts`).
 it('leaves the names of uploaded files, prompts and other screens out of the game', async () => {
   useUIBuilderStore.getState().createScreen('Here');

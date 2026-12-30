@@ -22,7 +22,6 @@ import { GAME_UI_SCENE_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
 import { readGameUi } from '@/lib/gameUi/readGameUi';
 import { createUiRenderer, type Insets } from '@/lib/gameUi/uiRenderer';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
-import type { PlayFrame } from '@/lib/scripting/scriptRunner';
 import type { ScriptWorkerLike } from '@/lib/scripting/sandboxOrigin';
 import { createGameSession, type SessionScripts } from '@/lib/gameSession/gameSession';
 import type { ScriptFailure } from '@/lib/play/playerMessages';
@@ -59,8 +58,6 @@ export interface PlayedGameHost {
   /** Where the game is, as in "Sound is not available in a published game". */
   place: string;
   loadWorker: () => LoadingWorker;
-  /** Add to a frame what the engine does not know. */
-  frame?: (frame: PlayFrame) => PlayFrame;
 }
 
 const PUBLISHED: PlayedGameHost = { place: 'a published game', loadWorker: () => loadLockedWorker('script-worker.js') };
@@ -90,7 +87,7 @@ export interface PlayedGame {
  */
 export function createPlayedGame(
   scene: unknown, game: HTMLElement, getEngine: () => Pick<PlayEngineRuntime, 'handle_command'> | null, screen: Screen, failed: (reason: ScriptFailure) => void,
-  { place, loadWorker, frame = (same) => same }: PlayedGameHost = PUBLISHED,
+  { place, loadWorker }: PlayedGameHost = PUBLISHED,
 ): PlayedGame {
   const send = (command: string, payload: unknown) => getEngine()?.handle_command(command, payload);
   const frames = createPlayTickFrames();
@@ -322,7 +319,7 @@ export function createPlayedGame(
       if (type === 'CHARACTER_GROUNDED_CHANGED' && typeof payload.entityId === 'string') {
         setCharacterGrounded(payload.entityId, payload.grounded === true);
       }
-      if (type === 'PLAY_TICK_DELTA') session.tick(frame(frames.merge(payload as unknown as PlayTickDeltaPayload)));
+      if (type === 'PLAY_TICK_DELTA') session.tick(frames.merge(payload as unknown as PlayTickDeltaPayload));
       if (type === 'COLLISION_EVENT') {
         session.collision({ entityA: String(payload.entityA), entityB: String(payload.entityB), started: payload.started === true });
       }

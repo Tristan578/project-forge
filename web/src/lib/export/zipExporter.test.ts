@@ -342,12 +342,13 @@ describe('zipExporter', () => {
       ).rejects.toThrow('The operation was aborted');
     });
 
-    it('includes the touch overlay element', async () => {
+    it('leaves the touch controls to the player, which reads them from the scene', async () => {
       const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
-      expect(text).toContain('forge-touch-overlay');
+      expect(text).toContain('<script src="player.js"></script>');
+      expect(text).not.toContain('forge-touch-overlay');
     });
   });
 
