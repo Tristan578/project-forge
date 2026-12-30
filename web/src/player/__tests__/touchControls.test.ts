@@ -7,6 +7,7 @@ const key = (value: string) => ({ type: 'Key' as const, value });
 const LAYOUT: TouchLayout = {
   stick: { up: [key('KeyW')], down: [key('KeyS')], left: [key('KeyA')], right: [key('KeyD')] },
   buttons: [{ label: 'Jump', key: key('Space') }, { label: 'Fire', key: { type: 'MouseButton', value: 'Right' } }, { label: 'Walk', key: key('KeyD') }],
+  look: { stick: 'left', size: 64, opacity: 1 },
 };
 
 let coarse = true;
@@ -137,6 +138,11 @@ describe('the controls on the screen', () => {
     expect(root().hidden).toBe(true);
     window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch' }));
     expect(root().hidden).toBe(false);
+  });
+
+  it('look as their creator wants them', () => {
+    start({ ...LAYOUT, look: { stick: 'right', size: 80, opacity: 0.5 } });
+    expect([root().classList.contains('mirrored'), root().style.getPropertyValue('--size'), root().style.opacity]).toEqual([true, '80px', '0.5']);
   });
 
   it('show the name of an action as text', () => {

@@ -12,6 +12,7 @@ import { create } from 'zustand';
 import { vi } from 'vitest';
 import { createSceneSlice, type SceneSlice, type SceneSliceDeps } from '../sceneSlice';
 import type { SceneNode } from '../types';
+import { DEFAULT_TOUCH_CONFIG } from '@/lib/play/touchLayout';
 import { readPlayDataFromSceneData } from '@/lib/scenes/scenePlayData';
 
 export type SceneTestState = SceneSlice & SceneSliceDeps;
@@ -28,6 +29,7 @@ export function createSceneTestStore() {
     // The engine's default; a test that models a 2D project sets '2d'.
     projectType: '3d',
     ...readPlayDataFromSceneData(null),
+    mobileTouchConfig: DEFAULT_TOUCH_CONFIG,
     setScript,
     setInputPreset,
     addGameComponent,

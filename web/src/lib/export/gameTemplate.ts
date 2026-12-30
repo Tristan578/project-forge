@@ -1,4 +1,4 @@
-import type { MobileTouchConfig } from './touchControls';
+import type { MobileTouchConfig } from '@/lib/play/touchLayout';
 import { contentPolicyTag, escapeHtml, escapeScriptContent, validateCssColor } from './exportUtils';
 import { generatePlayFragment } from './playFragment';
 import { generatePerfHarnessBootstrap } from './perfHarnessFragment';

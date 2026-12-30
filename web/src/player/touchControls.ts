@@ -102,6 +102,9 @@ export function createTouchControls({ root, game, layout, session }: TouchContro
     return element;
   };
 
+  root.style.setProperty('--size', `${layout.look.size}px`);
+  root.style.opacity = String(layout.look.opacity);
+  root.classList.toggle('mirrored', layout.look.stick === 'right');
   if (layout.stick) {
     const keys = layout.stick;
     const stick = make('stick', root);

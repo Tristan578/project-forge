@@ -73,6 +73,9 @@ It is stored as an optional top-level `completionMode` key of the `.forge` file.
 
 **Migration rule for older files.** A file with no `completionMode` key, at any `formatVersion`, is a `win` game. It opens in win mode, keeps the win-condition requirement it always had, and re-saves without gaining the key, so nothing is added and nothing is dropped. A value that is not one of the four modes is read as `win` and logged as a warning. The mode is never guessed from entity names.
 
+### Controls on a phone
+The stick and the buttons that players see on a touch screen, from **Scene Settings → Mobile Controls**. They are stored as an optional top-level `touchControls` key, which every save path carries. The engine ignores it. A file without the key uses the defaults: a stick on the left when the game needs directions, and a button for each other action that a Character Controller, a Dialogue Trigger or a script uses.
+
 ### Menus, HUDs and dialogue belong to the project
 All scenes of a project share one set of screens, one UI theme and one set of dialogue trees. Every save writes the whole set into the scene file, so a file is complete by itself. Switching to another scene, making or copying one, or loading a template does not change the set.
 

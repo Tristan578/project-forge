@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { exportGame } from '@/lib/export/exportEngine';
 import { exportAsZip } from '@/lib/export/zipExporter';
+import { DEFAULT_TOUCH_CONFIG } from '@/lib/play/touchLayout';
 import { SCENE_EXPORTED_EVENT } from '@/lib/engine/sceneExportWire';
 import { useEditorStore } from '@/stores/editorStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -30,11 +31,15 @@ it('takes the scripts of the exported scene, not those of the store', async () =
 });
 
 it('says in the scene whether the creator wants controls on a phone', async () => {
-  for (const enabled of [true, false]) {
-    useEditorStore.getState().updateMobileTouchConfig({ enabled });
-    await exportGame({ title: 'Game', mode: 'zip', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
-    expect(vi.mocked(exportAsZip).mock.lastCall![0]).toMatchObject({ touchControls: { enabled } });
-  }
+  useEditorStore.setState({
+    saveScene: (requestId) => {
+      const json = JSON.stringify({ entities: [], touchControls: { enabled: false, stick: 'right', note: 'SECRET' } });
+      window.dispatchEvent(new CustomEvent(SCENE_EXPORTED_EVENT, { detail: { requestId, json, name: 'Scene' } }));
+    },
+  });
+  await exportGame({ title: 'Game', mode: 'zip', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
+  expect(vi.mocked(exportAsZip).mock.lastCall![0]).toMatchObject({ touchControls: { ...DEFAULT_TOUCH_CONFIG, enabled: false, stick: 'right' } });
+  expect(JSON.stringify(vi.mocked(exportAsZip).mock.lastCall![0])).not.toContain('SECRET');
 });
 
 // The same rules as for a published game (`sceneForOthers.ts`).

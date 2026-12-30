@@ -5,7 +5,7 @@ import { E2E_TIMEOUT_ELEMENT_MS, E2E_TIMEOUT_LOAD_MS } from '../constants';
  * PF-41: Mobile touch controls and responsive layout E2E tests.
  *
  * Covers responsive breakpoints, compact-mode sidebar collapse, WCAG touch-target
- * sizes, virtual joystick store configuration, and canvas presence across viewports.
+ * sizes, touch control store configuration, and canvas presence across viewports.
  *
  * All tests are @ui (no WASM engine required) — uses loadPage() which sets
  * __SKIP_ENGINE and waits for __REACT_HYDRATED.
@@ -272,9 +272,9 @@ test.describe('Touch Target Sizes @ui @dev', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Virtual Joystick Store Configuration
+// Touch Control Store Configuration
 // ---------------------------------------------------------------------------
-test.describe('Virtual Joystick Store Config @ui @dev', () => {
+test.describe('Touch Control Store Config @ui @dev', () => {
   test('mobileTouchConfig exists in store with enabled flag', async ({ editor }) => {
     await editor.loadPage();
 
@@ -284,48 +284,23 @@ test.describe('Virtual Joystick Store Config @ui @dev', () => {
     expect(typeof touchConfig!.enabled).toBe('boolean');
   });
 
-  test('mobileTouchConfig has joystick config when preset includes joystick', async ({ editor }) => {
+  test('mobileTouchConfig says how the stick and the buttons look', async ({ editor }) => {
     await editor.loadPage();
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const joystick = await editor.getStoreState<any>('mobileTouchConfig.joystick');
+    const config = await editor.getStoreState<Record<string, unknown>>('mobileTouchConfig');
 
-    // Joystick may be null for presets that don't include one (e.g. buttons-only).
-    // When present, validate its shape.
-    if (joystick !== null) {
-      expect(['bottom-left', 'bottom-right']).toContain(joystick.position);
-      expect(typeof joystick.size).toBe('number');
-      expect(joystick.size).toBeGreaterThan(0);
-      expect(typeof joystick.opacity).toBe('number');
-    }
+    expect(['left', 'right', 'none']).toContain(config.stick);
+    // Large enough for a thumb.
+    expect(config.size).toBeGreaterThanOrEqual(44);
+    expect(config.opacity).toBeGreaterThan(0);
   });
 
-  test('mobileTouchConfig has autoDetect boolean', async ({ editor }) => {
-    await editor.loadPage();
-
-    const autoDetect = await editor.getStoreState<boolean | null>('mobileTouchConfig.autoDetect');
-
-    expect(autoDetect).not.toBeNull();
-    expect(typeof autoDetect).toBe('boolean');
-  });
-
-  test('mobileTouchConfig has valid preset string', async ({ editor }) => {
-    await editor.loadPage();
-
-    const preset = await editor.getStoreState<string | null>('mobileTouchConfig.preset');
-
-    expect(preset).not.toBeNull();
-    expect(typeof preset).toBe('string');
-    expect(preset!.length).toBeGreaterThan(0);
-  });
-
-  test('mobileTouchConfig.buttons is an array', async ({ editor }) => {
+  test('mobileTouchConfig.buttons follows the game until the creator chooses', async ({ editor }) => {
     await editor.loadPage();
 
     const buttons = await editor.getStoreState<unknown[] | null>('mobileTouchConfig.buttons');
 
-    expect(buttons).not.toBeNull();
-    expect(Array.isArray(buttons)).toBe(true);
+    expect(buttons).toBeNull();
   });
 });
 

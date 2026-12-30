@@ -64,22 +64,7 @@ describe('gameSlice', () => {
 
     it('should have default mobile touch config', () => {
       const state = store.getState();
-      expect(state.mobileTouchConfig).toEqual({
-        enabled: true,
-        autoDetect: true,
-        preset: 'platformer',
-        joystick: {
-          position: 'bottom-left',
-          size: 120,
-          deadZone: 0.15,
-          opacity: 0.6,
-          mode: 'floating',
-          actions: { horizontal: 'move_right', vertical: 'move_forward' },
-        },
-        buttons: [{ id: 'jump', action: 'jump', position: { x: 85, y: 75 }, size: 80, icon: '↑', opacity: 0.6 }],
-        preferredOrientation: 'any',
-        autoReduceQuality: true,
-      });
+      expect(state.mobileTouchConfig).toEqual({ enabled: true, stick: 'left', buttons: null, size: 64, opacity: 1, autoReduceQuality: true });
     });
 
     it('should have empty HUD elements', () => {
@@ -610,68 +595,20 @@ describe('gameSlice', () => {
   });
 
   describe('Mobile Controls', () => {
-    const customConfig: MobileTouchConfig = {
-      enabled: false,
-      autoDetect: false,
-      preset: 'shooter',
-      joystick: {
-        position: 'bottom-right',
-        size: 100,
-        deadZone: 0.2,
-        opacity: 0.8,
-        mode: 'fixed',
-        actions: { horizontal: 'strafe', vertical: 'forward' },
-      },
-      buttons: [
-        { id: 'shoot', action: 'attack', position: { x: 90, y: 80 }, size: 70, icon: '🔫', opacity: 0.7 },
-        { id: 'reload', action: 'reload', position: { x: 90, y: 60 }, size: 60, icon: 'R', opacity: 0.6 },
-      ],
-      preferredOrientation: 'landscape',
-      autoReduceQuality: false,
-    };
+    it('should update a part of the mobile touch config, keep the rest, and count as a change to save', () => {
+      store.getState().updateMobileTouchConfig({ enabled: false, stick: 'right', buttons: ['jump'], autoReduceQuality: false });
+      store.getState().updateMobileTouchConfig({ size: 80 });
 
-    it('should set mobile touch config', () => {
-      store.getState().setMobileTouchConfig(customConfig);
-
-      const state = store.getState();
-      expect(state.mobileTouchConfig).toEqual(customConfig);
-
+      expect(store.getState().mobileTouchConfig).toEqual({ enabled: false, stick: 'right', buttons: ['jump'], size: 80, opacity: 1, autoReduceQuality: false });
+      expect((store.getState() as { sceneModified?: boolean }).sceneModified).toBe(true);
       expect(mockDispatch).not.toHaveBeenCalled();
     });
 
-    it('should update mobile touch config with partial', () => {
-      const partial: Partial<MobileTouchConfig> = {
-        enabled: false,
-        preset: 'runner',
-        autoReduceQuality: false,
-      };
-
+    it('should hold only what a save can hold', () => {
+      const partial: Partial<MobileTouchConfig> = { size: 5, opacity: 7, buttons: Array.from({ length: 20 }, (_, index) => `act${index % 10}`) };
       store.getState().updateMobileTouchConfig(partial);
-
-      const state = store.getState();
-      expect(state.mobileTouchConfig.enabled).toBe(false);
-      expect(state.mobileTouchConfig.preset).toBe('runner');
-      expect(state.mobileTouchConfig.autoReduceQuality).toBe(false);
-      // Other fields should remain at default
-      expect(state.mobileTouchConfig.autoDetect).toBe(true);
-      expect(state.mobileTouchConfig.joystick!.position).toBe('bottom-left');
-
-      expect(mockDispatch).not.toHaveBeenCalled();
-    });
-
-    it('should preserve unchanged fields when updating partial', () => {
-      store.getState().setMobileTouchConfig(customConfig);
-
-      const partial: Partial<MobileTouchConfig> = {
-        preferredOrientation: 'portrait',
-      };
-
-      store.getState().updateMobileTouchConfig(partial);
-
-      const state = store.getState();
-      expect(state.mobileTouchConfig.preferredOrientation).toBe('portrait');
-      expect(state.mobileTouchConfig.enabled).toBe(false); // Unchanged from customConfig
-      expect(state.mobileTouchConfig.preset).toBe('shooter'); // Unchanged from customConfig
+      const { size, opacity, buttons } = store.getState().mobileTouchConfig;
+      expect([size, opacity, buttons]).toEqual([44, 1, ['act0', 'act1', 'act2', 'act3', 'act4', 'act5', 'act6', 'act7']]);
     });
   });
 

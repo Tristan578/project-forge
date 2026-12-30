@@ -66,7 +66,6 @@ const mockUpdateSsao = vi.fn();
 const mockUpdateDepthOfField = vi.fn();
 const mockUpdateMotionBlur = vi.fn();
 const mockSetQualityPreset = vi.fn();
-const mockSetMobileTouchConfig = vi.fn();
 const mockUpdateMobileTouchConfig = vi.fn();
 const mockSetCustomSkybox = vi.fn();
 const mockNavigateDocs = vi.fn();
@@ -102,14 +101,8 @@ const defaultState = {
   },
   qualityPreset: 'medium',
   qualityProfileCustom: false,
-  mobileTouchConfig: {
-    enabled: false,
-    preset: 'platformer',
-    joystick: { position: 'bottom-left', size: 120, opacity: 0.7 },
-    buttons: [{ id: 'jump', icon: '⬆', action: 'jump', size: 60 }],
-    autoReduceQuality: true,
-    preferredOrientation: 'any' as const,
-  },
+  mobileTouchConfig: { enabled: false, stick: 'left', buttons: null, size: 64, opacity: 1, autoReduceQuality: true },
+  inputBindings: [],
 };
 
 function setupStore(overrides: Record<string, unknown> = {}) {
@@ -134,7 +127,6 @@ function setupStore(overrides: Record<string, unknown> = {}) {
       updateDepthOfField: mockUpdateDepthOfField,
       updateMotionBlur: mockUpdateMotionBlur,
       setQualityPreset: mockSetQualityPreset,
-      setMobileTouchConfig: mockSetMobileTouchConfig,
       updateMobileTouchConfig: mockUpdateMobileTouchConfig,
       setCustomSkybox: mockSetCustomSkybox,
     };

@@ -48,7 +48,7 @@ These areas have implementations; the capability matrix records their current wo
 **Timeline**: Planned as a major feature (Phase 28+). Evaluating Y.js and Liveblocks.
 
 ### 5. Mobile Editor — View Only
-**What works**: Published games play on mobile with touch controls (5 presets).
+**What works**: Published and exported games have a stick and buttons on a touch screen, for the actions that the game uses. Scene Settings → Mobile Controls changes or removes them.
 **What's missing**: The editor itself is not optimized for mobile screens (no touch-based entity manipulation).
 **Workaround**: Use a tablet in landscape mode for light editing. Full editing requires desktop/laptop.
 

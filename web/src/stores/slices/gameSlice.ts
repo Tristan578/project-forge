@@ -4,6 +4,7 @@
 
 import { StateCreator } from 'zustand';
 import type { GameComponentData, GameCameraData, MobileTouchConfig, HudElement, EngineMode, SceneGraph } from './types';
+import { DEFAULT_TOUCH_CONFIG, readTouchConfig, TOUCH_CONTROLS_KEY } from '@/lib/play/touchLayout';
 import type { LoadingScreenConfig } from '@/lib/export/loadingScreen';
 import type { AccessibilityProfile } from '@/lib/ai/accessibilityGenerator';
 import { createDefaultProfile } from '@/lib/ai/accessibilityGenerator';
@@ -72,7 +73,6 @@ export interface GameSlice {
   cameraShake: (entityId: string, intensity: number, duration: number) => void;
   setEntityGameCamera: (entityId: string, data: GameCameraData | null) => void;
   setActiveGameCameraId: (entityId: string | null) => void;
-  setMobileTouchConfig: (config: MobileTouchConfig) => void;
   updateMobileTouchConfig: (partial: Partial<MobileTouchConfig>) => void;
   setHudElements: (elements: HudElement[]) => void;
   setLoadingScreenConfig: (config: LoadingScreenConfig | null) => void;
@@ -181,21 +181,13 @@ function surfaceWinnabilityMessage(message: string): void {
     .catch(() => { /* chat surface is best-effort */ });
 }
 
-export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set, get) => ({
+export const createGameSlice: StateCreator<GameSlice & { sceneModified?: boolean }, [], [], GameSlice> = (set, get) => ({
   allGameComponents: {},
   primaryGameComponents: null,
   gameComponentAdjustments: {},
   allGameCameras: {},
   activeGameCameraId: null,
-  mobileTouchConfig: {
-    enabled: true,
-    autoDetect: true,
-    preset: 'platformer',
-    joystick: { position: 'bottom-left', size: 120, deadZone: 0.15, opacity: 0.6, mode: 'floating', actions: { horizontal: 'move_right', vertical: 'move_forward' } },
-    buttons: [{ id: 'jump', action: 'jump', position: { x: 85, y: 75 }, size: 80, icon: '↑', opacity: 0.6 }],
-    preferredOrientation: 'any',
-    autoReduceQuality: true,
-  },
+  mobileTouchConfig: DEFAULT_TOUCH_CONFIG,
   hudElements: [],
   engineMode: 'edit',
   loadingScreenConfig: null,
@@ -352,11 +344,10 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
     return { allGameCameras: rest };
   }),
   setActiveGameCameraId: (entityId) => set({ activeGameCameraId: entityId }),
-  setMobileTouchConfig: (config) => set({ mobileTouchConfig: config }),
-  updateMobileTouchConfig: (partial) => {
-    const state = get();
-    set({ mobileTouchConfig: { ...state.mobileTouchConfig, ...partial } });
-  },
+  // Clamped here, so that the panel and the assistant show what a save will hold.
+  updateMobileTouchConfig: (partial) => set(({ mobileTouchConfig }) => ({
+    mobileTouchConfig: readTouchConfig({ [TOUCH_CONTROLS_KEY]: { ...mobileTouchConfig, ...partial } }), sceneModified: true,
+  })),
   setHudElements: (elements) => set({ hudElements: elements }),
   setLoadingScreenConfig: (config) => set({ loadingScreenConfig: config }),
   setAccessibilityProfile: (profile) => set({ accessibilityProfile: profile }),

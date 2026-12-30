@@ -65,9 +65,9 @@ function everythingOn(): EditorState {
       },
       motionBlur: { shutterAngle: 0.5, samples: 4 },
     },
-    // The default touch config already carries a joystick, whose controls
-    // render only while touch controls are enabled.
-    mobileTouchConfig: { ...initial.mobileTouchConfig, enabled: true },
+    // Its controls render only while touch controls are enabled, and the list of
+    // actions only with the creator's own choice.
+    mobileTouchConfig: { ...initial.mobileTouchConfig, enabled: true, buttons: ['jump'] },
   };
 }
 
@@ -90,7 +90,7 @@ describe('SceneSettings accessible names (#9677)', () => {
     const { container } = render(<SceneSettings />);
     // Equality with the static scan proves every such control in the file is
     // in the DOM for the assertions below, not a convenient subset.
-    expect(colourRangeSelect(container)).toHaveLength(staticControlCount('SceneSettings.tsx'));
+    expect(colourRangeSelect(container)).toHaveLength(staticControlCount('SceneSettings.tsx') + staticControlCount('MobileControlsSection.tsx'));
   });
 
   it('gives every form control an accessible name', () => {
@@ -130,7 +130,8 @@ describe('SceneSettings accessible names (#9677)', () => {
     expect(screen.getByRole('combobox', { name: /^Skybox/ })).toHaveValue('studio');
     expect(screen.getByRole('slider', { name: /^Exposure/ })).toBeInTheDocument();
     expect(screen.getByRole('slider', { name: /^Focal Dist/ })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Orientation' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Stick' })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Actions with a button' })).getByRole('checkbox', { name: /^jump/ })).toBeChecked();
   });
 
   it('keeps label pairings unique when two panels are mounted', async () => {

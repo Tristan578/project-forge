@@ -19,6 +19,7 @@
  * file name or a prompt, handle it here.
  */
 
+import { readTouchConfig, TOUCH_CONTROLS_KEY } from '@/lib/play/touchLayout';
 import { quarantineRemixedScripts, type QuarantineResult } from './remixSanitizer';
 
 type Fields = Record<string, unknown>;
@@ -35,7 +36,8 @@ const pick = (value: Fields, keys: readonly string[]): Fields =>
  * to send, not of what to remove, because the editor keeps its own data in the
  * same object: the prefab library, the music arrangement, and whatever is added
  * next. Add a key here when the player starts to use it. The menus and HUDs have rules of
- * their own, and publishing applies them (`lib/play/playerGameUi.ts`).
+ * their own, and publishing applies them (`lib/play/playerGameUi.ts`). The controls for phones
+ * are not the engine's: the player draws them, and gets what their reader knows.
  * `tilesets` is here for #10566, which adds it to the scene file.
  *
  * The list covers top-level keys only. A new field INSIDE an entity or a tileset is
@@ -69,6 +71,7 @@ export function toPlayerScene(sceneData: Fields): Fields {
     scene.tilesets = Object.fromEntries(Object.entries(scene.tilesets).map(([id, tileset]) =>
       [id, isRecord(tileset) ? withoutTilesetName(tileset) : tileset]));
   }
+  if (Object.hasOwn(sceneData, TOUCH_CONTROLS_KEY)) scene[TOUCH_CONTROLS_KEY] = readTouchConfig(sceneData);
   if (!Array.isArray(scene.entities)) return scene;
   return {
     ...scene,
