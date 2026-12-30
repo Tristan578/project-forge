@@ -54,6 +54,9 @@ import { isSceneFileEnvelope } from '@/lib/scenes/sceneValidation';
 import { createTestHarness } from '@/__integration__/harness';
 import type { TestHarness } from '@/__integration__/harness';
 import type { SceneNode } from '@/stores/slices/types';
+import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
+import { validateBrief } from '../briefSchema';
+import sandboxBrief from '../__fixtures__/idea-score3-v1-sandbox.json';
 import crystalRun3dFixture from '../../../../e2e/fixtures/gdd/crystal-run-3d.json';
 
 // ---------------------------------------------------------------------------
@@ -623,6 +626,35 @@ describe('generated game is playable (end to end)', () => {
     const before = recorded.length;
     harness.getState().play();
     expect(recorded.slice(before).some(r => r.command === 'play')).toBe(true);
+  });
+
+  // idea.FR-1.OP-01, idea.FR-1.OP-04 (#10179)
+  it('a sandbox brief written by hand gets no goal, passes verification, and Play is permitted', async () => {
+    // Keys that work the lanterns are a script of this game's own.
+    vi.mocked(fetchAI).mockResolvedValueOnce('function onUpdate(dt) {}');
+    const { brief, issues } = validateBrief(sandboxBrief);
+    expect(issues).toEqual([]);
+    // The engine reports a new scene as loaded, and the scene takes the mode of the brief then.
+    const engine = harness.dispatch.getMockImplementation() as (command: string, payload: unknown) => unknown;
+    harness.dispatch.mockImplementation((command: string, payload: unknown) => {
+      if (command === 'new_scene') harness.store.setState(completionModeAtSceneBoundary(harness.getState().sceneGraph));
+      return engine(command, payload);
+    });
+    const plan = await build(brief!);
+
+    expect(plan.status).toBe('completed');
+    expect(plan.steps.filter(({ input }) => input.type === 'winCondition')).toEqual([]);
+    expect(wireComponentsOfType(recorded, 'win_condition')).toEqual([]);
+    // Its one asset is nice to have. It cannot be made yet, and the game is built without it.
+    expect(stepsFor(plan, 'asset_generate').map(({ status }) => status)).toEqual(['skipped']);
+    const verify = stepsFor(plan, 'verify_all_scenes')[0];
+    expect(verify.status).toBe('completed');
+    expect(verify.output?.['winnabilityIssues']).toEqual([]);
+    expect(harness.getState().sceneGraph.completionMode).toBe('sandbox');
+
+    const before = recorded.length;
+    harness.getState().play();
+    expect(recorded.slice(before).some(({ command }) => command === 'play')).toBe(true);
   });
 
   // -------------------------------------------------------------------------
