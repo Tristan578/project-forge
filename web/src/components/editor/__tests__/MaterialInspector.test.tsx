@@ -399,10 +399,8 @@ describe('MaterialInspector', () => {
     );
     expect(shaderSelect).not.toBeNull();
     fireEvent.change(shaderSelect!, { target: { value: 'dissolve' } });
-    expect(mockUpdateShaderEffect).toHaveBeenCalledWith(
-      'ent-1',
-      expect.objectContaining({ shaderType: 'dissolve' }),
-    );
+    // No values: the engine has the ones that the effect starts with, also for the assistant (#10850).
+    expect(mockUpdateShaderEffect).toHaveBeenCalledExactlyOnceWith('ent-1', { shaderType: 'dissolve' });
   });
 
   it('calls removeShaderEffect when shader type set to none', () => {

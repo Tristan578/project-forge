@@ -162,7 +162,8 @@ fn fragment(
             let view_dir = normalize(view.world_position.xyz - in.world_position.xyz);
             let fresnel = pow(1.0 - abs(dot(pbr_input.N, view_dir)), forge_uniforms.fresnel_power);
             let pulse = 0.5 + 0.5 * sin(t * 3.0 + in.world_position.y * 5.0);
-            let shield_alpha = fresnel * (0.5 + 0.5 * pulse);
+            // A little everywhere, or a face that looks at the camera is not there at all.
+            let shield_alpha = clamp(0.15 + fresnel, 0.0, 1.0) * (0.5 + 0.5 * pulse);
             let shield_color = forge_uniforms.custom_color.rgb * forge_uniforms.emission_strength;
             out.color = vec4(shield_color, shield_alpha);
             return out;

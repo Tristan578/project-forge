@@ -111,6 +111,33 @@ impl Default for ShaderEffectData {
 }
 
 impl ShaderEffectData {
+    /// The values that an effect starts with when someone chooses it and names none, so that it
+    /// is seen at once (#10850). The defaults above are for a scene file that lacks a value.
+    pub fn starting(shader_type: &str) -> Self {
+        let base = Self { shader_type: shader_type.to_string(), ..Self::default() };
+        match shader_type {
+            "dissolve" => Self {
+                custom_color: [1.0, 0.5, 0.1, 1.0], noise_scale: 5.0, emission_strength: 2.0, dissolve_threshold: 0.45, ..base
+            },
+            "hologram" => Self { scan_line_frequency: 60.0, ..base },
+            "force_field" => Self { custom_color: [0.1, 0.5, 1.0, 1.0], emission_strength: 2.0, fresnel_power: 2.0, ..base },
+            "lava_flow" => Self {
+                custom_color: [1.0, 0.2, 0.02, 1.0], noise_scale: 5.0, emission_strength: 2.0, scroll_speed: [0.1, 0.2], ..base
+            },
+            "fresnel_glow" => Self { custom_color: [0.1, 0.6, 1.0, 1.0], emission_strength: 3.0, fresnel_power: 2.0, ..base },
+            _ => base,
+        }
+    }
+
+    /// How the object is mixed with what is behind it. A hologram and a force field are seen
+    /// through: their pattern is in the transparency, and an opaque object shows none of it.
+    pub fn alpha_mode(&self, material: Option<&MaterialData>) -> AlphaMode {
+        match self.shader_type.as_str() {
+            "hologram" | "force_field" => AlphaMode::Blend,
+            _ => material.map_or(AlphaMode::Opaque, MaterialData::alpha_mode),
+        }
+    }
+
     /// Map shader type string to uniform integer.
     pub fn shader_type_to_u32(&self) -> u32 {
         match self.shader_type.as_str() {
@@ -250,7 +277,7 @@ pub fn sync_shader_effects(
             (Entity, &ShaderEffectData, Option<&MaterialData>, Materials),
             Or<(Changed<ShaderEffectData>, Added<MeshMaterial3d<StandardMaterial>>)>,
         >,
-        Query<Materials>,
+        Query<(Option<&MaterialData>, Materials)>,
     )>,
     mut removed: RemovedComponents<ShaderEffectData>,
     mut standard: ResMut<Assets<StandardMaterial>>,
@@ -264,6 +291,7 @@ pub fn sync_shader_effects(
                 continue;
             }
         } else if let Some(mut effect) = effect_handle.and_then(|handle| effects.get_mut(&handle.0)) {
+            effect.base.alpha_mode = data.alpha_mode(material);
             if data.shader_type_to_u32() == 0 {
                 // Not the slot that the object can have instead.
                 effect.extension.shader_type = 0;
@@ -279,7 +307,7 @@ pub fn sync_shader_effects(
             .and_then(|handle| standard.get(&handle.0).cloned())
             .or_else(|| effect_handle.and_then(|handle| effects.get(&handle.0)).map(|effect| effect.base.clone()))
             .or_else(|| own_handle.and_then(|handle| own.get(&handle.0)).map(|own| own.base.clone()));
-        let base = match (drawn, material) {
+        let mut base = match (drawn, material) {
             (Some(base), _) => base,
             // A copy of an object with an effect has no material yet.
             (None, Some(material)) => {
@@ -290,6 +318,7 @@ pub fn sync_shader_effects(
             // A light, for one. It is not drawn.
             (None, None) => continue,
         };
+        base.alpha_mode = data.alpha_mode(material);
         let mut object = commands.entity(object);
         object.remove::<(MeshMaterial3d<StandardMaterial>, MeshMaterial3d<ForgeMaterial>, MeshMaterial3d<CustomWgslMaterial>)>();
         if data.shader_type == OWN_SHADER {
@@ -304,9 +333,10 @@ pub fn sync_shader_effects(
     // Undo of the first effect takes the data away.
     let materials = objects.p1();
     for object in removed.read() {
-        let Ok((_, effect_handle, own_handle)) = materials.get(object) else { continue };
+        let Ok((material, (_, effect_handle, own_handle))) = materials.get(object) else { continue };
         if let Some(mut effect) = effect_handle.and_then(|handle| effects.get_mut(&handle.0)) {
             effect.extension.shader_type = 0;
+            effect.base.alpha_mode = ShaderEffectData::default().alpha_mode(material);
         } else if let Some(base) = own_handle.and_then(|handle| own.get(&handle.0)).map(|own| own.base.clone()) {
             commands.entity(object)
                 .remove::<MeshMaterial3d<CustomWgslMaterial>>()
@@ -428,6 +458,39 @@ mod sync_tests {
         app.update();
         assert_eq!(drawn(&app, copy).0, "effect");
         assert!(app.world().get::<MeshMaterial3d<ForgeMaterial>>(light).is_none());
+    }
+
+    /// The pattern of a hologram and a force field is in their transparency (#10850).
+    #[test]
+    fn a_hologram_and_a_force_field_are_seen_through_and_nothing_else_changes() {
+        let mut app = app();
+        let red_material = red(&mut app);
+        let masked = MaterialData { alpha_mode: crate::core::material::MaterialAlphaMode::Mask, ..default() };
+        let object = app.world_mut().spawn((red_material, masked, effect("hologram"))).id();
+        let mut alpha_mode = |app: &mut App| {
+            app.update();
+            let handle = &app.world().get::<MeshMaterial3d<ForgeMaterial>>(object).unwrap().0;
+            app.world().resource::<Assets<ForgeMaterial>>().get(handle).unwrap().base.alpha_mode
+        };
+        assert_eq!(alpha_mode(&mut app), AlphaMode::Blend);
+        for (shader_type, expected) in [
+            ("toon", AlphaMode::Mask(0.5)), ("force_field", AlphaMode::Blend), ("none", AlphaMode::Mask(0.5)), ("hologram", AlphaMode::Blend),
+        ] {
+            app.world_mut().entity_mut(object).insert(effect(shader_type));
+            assert_eq!(alpha_mode(&mut app), expected, "{shader_type}");
+        }
+        app.world_mut().entity_mut(object).remove::<ShaderEffectData>();
+        assert_eq!(alpha_mode(&mut app), AlphaMode::Mask(0.5), "after undo of the first effect");
+    }
+
+    /// The starting values are for choosing an effect. A saved scene keeps its own (#10850).
+    #[test]
+    fn a_saved_effect_is_opened_with_its_own_values() {
+        let saved = ShaderEffectData { shader_type: "force_field".into(), ..default() };
+        let opened: ShaderEffectData = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!((opened.emission_strength, opened.custom_color, opened.fresnel_power), (0.0, [0.0, 1.0, 1.0, 1.0], 3.0));
+        let short: ShaderEffectData = serde_json::from_str(r#"{"shaderType":"force_field"}"#).unwrap();
+        assert_eq!(short.emission_strength, 0.0);
     }
 
     /// `apply_custom_shader` uses the same material, with a slot instead of a type.
