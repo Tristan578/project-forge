@@ -296,7 +296,7 @@ export function PhysicsFeelPanel() {
         )}
       </button>
       {physicsEntityIds.length === 0 && (
-        <p className="text-xs text-zinc-400">
+        <p className="text-xs text-[var(--sf-text-secondary)]">
           Turn on physics for an object first. Select the object, then tick Enabled in the Physics
           section of the Inspector.
         </p>
