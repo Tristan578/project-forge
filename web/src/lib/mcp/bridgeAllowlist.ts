@@ -29,6 +29,7 @@
  * classified.
  */
 import commandIndex from '@/data/commandIndex.json';
+import { isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 
 interface ManifestCommand {
   name: string;
@@ -96,10 +97,10 @@ export const BRIDGE_DENIED_CATEGORIES: ReadonlyMap<string, string> = new Map([
 /**
  * Commands of an allowed category that can carry a script of the agent's own. A call over
  * the bridge is not approved one by one, so withholding `scripting` would mean little if
- * the same source could come in through these (#10581).
+ * the same source could come in through these (#10581). A call without a script may run (#10588).
  */
 export const BRIDGE_DENIED_COMMANDS: ReadonlyMap<string, string> = new Map([
-  ['configure_game_mechanics', 'it can put a script on an entity'],
+  ['configure_game_mechanics', 'it puts a script on an entity'],
   ['load_scene', 'a scene file can hold scripts'],
 ]);
 
@@ -128,7 +129,7 @@ export function bridgeCategoryVerdict(category: string): BridgeVerdict {
   return { allowed: true };
 }
 
-export function bridgeVerdict(name: string): BridgeVerdict {
+export function bridgeVerdict(name: string, payload?: unknown): BridgeVerdict {
   const cmd = commands.get(name);
   if (!cmd) return { allowed: false, reason: `Unknown command '${name}'` };
   const category = bridgeCategoryVerdict(cmd.category);
@@ -139,7 +140,7 @@ export function bridgeVerdict(name: string): BridgeVerdict {
     };
   }
   const carriesScript = BRIDGE_DENIED_COMMANDS.get(name);
-  if (carriesScript) {
+  if (carriesScript && isDestructiveCommand(name, payload)) {
     return {
       allowed: false,
       reason: `'${name}' is not available over the MCP bridge (${carriesScript}) — run it from the editor`,
@@ -154,7 +155,7 @@ export function bridgeVerdict(name: string): BridgeVerdict {
   return { allowed: true };
 }
 
-/** Names the bridge will execute — for tests and the docs. */
+/** Names the bridge will execute whatever their input is — for tests and the docs. */
 export function bridgeAllowedCommands(): string[] {
   return [...commands.keys()].filter((n) => bridgeVerdict(n).allowed).sort();
 }

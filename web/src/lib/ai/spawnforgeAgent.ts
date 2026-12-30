@@ -29,7 +29,7 @@ import {
 } from '@/lib/ai/models';
 import { buildAnthropicCacheControl, type CacheTtlTier } from '@/lib/ai/cachedContext';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
-import { DELETES_ITS_SOURCES, isDestructiveCommand } from '@/lib/chat/destructiveCommands';
+import { ASKS_BY_INPUT, isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 import { isCommandAvailable } from '@/lib/config/providers';
 import manifestJson from '@/data/commands.json';
 
@@ -57,7 +57,7 @@ interface ManifestEntry extends ManifestTool {
    *   3. it has an irreversible effect outside the editor session —
    *      `publish_game`, `delete_leaderboard`, `delete_asset`;
    *   4. it can turn a script on, which then runs as the person who presses
-   *      Play (#10581).
+   *      Play (#10581). `setup_character` writes its one script itself, so nobody is asked.
    *
    * Detaching a COMPONENT from an entity is `false`: re-attaching it is a
    * single command carrying the same parameters. That is the line
@@ -168,7 +168,7 @@ function getAgentToolApproval() {
   for (const cmd of manifest.commands) {
     if (!isAgentAdvertised(cmd)) continue;
     // The input decides for a few: with `deleteSources: false` nothing is deleted.
-    approval[cmd.name] = DELETES_ITS_SOURCES.has(cmd.name)
+    approval[cmd.name] = ASKS_BY_INPUT.has(cmd.name)
       ? (input) => (isDestructiveCommand(cmd.name, input) ? 'user-approval' : 'not-applicable')
       : cmd.destructive === true ? 'user-approval' : 'not-applicable';
   }

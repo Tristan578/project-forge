@@ -7,6 +7,8 @@
  * question is made, and kept with the call. The question shows this, and `applyPin`
  * makes sure that this is what runs.
  */
+import type { SceneGraph } from '@/stores/slices/types';
+import { buildEntityIndex, findEntityByName } from '@/lib/engine/entityIndex';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
 import { getScriptById } from '@/stores/scriptLibraryStore';
 
@@ -17,14 +19,32 @@ export interface ApprovalPin {
   visualScript?: string | null;
   /** The entity a call without an `entityId` acts on, or `null` when none was selected. */
   entityId?: string | null;
+  /** The objects that the names in a `configure_game_mechanics` call stood for, of those that get a script. */
+  scriptTargets?: [name: string, entityId: string][];
 }
 
-export function pinForApproval(name: string, input: Record<string, unknown>, selectedId: string | null | undefined): ApprovalPin | undefined {
+function scriptTargetsOf(input: Record<string, unknown>, sceneGraph: SceneGraph): [name: string, entityId: string][] {
+  const index = buildEntityIndex(sceneGraph);
+  const configs: unknown[] = Array.isArray(input.entityConfigs) ? input.entityConfigs : [];
+  return configs.flatMap((config) => {
+    if (!isRecord(config) || !config.script) return [];
+    const name = config.entityName as string;
+    const entityId = findEntityByName(index, name);
+    return entityId === undefined ? [] : [[name, entityId]];
+  });
+}
+
+export function pinForApproval(
+  name: string,
+  input: Record<string, unknown>,
+  { primaryId, sceneGraph }: { primaryId: string | null; sceneGraph: SceneGraph },
+): ApprovalPin | undefined {
   if (name === 'attach_script_to_entity') {
     const script = typeof input.scriptId === 'string' ? getScriptById(input.scriptId) : undefined;
     return { libraryScript: script ? { name: script.name, source: script.source } : null };
   }
-  if (name === 'create_script' && input.entityId === undefined) return { entityId: selectedId ?? null };
+  if (name === 'create_script' && input.entityId === undefined) return { entityId: primaryId };
+  if (name === 'configure_game_mechanics') return { scriptTargets: scriptTargetsOf(input, sceneGraph) };
   // Once, not each time the question is drawn. The handler makes the same code from the same graph.
   if (name === 'set_visual_script') return { visualScript: compiled(input.graph) };
   return undefined;
@@ -45,6 +65,7 @@ export function applyPin(
   name: string,
   input: Record<string, unknown>,
   pin: ApprovalPin | undefined,
+  sceneGraph: SceneGraph,
 ): { input: Record<string, unknown> } | { error: string } {
   if (name === 'attach_script_to_entity') {
     const script = typeof input.scriptId === 'string' ? getScriptById(input.scriptId) : undefined;
@@ -61,6 +82,11 @@ export function applyPin(
   if (name === 'create_script' && input.entityId === undefined) {
     if (!pin?.entityId) return { error: 'No object was selected when you were asked, so nothing was added.' };
     return { input: { ...input, entityId: pin.entityId } };
+  }
+  if (name === 'configure_game_mechanics') {
+    const now = new Map(scriptTargetsOf(input, sceneGraph));
+    const other = pin?.scriptTargets?.find(([asked, entityId]) => now.get(asked) !== entityId);
+    if (other) return { error: `"${other[0]}" is no longer the object it was when you were asked, so nothing was changed. Ask for it again.` };
   }
   return { input };
 }

@@ -74,7 +74,7 @@ describe('AGENT_TOOL_APPROVAL', () => {
     expect(destructive.length).toBeGreaterThan(0);
     for (const name of destructive) {
       const status = AGENT_TOOL_APPROVAL[name];
-      expect(typeof status === 'function' ? status({}) : status, `${name} must be gated`).toBe('user-approval');
+      expect(typeof status === 'function' ? status(undefined) : status, `${name} must be gated`).toBe('user-approval');
     }
   });
 

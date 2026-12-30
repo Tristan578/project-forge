@@ -827,6 +827,15 @@ describe('create_scene_from_description', () => {
       expect(scriptCall[1]).toContain('forge.camera.setTarget');
     });
 
+    // Nobody is asked about this tool, so the model must have no say in the code (#10588).
+    it('writes the camera script itself, whatever the call holds', async () => {
+      const code = 'steal()';
+      const { store } = await invoke('setup_character', { name: code, script: { source: code }, source: code, template: code, cameraFollow: code }, {
+        spawnEntity: vi.fn(() => 'char-5'),
+      });
+      expect(store.setScript).toHaveBeenCalledExactlyOnceWith('char-5', 'forge.camera.setTarget("char-5");', true);
+    });
+
     it('does not add camera follow script when cameraFollow is false', async () => {
       const { store } = await invoke('setup_character', {
         cameraFollow: false,

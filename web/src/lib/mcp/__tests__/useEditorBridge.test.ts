@@ -195,6 +195,16 @@ describe('handleBridgeFrame', () => {
     expect(sent).toEqual([{ type: 'command_result', requestId: 'r1', result: { success: true, message: 'spawned' } }]);
   });
 
+  it('runs game settings without a script, and refuses them with one (#10588)', async () => {
+    const frame = (requestId: string, payload?: unknown) => handleBridgeFrame(JSON.stringify({ type: 'command', requestId, name: 'configure_game_mechanics', payload }), send);
+    vi.mocked(executeToolCall).mockResolvedValue({ success: true } as never);
+    await frame('r1', { inputPreset: 'fps', entityConfigs: [{ entityName: 'Door' }] });
+    expect(executeToolCall).toHaveBeenCalledTimes(1);
+    await frame('r2', { entityConfigs: [{ entityName: 'Door', script: { source: 'x' } }] });
+    expect(executeToolCall).toHaveBeenCalledTimes(1);
+    expect(sent.at(-1)).toEqual({ type: 'command_result', requestId: 'r2', error: expect.stringContaining('it puts a script on an entity') });
+  });
+
   it('answers a denied command with an error envelope and never executes it', async () => {
     await handleBridgeFrame(JSON.stringify({ type: 'command', requestId: 'r2', name: 'generate_texture', payload: {} }), send);
     expect(executeToolCall).not.toHaveBeenCalled();
