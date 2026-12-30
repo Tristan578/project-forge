@@ -116,6 +116,9 @@ const IdeaGeneratorPanel = lazyPart('Idea Generator', () =>
 const QuestGeneratorPanel = lazyPart('Quest Generator', () =>
   import('./QuestGeneratorPanel').then((m) => ({ default: m.QuestGeneratorPanel }))
 );
+const GameBriefPanel = lazyPart('Game Brief', () =>
+  import('./GameBriefPanel').then((m) => ({ default: m.GameBriefPanel }))
+);
 const GDDPanel = lazyPart('GDD Generator', () =>
   import('./GDDPanel').then((m) => ({ default: m.GDDPanel }))
 );
@@ -348,6 +351,8 @@ const PANEL_COMPONENTS: Record<string, React.FunctionComponent<IDockviewPanelPro
   // and reserves tokens server-side, so gating the panel would deny a flow that
   // is designed to degrade rather than refuse.
   orchestrator: withSuspense(OrchestratorPanel),
+  // The plan of a game, written by hand: no tier restriction (#10177)
+  'game-brief': withSuspense(GameBriefPanel),
   // AI panels — tier-gated (pro only)
   'auto-iteration': withTierGate('auto-iteration', AutoIterationPanel),
   playtest: withTierGate('playtest', PlaytestPanel),
