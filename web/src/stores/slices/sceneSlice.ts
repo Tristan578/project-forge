@@ -15,8 +15,6 @@ import {
   setStartScene as setStartSceneIn,
   switchScene as switchSceneIn,
   saveCurrentSceneData,
-  writePrefabInstances,
-  writePrefabDefinitions,
   createCheckpoint as createCheckpointIn,
   listCheckpoints as listCheckpointsIn,
   restoreCheckpoint as restoreCheckpointIn,
@@ -40,28 +38,19 @@ import { clearSceneLoadRefusal, describeSceneLoadRefusal, showSceneLoadRefusal, 
 import { applyCheckpointScene, captureCheckpointScene } from '@/lib/scenes/checkpointRecovery';
 import {
   loadPrefabInstances,
-  collectTransitivePrefabDefinitions,
   stagePrefabInstancesForExport,
   discardStagedPrefabInstancesForExport,
 } from '@/lib/prefabs/prefabStore';
 import { stageSceneAudio, clearStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
-import { stageEditorData, type StagedEditorData } from '@/lib/scenes/editorData';
-import {
-  readCompletionModeFromSceneData,
-  stageSceneCompletionMode,
-  withCompletionMode,
-} from '@/lib/scenes/sceneCompletionMode';
+import { keepEditorData, stageEditorData, writeEditorData, type StagedEditorData } from '@/lib/scenes/editorData';
+import { withCompletionMode } from '@/lib/scenes/sceneCompletionMode';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
 import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
-  adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, UNCHANGED,
+  adoptOpenScene, describeScreensWithoutScene, planCheckpointSet, planFileSet, showScreensInCopy, UNCHANGED,
   withOffersOf,
   type SetChoice, type SetOutcome,
 } from '@/lib/scenes/projectSet';
-import { withDialogue } from '@/lib/scenes/sceneDialogue';
-import { withGameUi } from '@/lib/scenes/sceneGameUi';
-import { useDialogueStore } from '@/stores/dialogueStore';
-import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { SceneListError } from '@/lib/scenes/sceneListTab';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
@@ -886,27 +875,6 @@ async function capturePrefabAwareScene(): Promise<SceneCapture> {
   // the staging map for the rest of the page's life.
   discardStagedPrefabInstancesForExport(requestId);
   return capture;
-}
-
-/**
- * Fold the live prefab-instance registry AND the definitions it transitively
- * links into a captured checkpoint scene (scene.FR-1 N1). A checkpoint is a
- * recovery snapshot: without this the engine export it records carries no
- * `prefabInstances`/`prefabDefinitions` at all, so restoring it would silently
- * discard every linked instance and override — and, because the local library
- * may have changed since, embedding the definitions is what lets
- * `installScenePrefabs` re-resolve those links on restore rather than drop
- * them as dangling. Empty registry is left un-attached so instance-free
- * checkpoints stay byte-identical; `writePrefabDefinitions` also no-ops on an
- * empty definition set.
- */
-function withCheckpointPrefabData(scene: SceneFileData): SceneFileData {
-  const instances = loadPrefabInstances();
-  if (!instances.length) return scene;
-  return writePrefabDefinitions(
-    writePrefabInstances(scene, instances),
-    collectTransitivePrefabDefinitions(instances),
-  );
 }
 
 /**
@@ -1833,16 +1801,10 @@ export const createSceneSlice: StateCreator<
     try {
       const edits = commitEditsBeforeCapture();
       if (edits) await edits;
-      // Fold the live prefab registry into the captured scene so the checkpoint
-      // records the linked instances/definitions the engine export omits
-      // (scene.FR-1 N1) — otherwise restoring silently discards them. The
-      // completion mode (#9998) is omitted by the engine for the same reason and
-      // this read-back skips the SCENE_EXPORTED fold, so it is added here too.
-      // So are the game UI (#10557) and the dialogue (#10562).
-      const captured = withDialogue(withGameUi(withCompletionMode(
-        withCheckpointPrefabData(await captureCheckpointScene(requestSceneExport)),
-        get().sceneGraph.completionMode,
-      ), useUIBuilderStore.getState().serialize()), useDialogueStore.getState().dialogueTrees);
+      // This read-back skips the SCENE_EXPORTED handler, so what the editor keeps
+      // itself is added here too. Otherwise restoring would silently discard it.
+      const scene = await captureCheckpointScene(requestSceneExport);
+      const captured = JSON.parse(writeEditorData(JSON.stringify(scene), get())) as SceneFileData;
       if (!isCurrent()) throw new Error('The project or scene changed while capturing. Try again in the intended scene.');
       const project = saveCurrentSceneData(loadProjectScenes(projectId), captured);
       // A checkpoint is independent of the active save. Failure must not alter
@@ -1875,8 +1837,8 @@ export const createSceneSlice: StateCreator<
     // The checkpoint's own editor data is staged eagerly (like `loadScene`),
     // so it must be rolled back if the restore does not complete.
     let staged: StagedEditorData | null = null;
-    // So must the project's menus, HUDs and dialogue, with what can be undone.
-    let putBackSet: (() => void) | null = null;
+    // So must what it replaced, with what can be undone.
+    let putBack: (() => void) | null = null;
     // EVERY scene dispatch this restore makes goes through here, so
     // `sceneLoadError` keeps describing what the ENGINE is actually holding —
     // the same accepted/rejected contract `loadScene` maintains, applied to the
@@ -1926,13 +1888,10 @@ export const createSceneSlice: StateCreator<
       // A valid restore supersedes earlier template imports and pending setup.
       sceneOperationRevision += 1;
       set({ sceneOperationRevision });
-      // Preserve the live, possibly unsaved scene before sending any load —
-      // with its completion mode (#9998), which the engine read-back lacks, so
-      // a recovery re-apply of `prior` restages that mode rather than the
-      // legacy default.
+      // Preserve the live, possibly unsaved scene before sending any load.
       const edits = commitEditsBeforeCapture();
       if (edits) await edits;
-      prior = withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode);
+      prior = await captureCheckpointScene(requestSceneExport);
       if (!isCurrent()) throw new Error('The project changed while restoring. Try again in the intended project.');
       const plan = planCheckpointSet(result.project, projectSet);
       const { project } = plan;
@@ -1947,12 +1906,12 @@ export const createSceneSlice: StateCreator<
         throw new Error("The checkpoint's prefab data is invalid or its prefab references form a cycle. The checkpoint was not restored.");
       }
       staged = own;
+      putBack = keepEditorData(get());
       await applyCheckpointScene(activeData, (json) => {
         attempted = true;
         attempted = dispatchRestoreLoad(json);
         if (attempted) {
           takeOverScene(activeData, own, set);
-          putBackSet = keepProjectSet();
           plan.commit();
           recoverySceneReplaced();
         }
@@ -1976,13 +1935,11 @@ export const createSceneSlice: StateCreator<
       (staged as StagedEditorData | null)?.rollback();
       if (attempted && prior && isCurrent()) {
         try {
-          // The restore replaced the per-entity data, and `prior` has it.
-          // It can have changed the menus, HUDs and dialogue, too.
-          // After the dispatch, which empties the scripts of the scene that it replaces.
-          (putBackSet as (() => void) | null)?.();
+          (putBack as (() => void) | null)?.();
           await applyCheckpointScene(prior, (json) => {
-            stageSceneCompletionMode(readCompletionModeFromSceneData(prior));
             const accepted = dispatchRestoreLoad(json);
+            // The restore replaced the per-entity data, and `prior` has it. After the
+            // dispatch, which empties the scripts of the scene that it replaces.
             setOpenedScene(set, prior);
             return accepted;
           }, requestSceneExport, isCurrent);

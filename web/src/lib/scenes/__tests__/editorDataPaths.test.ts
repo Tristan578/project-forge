@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Every way in and out of a scene uses the one list of editor data (#10572), through the real
- * stores and the real event handler. Only the engine is replaced.
+ * stores and the real event handler. Only the engine is replaced, by one that drops what the
+ * real one drops.
  *
  * Each path runs once with the whole list, and once for each kind it concerns with that kind
  * taken out of the list. Without that entry the path must lose the data. Otherwise the path has
@@ -9,6 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
+import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { getBuiltInPrefabs, loadPrefabInstances } from '@/lib/prefabs/prefabStore';
@@ -24,10 +26,24 @@ vi.mock('@/lib/storage/indexedDBFallback', () => ({ saveToIndexedDB: vi.fn(async
 const editor = () => useEditorStore.getState();
 const event = (type: string, data: Record<string, unknown>) => { handleTransformEvent(type, data, vi.fn(), vi.fn() as never); };
 
-/** An engine that opens what it is asked to open. Nothing of the editor's data comes back from it. */
+/** What the engine has. It drops the keys it does not know, and always writes `gameUi: null`. */
+let engine: { scene: Record<string, unknown>; opensAnother: boolean };
 function attachEngine() {
-  setSceneDispatcher((command) => {
-    if (command === 'load_scene' || command === 'new_scene') queueMicrotask(() => event('SCENE_LOADED', { name: 'Scene' }));
+  engine = { scene: {}, opensAnother: false };
+  setSceneDispatcher((command, payload) => {
+    const { json, requestId } = payload as { json?: string; requestId?: string };
+    if (command === 'export_scene') {
+      const exported = JSON.stringify(engine.scene);
+      queueMicrotask(() => event('SCENE_EXPORTED', { json: exported, name: 'Scene', ...(requestId ? { requestId } : {}) }));
+    }
+    if (command === 'load_scene' || command === 'new_scene') {
+      const asked = json && !engine.opensAnother ? json : JSON.stringify(sceneFixture('Another'));
+      engine.opensAnother = false;
+      const { gameUi: _ui, dialogue: _dialogue, completionMode: _mode, prefabInstances: _instances, prefabDefinitions: _definitions,
+        [ARRANGEMENT_SCENE_DATA_KEY]: _music, ...known } = JSON.parse(asked) as Record<string, unknown>;
+      engine.scene = { ...known, gameUi: null };
+      queueMicrotask(() => event('SCENE_LOADED', { name: 'Scene' }));
+    }
     return { success: true };
   });
 }
@@ -59,16 +75,40 @@ const live = (): Record<string, unknown> => ({
   gameUi: useUIBuilderStore.getState().screens.map(({ name }) => name),
   dialogue: Object.values(useDialogueStore.getState().dialogueTrees).map(({ name }) => name),
 });
+/** What a scene file has, by kind. */
+const inFile = (file: object): Record<string, unknown> => {
+  const scene = file as Record<string, never>;
+  const { screens = [] } = JSON.parse(scene.gameUi ?? '{}') as { screens?: Array<{ name: string }> };
+  const { trees = {} } = JSON.parse(scene.dialogue ?? '{}') as { trees?: Record<string, { name: string }> };
+  return {
+    prefabs: ((scene.prefabInstances ?? []) as Array<{ instanceId: string }>).map(({ instanceId }) => instanceId),
+    completionMode: scene.completionMode,
+    music: ((scene[ARRANGEMENT_SCENE_DATA_KEY] ?? { tracks: [] }) as { tracks: Array<{ name: string }> }).tracks.map(({ name }) => name),
+    gameUi: screens.map(({ name }) => name),
+    dialogue: Object.values(trees).map(({ name }) => name),
+  };
+};
 const all = (name: string, completionMode: string) =>
   ({ prefabs: [name], completionMode, music: [name], gameUi: [name], dialogue: [name] });
 
 interface Path {
   name: string;
+  /** Done first, and always with the whole list. */
+  prepare?: () => Promise<void>;
   /** Run it with a scene "Old" open. @returns What came out, by kind. */
   run: () => Promise<Record<string, unknown>>;
   /** What must come out, for the kinds that the path concerns. */
   expected: Record<string, unknown>;
+  /** Take out only what is remembered: without the whole entry, the path would leave the data alone. */
+  keepsRest?: true;
 }
+
+const makeCheckpoint = async () => {
+  const checkpoint = await editor().createCheckpoint('Before');
+  expect(editor().checkpointError).toBeNull();
+  return checkpoint!;
+};
+const restoreCheckpoint = () => editor().restoreCheckpoint(editor().listCheckpoints()[0].id, 'incoming');
 
 const PATHS: Path[] = [
   {
@@ -91,6 +131,44 @@ const PATHS: Path[] = [
     run: async () => { await opens(() => editor().loadTemplate('explorer', { timeoutMs: 1 })); return live(); },
     expected: { prefabs: [], completionMode: 'narrative', music: [] },
   },
+  {
+    // The download, the cloud save, the recovery copy and the panic backup all get this text.
+    name: 'a save',
+    run: () => new Promise((resolve) => {
+      window.addEventListener(SCENE_EXPORTED_EVENT, (exported) => {
+        resolve(inFile(JSON.parse((exported as CustomEvent<SceneExportedDetail>).detail.json) as object));
+      }, { once: true });
+      editor().saveScene();
+    }),
+    expected: all('Old', 'endless'),
+  },
+  {
+    name: 'making a checkpoint',
+    run: async () => {
+      const { snapshot: project } = await makeCheckpoint();
+      const scene = project.scenes.find(({ id }) => id === project.activeSceneId)!.data;
+      return inFile({ ...scene, ...project.shared });
+    },
+    expected: all('Old', 'endless'),
+  },
+  {
+    name: 'restoring a checkpoint',
+    prepare: async () => { await makeCheckpoint(); await opens(() => editor().loadScene(NEW, { projectSet: 'own' })); },
+    run: async () => { await restoreCheckpoint(); return live(); },
+    expected: { prefabs: ['Old'], completionMode: 'endless', music: ['Old'] },
+  },
+  {
+    name: 'a restore that fails',
+    prepare: async () => { await makeCheckpoint(); await opens(() => editor().loadScene(NEW, { projectSet: 'own' })); },
+    run: async () => {
+      engine.opensAnother = true;
+      expect(await restoreCheckpoint()).toBe(false);
+      expect(editor().checkpointError).not.toContain('could not be recovered');
+      return live();
+    },
+    keepsRest: true,
+    expected: { completionMode: 'narrative', music: ['New'], gameUi: ['New'], dialogue: ['New'] },
+  },
 ];
 
 beforeEach(async () => {
@@ -103,20 +181,33 @@ beforeEach(async () => {
 });
 afterEach(() => { setSceneDispatcher(null); });
 
-describe.each(PATHS)('$name', ({ run, expected }) => {
+describe.each(PATHS)('$name', ({ prepare, run, expected, keepsRest }) => {
   it('takes every kind of data along', async () => {
+    await prepare?.();
     expect(await run()).toMatchObject(expected);
   });
 
   it.each(Object.keys(expected))('loses %s without its entry in the list', async (kind) => {
+    await prepare?.();
     const entry = EDITOR_DATA[kind];
     delete EDITOR_DATA[kind];
+    if (keepsRest) EDITOR_DATA[kind] = Object.fromEntries(Object.entries(entry).filter(([part]) => part !== 'keep' && part !== 'store')) as typeof entry;
     try {
       expect((await run())[kind]).not.toEqual(expected[kind]);
     } finally {
       EDITOR_DATA[kind] = entry;
     }
   });
+});
+
+it('takes the menus, HUDs and dialogue of a checkpoint, and puts the prefabs back when it does not open', async () => {
+  await makeCheckpoint();
+  await opens(() => editor().loadScene(NEW, { projectSet: 'own' }));
+  engine.opensAnother = true;
+  await restoreCheckpoint();
+  expect(live()).toEqual(all('New', 'narrative'));
+  expect(await restoreCheckpoint()).toBe(true);
+  expect(live()).toEqual(all('Old', 'endless'));
 });
 
 it('leaves the menus, HUDs and dialogue of the project alone when another of its scenes opens', async () => {
