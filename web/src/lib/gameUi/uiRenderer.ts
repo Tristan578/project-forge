@@ -11,7 +11,7 @@ import type { UIScreen, UIWidget } from '@/stores/uiBuilderTypes';
 import { createImageCheck } from './images';
 import { MAX_ALL_TEXT, MAX_DRAWN, MAX_LEVELS, MAX_TEXT_PER_FRAME, MAX_WIDGETS_PER_FRAME } from './limits';
 import { createMenuInput } from './menuInput';
-import { applyStyle, safeColor, transformOf } from './safeStyle';
+import { applyStyle, MIN_TEXT, safeColor, transformOf } from './safeStyle';
 import { fitTexts } from './textFit';
 import { configOf, fill, isControl, withCells, type Fields, type OpenScreen, type View } from './uiViews';
 import {
@@ -53,9 +53,20 @@ export interface UiRendererHost {
   design?: { select: (widgetId: string) => void; selected: () => string | null };
 }
 
+/** Something on a screen that is hard to use at this size. */
+export interface TooSmall {
+  widgetId: string;
+  name: string;
+  what: 'control' | 'text';
+  /** In pixels: the smaller side of a control, or the size of the text. */
+  size: number;
+}
+
 export interface UiRenderer {
   /** The parts of the game area that a notch or a rounded corner covers. */
   setInsets: (insets: Insets) => void;
+  /** Tell the author what is too small to tap or to read, now and after each change. `null` ends it. */
+  watchSizes: (listener: ((found: TooSmall[]) => void) | null) => void;
   destroy: () => void;
 }
 
@@ -78,6 +89,8 @@ export function createUiRenderer({
   let layoutNeeded = false;
   let frame = 0;
   let destroyed = false;
+  let sizes: ((found: TooSmall[]) => void) | null = null;
+  let lastSizes = '';
 
   const make = (tag: string, css: Partial<CSSStyleDeclaration> = {}): HTMLElement => {
     const element = page.createElement(tag);
@@ -211,7 +224,7 @@ export function createUiRenderer({
       transformOrigin: 'top left', pointerEvents: 'none', touchAction: 'manipulation', userSelect: 'none', outline: 'none',
     });
     const item: View = {
-      widget, home, grid, outer, face: make('div', { ...fill }), lookup, control: null, hit: null, text: null, textLength: 0, fitted: 0, isSmallest: false,
+      widget, home, grid, outer, face: make('div', { ...fill }), lookup, control: null, hit: null, reach: [0, 0], text: null, textLength: 0, fitted: 0, isSmallest: false,
       styled: [], hover: false, down: false, own: undefined, shown: undefined, level, cells: null, update: null,
     };
     outer.append(item.face);
@@ -388,6 +401,7 @@ export function createUiRenderer({
         }
       }
       for (const side of ['left', 'right', 'top', 'bottom'] as const) item.hit!.style[side] = `${-grow[side]}px`;
+      item.reach = [rect.width + grow.left + grow.right, rect.height + grow.top + grow.bottom];
     }
   };
 
@@ -416,6 +430,7 @@ export function createUiRenderer({
           rect.top = Math.max(0, Math.min(rect.top, area.height - rect.height));
         }
         if (widget.type === 'scroll_view') places.set(scrolls.get(widget.id)!, rect);
+        item.reach = [rect.width, rect.height];
         placed.push({ item, rect });
       }
       for (const { item, rect } of placed) {
@@ -430,6 +445,20 @@ export function createUiRenderer({
       }
       placeHits(placed.filter(({ item }) => item.level === 0));
     }
+  };
+
+  /** What a finger misses, or the eye. Half a pixel is a rounding, and no difference. */
+  const findTooSmall = (): TooSmall[] => {
+    const found = new Map<string, TooSmall>();
+    for (const item of allViews) {
+      if (item.outer.style.display === 'none') continue;
+      const { id: widgetId, name } = item.widget;
+      const add = (what: TooSmall['what'], size: number) => found.set(`${what} ${widgetId}`, { widgetId, name, what, size: Math.floor(size) });
+      if (item.control && canUse(item) && Math.min(...item.reach) < TOUCH_SIZE - 0.5) add('control', Math.min(...item.reach));
+      const size = parseFloat(item.face.style.fontSize);
+      if (item.text && item.text.data.trim() !== '' && size < MIN_TEXT) add('text', size);
+    }
+    return [...found.values()];
   };
 
   // --- Drawing ---------------------------------------------------------------
@@ -515,7 +544,12 @@ export function createUiRenderer({
       menuHasChanged = false;
       input?.menuChanged();
     }
-    if (left > 0) request();
+    if (left > 0) return request();
+    if (!sizes) return;
+    const found = findTooSmall();
+    if (JSON.stringify(found) === lastSizes) return;
+    lastSizes = JSON.stringify(found);
+    sizes(found);
   }
 
   const onChange = () => {
@@ -540,6 +574,11 @@ export function createUiRenderer({
     setInsets: (next) => {
       insets = next;
       layoutNeeded = true;
+      request();
+    },
+    watchSizes: (listener) => {
+      sizes = listener;
+      lastSizes = '';
       request();
     },
     destroy: () => {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The view of a phone, in the UI Builder and in Play, with the real canvas area, stores and renderer (#10657). */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGameSession } from '@/lib/gameSession/gameSession';
 import { setRunningSession } from '@/lib/gameSession/runningSession';
 import { useViewport } from '@/hooks/useViewport';
@@ -110,4 +110,76 @@ it('uses the whole window for building the scene, and remembers the phone', () =
   expect(screen.queryByRole('combobox', { name: 'Show as' })).toBeNull();
   act(() => useEditorStore.setState({ engineMode: 'play' }));
   expect(frame().dataset.device).toBe('phone');
+});
+
+describe('what is too small', () => {
+  const button = (name: string, x: number, change: object = {}) => {
+    const { id } = ui().screens[0];
+    ui().addWidget(id, 'button', { x, y: 40 });
+    const widget = ui().screens[0].widgets.at(-1)!;
+    ui().updateWidget(id, widget.id, { name, x, y: 40, width: 5, height: 3, anchor: 'top_left', constraints: undefined, ...change } as never);
+    return widget.id;
+  };
+  const hints = () => screen.queryByRole('region', { name: 'Too small on this device' });
+  const lines = () => within(hints()!).queryAllByRole('listitem').map(({ textContent }) => textContent);
+
+  beforeEach(() => {
+    ui().loadScreens(null);
+    ui().createScreen('HUD', 'blank');
+  });
+
+  it('is pointed out in the UI Builder: controls that share too little room, and small text', () => {
+    // 18 pixels wide on the phone, and 7 apart: each gets half of the gap.
+    const first = button('left', 10);
+    button('right', 17);
+    button('alone', 60);
+    ui().addWidget(ui().screens[0].id, 'text');
+    const text = ui().screens[0].widgets.at(-1)!;
+    ui().updateWidget(ui().screens[0].id, text.id, { name: 'tiny', style: { ...text.style, fontSize: 10 } } as never);
+    render(<CanvasArea />);
+    next();
+    expect(hints()).toBeNull();
+    show('Phone, upright');
+    next();
+    expect(lines()).toEqual([
+      'left: 34 px, and a finger needs 44', 'right: 34 px, and a finger needs 44', 'tiny: text of 10 px, and below 12 is hard to read',
+    ]);
+    fireEvent.click(within(hints()!).getByRole('button', { name: 'left' }));
+    expect(ui().selectedWidgetId).toBe(first);
+    // Moved apart, they are large enough.
+    act(() => ui().updateWidget(ui().screens[0].id, first, { x: 35 } as never));
+    next();
+    expect(lines()).toEqual(['tiny: text of 10 px, and below 12 is hard to read']);
+    show('This window');
+    next();
+    expect(hints()).toBeNull();
+  });
+
+  it('is pointed out in Play, with what a script writes, and forgotten with the game', () => {
+    button('left', 10);
+    button('right', 17);
+    useEditorStore.setState({ engineMode: 'play', hudElements: [
+      { id: 'a', text: 'Lives: 3', x: 5, y: 5, fontSize: 9, visible: true }, { id: 'b', text: 'Score', x: 5, y: 9, fontSize: 24, visible: true },
+      { id: 'c', text: 'Hidden', x: 5, y: 9, fontSize: 9, visible: false },
+    ] });
+    const session = createGameSession({
+      send: () => ({ success: true }), ui: () => ({ ui: { screens: ui().screens.map((each) => ({ ...each, showOnStart: true })) }, sceneId: null }), scripts: () => null,
+      begin: vi.fn(), valueOfCollectible: () => 1, won: vi.fn(), frame: vi.fn(), report: vi.fn(), failed: vi.fn(), leave: vi.fn(),
+    });
+    session.engineMode('play');
+    render(<CanvasArea />);
+    act(() => setRunningSession(session));
+    show('Phone, upright');
+    next();
+    expect(lines()).toEqual(['left: 34 px, and a finger needs 44', 'right: 34 px, and a finger needs 44', 'Lives: 3: text of 9 px, and below 12 is hard to read']);
+    // The game has the clicks, so there is nothing to select.
+    expect(within(hints()!).queryByRole('button')).toBeNull();
+    act(() => {
+      session.stop();
+      setRunningSession(null);
+      useEditorStore.setState({ hudElements: [] });
+    });
+    next();
+    expect(hints()).toBeNull();
+  });
 });

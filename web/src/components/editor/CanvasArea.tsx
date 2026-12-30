@@ -15,7 +15,8 @@ import { ViewPresetButtons } from './ViewPresetButtons';
 import { UICanvasOverlay } from './ui-builder/UICanvasOverlay';
 import { GameUi } from './GameUi';
 import { WinOverlay } from './WinOverlay';
-import { DeviceFrame, DevicePicker } from './DeviceView';
+import { DeviceFrame, DevicePicker, SizeHints } from './DeviceView';
+import type { TooSmall } from '@/lib/gameUi/uiRenderer';
 import type { Device } from '@/lib/gameUi/devices';
 import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 
@@ -61,6 +62,8 @@ export function CanvasArea() {
   const [chosen, setChosen] = useState<Device | null>(null);
   const showsScreens = engineMode !== 'edit' || isDesigningUi;
   const device = showsScreens ? chosen : null;
+  const [tooSmall, setTooSmall] = useState<TooSmall[]>([]);
+  const watchSizes = device ? setTooSmall : null;
   const { dimensions, isReady } = useViewport(CANVAS_ID, device);
 
   // Connect engine events to Zustand store
@@ -122,10 +125,10 @@ export function CanvasArea() {
         />
 
         {/* The game's menus and HUDs. First, so that everything below is above them. */}
-        {engineMode !== 'edit' && <GameUi canvasId={CANVAS_ID} insets={device?.insets} />}
+        {engineMode !== 'edit' && <GameUi canvasId={CANVAS_ID} insets={device?.insets} onTooSmall={watchSizes} />}
 
         {/* The screen that is being designed, while the UI Builder is on show */}
-        {engineMode === 'edit' && isDesigningUi && <UICanvasOverlay insets={device?.insets} />}
+        {engineMode === 'edit' && isDesigningUi && <UICanvasOverlay insets={device?.insets} onTooSmall={watchSizes} />}
 
         {/* Game HUD overlay - visible during play mode */}
         {engineMode !== 'edit' && hudElements.length > 0 && (
@@ -169,6 +172,8 @@ export function CanvasArea() {
           <ViewPresetButtons />
         </div>
       )}
+
+      {device && <SizeHints found={tooSmall} hud={engineMode === 'edit' ? [] : hudElements} canSelect={engineMode === 'edit'} />}
 
       {/* Dimension indicator (only show when ready) */}
       {isReady && (

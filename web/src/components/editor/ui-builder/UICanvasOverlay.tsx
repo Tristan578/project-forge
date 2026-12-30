@@ -1,10 +1,10 @@
 'use client';
 
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import type { Insets } from '@/lib/gameUi/uiRenderer';
+import type { Insets, TooSmall } from '@/lib/gameUi/uiRenderer';
 import { UIPreviewRenderer } from './UIPreviewRenderer';
 
-export function UICanvasOverlay({ insets }: { insets?: Insets | undefined }) {
+export function UICanvasOverlay({ insets, onTooSmall }: { insets?: Insets | undefined; onTooSmall?: ((found: TooSmall[]) => void) | null }) {
   const activeScreenId = useUIBuilderStore((s) => s.activeScreenId);
   const screens = useUIBuilderStore((s) => s.screens);
   const selectedWidgetId = useUIBuilderStore((s) => s.selectedWidgetId);
@@ -30,7 +30,7 @@ export function UICanvasOverlay({ insets }: { insets?: Insets | undefined }) {
       )}
 
       {/* Widget preview */}
-      <UIPreviewRenderer screen={activeScreen} selectedWidgetId={selectedWidgetId} onWidgetClick={selectWidget} insets={insets} />
+      <UIPreviewRenderer screen={activeScreen} selectedWidgetId={selectedWidgetId} onWidgetClick={selectWidget} insets={insets} onTooSmall={onTooSmall} />
     </div>
   );
 }

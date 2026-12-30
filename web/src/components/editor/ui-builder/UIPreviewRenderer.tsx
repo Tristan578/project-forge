@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { createUiRenderer, type Insets, type UiRenderer } from '@/lib/gameUi/uiRenderer';
+import { createUiRenderer, type Insets, type TooSmall, type UiRenderer } from '@/lib/gameUi/uiRenderer';
 import type { UIScreen } from '@/stores/uiBuilderStore';
 
 interface UIPreviewRendererProps {
@@ -9,6 +9,7 @@ interface UIPreviewRendererProps {
   selectedWidgetId?: string | null;
   onWidgetClick: (widgetId: string) => void;
   insets?: Insets | undefined;
+  onTooSmall?: ((found: TooSmall[]) => void) | null | undefined;
 }
 
 const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -17,7 +18,7 @@ const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
  * The screen that is being designed, at the size that it has in the game. It is drawn by the
  * renderer that draws it there. A value shows as its name, because no game sets it yet.
  */
-export function UIPreviewRenderer({ screen, selectedWidgetId = null, onWidgetClick, insets = NO_INSETS }: UIPreviewRendererProps) {
+export function UIPreviewRenderer({ screen, selectedWidgetId = null, onWidgetClick, insets = NO_INSETS, onTooSmall = null }: UIPreviewRendererProps) {
   const root = useRef<HTMLDivElement>(null);
   const shown = useRef({ screen, selectedWidgetId, onWidgetClick });
   const redraw = useRef(() => {});
@@ -53,6 +54,10 @@ export function UIPreviewRenderer({ screen, selectedWidgetId = null, onWidgetCli
     return renderer.destroy;
   }, []);
   useEffect(() => { drawn.current?.setInsets(insets); }, [insets]);
+  useEffect(() => {
+    drawn.current?.watchSizes(onTooSmall);
+    return () => onTooSmall?.([]);
+  }, [onTooSmall]);
 
   useEffect(() => {
     shown.current = { screen, selectedWidgetId, onWidgetClick };
