@@ -10,6 +10,8 @@ import { validateBrief, type GameBrief } from '@/lib/game-creation/briefSchema';
 import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { ENTITY_ROLES, zSystemCategory } from '@/lib/game-creation/types';
 import { COMPLETION_MODES, validateCompletionMode } from '@/lib/playMode/completionMode';
+import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
+import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { useEditorStore } from '@/stores/editorStore';
 import { cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
 import { executeToolCall } from '../../executor';
@@ -36,6 +38,116 @@ beforeEach(() => s().hydrate(undefined));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  setSceneDispatcher(null as never);
+});
+
+/** A command on something that is locked: a system, an entity of a locked scene, or an asset. Each must be refused. */
+const ON_A_LOCKED_PART: Record<string, Record<string, unknown>> = {
+  brief_create: { title: 'Other' },
+  brief_delete: {},
+  brief_upsert_system: { id: 'sys-movement', type: 'run' },
+  brief_remove_system: { id: 'sys-movement' },
+  brief_upsert_scene: { id: 'scene-yard', name: 'Court' },
+  brief_remove_scene: { id: 'scene-yard' },
+  brief_upsert_entity: { sceneId: 'scene-yard', id: 'ent-lantern', name: 'Lamp' },
+  brief_remove_entity: { sceneId: 'scene-yard', id: 'ent-lantern' },
+  brief_upsert_asset: { id: 'asset-lantern', description: 'brass' },
+  brief_remove_asset: { id: 'asset-lantern' },
+  // The question is about the type of the locked system.
+  brief_resolve_decision: { id: 'd1', option: 'run' },
+};
+/** What only changes parts that have no lock. */
+const ON_NO_PART: Record<string, Record<string, unknown>> = {
+  brief_set_fields: { title: 'Other' },
+  brief_set_constraints: { index: 0, expected: winFixture.constraints[0], text: 'Other' },
+};
+/** One system and one scene more, because the last one cannot be removed anyway. */
+const LOCKED = {
+  ...winFixture,
+  systems: [...winFixture.systems, { ...winFixture.systems[3], id: 'sys-more' }],
+  scenes: [...winFixture.scenes, { ...winFixture.scenes[0], id: 'scene-more', name: 'More', entities: [] }],
+  openDecisions: [{ id: 'd1', path: 'systems.0.type', question: 'How?', options: ['walk', 'run'] }],
+  lockedIds: ['sys-movement', 'scene-yard', 'asset-lantern'],
+};
+
+describe('the locks of the author (#10183)', () => {
+  const changing = commands.filter(({ category }) => category === 'design').map(({ name }) => name);
+
+  it('are tried with every command that changes the brief', () => {
+    expect(changing).not.toEqual([]);
+    expect([...Object.keys(ON_A_LOCKED_PART), ...Object.keys(ON_NO_PART)].sort()).toEqual(changing.sort());
+  });
+
+  it.each(Object.entries(ON_A_LOCKED_PART))('refuse %s', async (name, args) => {
+    s().hydrate(LOCKED);
+    const { brief: before, past } = s();
+    const answer = await run(name, args);
+    expect(answer.success).toBe(false);
+    // `brief_create` never replaces a brief, locked or not.
+    if (name !== 'brief_create') {
+      expect(answer).toMatchObject({ result: { issues: [{ code: 'LOCKED' }] } });
+      expect(answer.error).toMatch(/"(walk|Yard|A small iron lantern with a single glass pane)" is locked by the creator/);
+    }
+    expect(s().brief).toBe(before);
+    expect(s().past).toBe(past);
+
+    // It is the lock that refuses it, and nothing else.
+    if (name === 'brief_create') return;
+    s().hydrate({ ...LOCKED, lockedIds: [] });
+    expect((await run(name, args)).success).toBe(true);
+  });
+
+  it.each(Object.entries(ON_NO_PART))('do not stop %s', async (name, args) => {
+    s().hydrate(LOCKED);
+    expect((await run(name, args)).success).toBe(true);
+    expect(brief()).toMatchObject({ systems: LOCKED.systems, scenes: LOCKED.scenes, assetManifest: LOCKED.assetManifest, lockedIds: LOCKED.lockedIds });
+  });
+
+  it('keep a locked scene from getting an entity, and a scene with a locked entity from being removed', async () => {
+    s().hydrate({ ...LOCKED, lockedIds: ['scene-yard'] });
+    expect((await run('brief_upsert_entity', { sceneId: 'scene-yard', name: 'Cat', role: 'npc' })).success).toBe(false);
+    s().hydrate({ ...LOCKED, lockedIds: ['ent-lantern'] });
+    expect((await run('brief_remove_scene', { id: 'scene-yard' })).error).toContain('"Lantern" is locked');
+    expect((await run('brief_upsert_entity', { sceneId: 'scene-yard', name: 'Cat', role: 'npc' })).success).toBe(true);
+  });
+
+  // The file is a whole other brief. It could also have the same parts without their locks.
+  it.each([undefined, 'incoming'])('keep a scene file that the assistant opens from replacing the brief (menus: %s)', async (menus) => {
+    setSceneDispatcher(() => ({ success: true }));
+    const { lockedIds: _locks, ...unlocked } = LOCKED;
+    const open = () => run('load_scene', { json: JSON.stringify({ ...sceneFixture('File'), gameBrief: { ...unlocked, title: 'From the file' } }), ...(menus ? { menus } : {}) });
+    s().hydrate(LOCKED);
+    const { brief: before, past } = s();
+    // The scene is opened, and the brief stays.
+    expect((await open()).success).toBe(true);
+    expect(s().brief).toBe(before);
+    expect(s().past).toBe(past);
+
+    s().hydrate({ ...LOCKED, lockedIds: [] });
+    await open();
+    expect(brief().title).toBe('From the file');
+    s().undo();
+    expect(brief().title).toBe(LOCKED.title);
+  });
+
+  it('keep a correction beside a change of the assistant, over a save, and both stay open to the author', async () => {
+    s().hydrate(winFixture);
+    s().updateItem('systems', 'sys-movement', { type: 'stroll' });
+    s().setLocked('sys-movement', true);
+    expect((await run('brief_upsert_system', { id: 'sys-camera', type: 'orbit' })).success).toBe(true);
+    expect((await run('brief_upsert_system', { id: 'sys-movement', type: 'teleport' })).success).toBe(false);
+
+    const file = JSON.stringify(applyBriefToSceneData({}, s().serialize()));
+    s().hydrate(undefined);
+    openBrief(JSON.parse(file));
+    const types = () => brief().systems.map(({ type }) => type);
+    expect(types()).toEqual(['stroll', 'keyboard', 'orbit', 'walled-yard']);
+    expect(brief().lockedIds).toEqual(['sys-movement']);
+    expect((await run('brief_upsert_system', { id: 'sys-movement', type: 'teleport' })).success).toBe(false);
+    s().updateItem('systems', 'sys-movement', { type: 'walk' });
+    s().updateItem('systems', 'sys-camera', { type: 'fixed' });
+    expect(types()).toEqual(['walk', 'keyboard', 'fixed', 'walled-yard']);
+  });
 });
 
 describe('the brief commands', () => {

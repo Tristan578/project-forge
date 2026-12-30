@@ -153,6 +153,17 @@ describe('startDecomposition', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('asks for no design while a part of the brief is locked, and names the lock (#10183)', async () => {
+    briefs().createBrief(winFixture);
+    briefs().setLocked(winFixture.scenes[0].id, true);
+    const before = briefs().brief;
+    await s().startDecomposition('a yard', '3d');
+    expect(s().orchestratorStatus).toBe('failed');
+    expect(s().orchestratorError).toContain('"Yard"');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(briefs().brief).toBe(before);
+  });
+
   it.each([
     ['cancelled', () => s().cancelPipeline()],
     ['another project was opened', () => store.setState({ projectRevision: 2 } as Partial<OrchestratorSlice>)],

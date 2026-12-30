@@ -57,6 +57,12 @@ describe('describeToolAction', () => {
     expect(describeToolAction('load_scene', { json: '{}' }, noNames)).not.toMatch(replaced);
   });
 
+  it('says that a scene file can replace the game brief, but not when its menus and brief are left out', () => {
+    const brief = /A game brief in the file replaces the project's/;
+    for (const menus of [undefined, 'both', 'incoming']) expect(describeToolAction('load_scene', { json: '{}', menus }, noNames)).toMatch(brief);
+    expect(describeToolAction('load_scene', { json: '{}', menus: 'project' }, noNames)).not.toMatch(brief);
+  });
+
   it('says whether code will run, and on what', () => {
     const lookup = (id: string) => (id === 'e1' ? 'Door' : undefined);
     const describeCall = (name: string, input: Record<string, unknown>) => describeToolAction(name, input, lookup);

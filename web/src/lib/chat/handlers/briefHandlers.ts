@@ -1,7 +1,7 @@
 /**
  * The game brief for the assistant (idea.FR-1.OP-01, #10182): the same store actions as the
  * Game Brief panel. The values are not checked here but by the store, so that a wrong one gives
- * the same issue in both.
+ * the same issue in both. A part that the creator locked is refused there as well (#10183).
  */
 import { z } from 'zod';
 import { emptyBrief, type BriefFields, type BriefList } from '@/lib/game-creation/briefOps';
@@ -24,14 +24,14 @@ function answer({ ok, issues }: BriefEditResult, done: object = {}): ExecutionRe
 
 /** Changes the item `id`, or adds one: `blank` with what was given. */
 function upsert(list: BriefList, id: string | undefined, item: object, blank: object): ExecutionResult {
-  if (id !== undefined) return answer(store().updateItem(list, id, item), { id });
-  const result = store().addItem(list, { ...blank, ...item });
+  if (id !== undefined) return answer(store().ai.updateItem(list, id, item), { id });
+  const result = store().ai.addItem(list, { ...blank, ...item });
   const { brief } = store();
   const items = typeof list === 'string' ? brief?.[list] : brief?.scenes.find((scene) => scene.id === list.sceneId)?.entities;
   return answer(result, { id: items?.at(-1)?.id });
 }
 
-const remove = (list: BriefList, id: string) => answer(store().removeItem(list, id));
+const remove = (list: BriefList, id: string) => answer(store().ai.removeItem(list, id));
 
 export const briefHandlers: Record<string, ToolHandler> = {
   brief_get: async (args) => {
@@ -54,14 +54,13 @@ export const briefHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(z.object({ title: zValue, description: zValue, projectType: zValue }), args);
     if (p.error) return p.error;
     if (store().brief) return { success: false, error: 'This project has a game brief already. Read it with brief_get and change its parts.' };
-    const result = store().createBrief({ ...(emptyBrief() as object), ...p.data });
+    const result = store().ai.createBrief({ ...(emptyBrief() as object), ...p.data });
     return answer(result, { brief: store().brief });
   },
 
   brief_delete: async () => {
     if (!store().brief) return { success: false, error: 'This project has no game brief.' };
-    store().deleteBrief();
-    return { success: true, result: { message: 'Deleted the game brief. Undo in the Game Brief panel brings it back.' } };
+    return answer(store().ai.deleteBrief(), { message: 'Deleted the game brief. Undo in the Game Brief panel brings it back.' });
   },
 
   brief_set_fields: async (args) => {
@@ -76,7 +75,7 @@ export const briefHandlers: Record<string, ToolHandler> = {
       if (!mode.ok) return { success: false, error: mode.error };
     }
     const feel = feelDirective && { feelDirective: { ...store().brief?.feelDirective, ...feelDirective } };
-    return answer(store().setFields({ ...fields, ...feel } as BriefFields));
+    return answer(store().ai.setFields({ ...fields, ...feel } as BriefFields));
   },
 
   brief_upsert_system: async (args) => {
@@ -137,13 +136,13 @@ export const briefHandlers: Record<string, ToolHandler> = {
   brief_set_constraints: async (args) => {
     const p = parseArgs(z.object({ index: z.number().int().min(0), expected: z.string().optional(), text: z.string().optional() }), args);
     if (p.error) return p.error;
-    return answer(store().setConstraint(p.data.index, p.data.expected, p.data.text));
+    return answer(store().ai.setConstraint(p.data.index, p.data.expected, p.data.text));
   },
 
   brief_resolve_decision: async (args) => {
     const p = parseArgs(z.object({ id: zId, option: z.string().optional() }), args);
     if (p.error) return p.error;
     const { id, option } = p.data;
-    return answer(option === undefined ? store().dismissDecision(id) : store().resolveDecision(id, option));
+    return answer(option === undefined ? store().ai.dismissDecision(id) : store().ai.resolveDecision(id, option));
   },
 };

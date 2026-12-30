@@ -8,21 +8,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_ENGINE_FULL_MS, E2E_TIMEOUT_PIPELINE_LIVE_MS, E2E_TIMEOUT_TEST_MS } from '../constants';
-import { emptySceneFile } from '../../src/lib/scenes/sceneValidation';
+import { E2E_TIMEOUT_PIPELINE_LIVE_MS } from '../constants';
+import { openPanel, storedProject } from '../helpers/gameBrief';
 import fixture from '../../src/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
 
 const AI_ROUTES = /\/api\/(game\/decompose|chat|generate\/)/;
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
-
-async function openPanel(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByText('Toggle Panels').locator('..').getByRole('button', { name: 'Game Brief', exact: true }).click();
-  await page.keyboard.press('Escape');
-  const panel = page.getByTestId('game-brief-panel');
-  await expect(panel).toBeVisible();
-  return panel;
-}
 
 /** Type into a field and leave it with Tab. */
 async function write(panel: Locator, label: string, text: string) {
@@ -117,48 +108,19 @@ test.describe('Game brief by hand, saved and opened again [substituted: project 
   test('a new session has the whole brief as it was written', async ({ browser }) => {
     // Two cold boots of the engine.
     test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
-    let stored: Record<string, unknown> = { ...emptySceneFile('Stored scene') };
-    let saves = 0;
     const requests: string[] = [];
+    const project = storedProject(browser, (page) => page.on('request', (request) => { if (AI_ROUTES.test(request.url())) requests.push(request.url()); }));
 
-    /** A session of its own: nothing of the last one is in it but what the server has. */
-    const session = async (work: (page: Page, panel: Locator) => Promise<void>) => {
-      const context = await browser.newContext();
-      const page = await context.newPage();
-      page.on('request', (request) => { if (AI_ROUTES.test(request.url())) requests.push(request.url()); });
-      await page.addInitScript(() => {
-        for (const key of ['forge-welcomed', 'forge-mobile-dismissed', 'forge-checklist-dismissed']) localStorage.setItem(key, '1');
-        localStorage.setItem('forge:preferred-backend', 'webgl2');
-      });
-      await page.route('**/api/projects/e2e-brief', async (route) => {
-        if (route.request().method() === 'PUT') {
-          stored = (route.request().postDataJSON() as { sceneData: Record<string, unknown> }).sceneData;
-          saves += 1;
-          return route.fulfill({ json: { updatedAt: new Date().toISOString() } });
-        }
-        return route.fulfill({ json: { name: 'Stored', sceneData: stored } });
-      });
-      await page.goto('/editor/e2e-brief', { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await page.waitForFunction(() => (window as any).__EDITOR_STORE?.getState().sceneName === 'Stored scene', undefined, { timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
-      await work(page, await openPanel(page));
-      const before = saves;
-      await page.keyboard.press('Control+s');
-      await expect.poll(() => saves, { timeout: E2E_TIMEOUT_TEST_MS }).toBeGreaterThan(before);
-      await context.close();
-    };
-
-    await session(writeBrief);
-    const written = stored.gameBrief;
+    await project.session(writeBrief);
+    const written = project.brief();
     expect(withoutIds(written)).toEqual(withoutIds(fixture));
 
-    stored = structuredClone(stored);
-    await session(async (_page, panel) => {
+    await project.session(async (_page, panel) => {
       await expect(panel.getByLabel('Title', { exact: true })).toHaveValue(fixture.title);
       await expect(panel.getByRole('button', { name: 'Assets (1)', exact: true })).toBeVisible();
     });
     // The new session saved what it had opened.
-    expect(stored.gameBrief).toEqual(written);
+    expect(project.brief()).toEqual(written);
     expect(requests).toEqual([]);
   });
 });

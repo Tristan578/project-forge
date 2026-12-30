@@ -321,6 +321,28 @@ describe('Game Brief panel', () => {
     act(() => useEditorStore.getState().resetOrchestrator());
   });
 
+  it('locks a part against the AI, and a scene with what is in it', () => {
+    s().createBrief(winFixture);
+    render(<GameBriefPanel />);
+    press(/^Systems/);
+    press('Movement: walk');
+    fireEvent.click(screen.getByLabelText('Keep the AI from changing this system'));
+    expect(brief().lockedIds).toEqual(['sys-movement']);
+    expect(screen.getByRole('status')).toHaveTextContent('Locked. You can still change it.');
+    expect(screen.getByRole('button', { name: 'Movement: walk (locked)' })).toBeInTheDocument();
+    write('How it works, in a word or two', 'run');
+    expect(brief().systems[0]!.type).toBe('run');
+    fireEvent.click(screen.getByLabelText('Keep the AI from changing this system'));
+    expect(brief().lockedIds).toEqual([]);
+
+    press(/^Scenes/);
+    press('Yard');
+    fireEvent.click(screen.getByLabelText('Keep the AI from changing this scene and what is in it'));
+    press('Lantern (interactable) (locked)');
+    expect(screen.getByLabelText('Keep the AI from changing this entity')).toBeChecked();
+    expect(screen.getByLabelText('Keep the AI from changing this entity')).toBeDisabled();
+  });
+
   describe('written by the assistant (idea.FR-1.OP-02)', () => {
     /** As /api/game/decompose sends it: no ids on the parts. */
     const design = { ...withoutIds(sandboxFixture) as object, id: 'from-ai' };
@@ -363,6 +385,15 @@ describe('Game Brief panel', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(words);
       expect(brief()).toEqual(winFixture);
       expect(screen.getByRole('button', { name: 'Generate from idea' })).toBeEnabled();
+    });
+
+    it('does not ask for a design while a part is locked, and names the lock', async () => {
+      act(() => { s().setLocked('sys-movement', true); });
+      const locked = brief();
+      await ask();
+      expect(screen.getByRole('alert')).toHaveTextContent('cannot replace this brief while parts of it are locked: "walk".');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(brief()).toBe(locked);
     });
 
     it('shows at once that it works, and throws away what comes after Cancel', async () => {
