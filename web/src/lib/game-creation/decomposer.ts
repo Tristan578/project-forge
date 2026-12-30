@@ -141,13 +141,18 @@ export async function decomposeIntoSystems(
   const cleanPrompt = sanitized.filtered!;
 
   let lastError: Error | null = null;
+  // What the previous object broke, for the next attempt. Empty when the call
+  // itself failed: there is nothing in the design to correct then.
+  let brokenRules = '';
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     const userMessage = [
       `Game description: ${cleanPrompt}`,
       `Project type: ${projectType}`,
       attempt > 0
-        ? '(Previous attempt had invalid output. Please follow the JSON schema exactly.)'
+        ? brokenRules
+          ? `(Previous attempt broke these rules: ${brokenRules}. Fix them and return the whole design again.)`
+          : '(Previous attempt had invalid output. Please follow the JSON schema exactly.)'
         : '',
     ].filter(Boolean).join('\n');
 
@@ -155,6 +160,7 @@ export async function decomposeIntoSystems(
     // returning it, so a shape failure surfaces here as a throw rather than as
     // unparseable text. Same retry, one fewer way to lose an attempt.
     let parsed: unknown;
+    brokenRules = '';
     try {
       parsed = await generateDecomposition(
         userMessage,
@@ -177,8 +183,7 @@ export async function decomposeIntoSystems(
     // Each failure is named by the same code `validateBrief` reports. The
     // advisory rules (a dangling transition, an entityRef naming no entity, a
     // progression system in a goal-free mode) are the editor's, not a retry:
-    // the plan builder copes with each, and the model is never told about
-    // them, so the generic hint below could not help it fix one.
+    // the plan builder copes with each, so a retry would be spent on nothing.
     const result = zBriefOutput.safeParse(parsed);
     if (!result.success) {
       const issues = result.error.issues
@@ -190,6 +195,10 @@ export async function decomposeIntoSystems(
       lastError = new Error(
         `Attempt ${attempt + 1}: Schema validation failed: ${issues}`,
       );
+      // The messages quote names the model wrote, so they pass the same filter
+      // as every other text of the model before they go back into a prompt.
+      const cleanIssues = sanitizePrompt(issues, 1000);
+      brokenRules = cleanIssues.safe ? cleanIssues.filtered! : '';
       continue;
     }
 
