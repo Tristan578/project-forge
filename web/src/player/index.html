@@ -9,7 +9,9 @@
   </head>
   <body>
     <canvas id="play-canvas" tabindex="0" role="application" aria-label="Game"></canvas>
-    <!-- The game's menus and HUDs. First, so that everything of ours is above them. -->
+    <!-- A stick and buttons on a phone. Below the game's own HUD, which is never covered. -->
+    <div id="touch" hidden></div>
+    <!-- The game's menus and HUDs. First, so that our messages are above them. -->
     <div id="ui"></div>
     <div id="hud"></div>
     <!-- Always there, so that a screen reader hears its text when it comes. -->

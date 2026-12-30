@@ -45,7 +45,10 @@ const policyFor = (pathname: string, player: string | null) =>
   buildCspRouteRules({ devUnsafeEval: false, ...(player ? { playerSource: player.replace('://', '://*.') } : {}) })
     .findLast(({ source }) => cspSourceToRegExp(source).test(pathname))!.headers[0].value;
 
-const SCENE = { formatVersion: 3, metadata: { name: 'Game' }, entities: [] };
+const SCENE = {
+  formatVersion: 3, metadata: { name: 'Game' }, entities: [],
+  inputBindings: { actions: { jump: { name: 'jump', actionType: { type: 'Digital' }, sources: [{ type: 'Key', value: 'Space' }] } }, preset: null },
+};
 
 /**
  * Accepts and records every command, and sends what the engine sends in Play: a frame for
@@ -563,6 +566,25 @@ test('a visitor plays a game with a script: input, movement, HUD and the win mes
     for (const type of ['keydown', 'keyup']) canvas.dispatchEvent(new KeyboardEvent(type, { code: 'Space', bubbles: true }));
   });
   await expect(frame.locator('#win')).toHaveText('You Win!');
+  // This browser has a mouse and a keyboard.
+  await expect(frame.locator('#touch')).toBeHidden();
+});
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true });
+  test('a visitor plays with the controls on the screen (#10632)', async ({ page, world }) => {
+    const frame = await playScript(page, world, JUMPER);
+    await expect(frame.locator('#hud')).toHaveText('Jumps: 0');
+    // Not every browser of a test says that its pointer is a finger, so the first touch does.
+    await frame.locator('canvas').tap();
+    const jump = frame.locator('#touch').getByText('Jump');
+    await expect(jump).toBeInViewport({ ratio: 1 });
+    await jump.tap();
+    await expect(frame.locator('#hud')).toHaveText('Jumps: 1');
+    await jump.tap();
+    await expect(frame.locator('#win')).toHaveText('You Win!');
+    await expect(frame.locator('canvas')).toBeFocused();
+  });
 });
 
 test('a visitor uses a menu: with a script, and in a game without one', async ({ page, world }) => {

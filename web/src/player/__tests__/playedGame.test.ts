@@ -552,3 +552,28 @@ describe('the menus of a published game', () => {
     expect(document.activeElement?.id).toBe('again');
   });
 });
+
+it('has controls on a phone while the game runs, beside its notch, and a control is a key for the engine', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  Element.prototype.setPointerCapture = vi.fn();
+  const touch = document.getElementById('touch')!;
+  const { scripts, mode } = setUp({
+    inputBindings: { actions: { jump: { actionType: { type: 'Digital' }, sources: [{ type: 'Key', value: 'Space' }] } } },
+    entities: [{ entityId: 'hero', gameComponents: { components: [{ type: 'characterController', speed: 5 }] } }],
+  });
+  await scripts.ready();
+  expect(touch.hidden).toBe(true);
+  mode('play');
+  expect(touch.hidden).toBe(false);
+  // Everything of the game and of ours is above them.
+  expect([...document.body.children].indexOf(touch)).toBe(1);
+  scripts.setInsets({ top: 40, right: 0, bottom: 34, left: 7 });
+  expect(['left', 'bottom', 'right'].map((edge) => touch.style.getPropertyValue(`--inset-${edge}`))).toEqual(['7px', '34px', '0px']);
+  const heard = vi.fn();
+  document.querySelector('canvas')!.addEventListener('keydown', ({ code }) => heard(code));
+  touch.querySelector('.button')!.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 5, pointerType: 'touch' }));
+  expect(heard.mock.calls).toEqual([['Space']]);
+  scripts.stop();
+  expect(touch.hidden).toBe(true);
+  Reflect.deleteProperty(Element.prototype, 'setPointerCapture');
+});
