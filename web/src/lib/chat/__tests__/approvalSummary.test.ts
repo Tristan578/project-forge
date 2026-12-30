@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { describeToolAction } from '@/lib/chat/approvalSummary';
-import { DESTRUCTIVE_COMMANDS } from '@/lib/chat/destructiveCommands';
+import { COMMANDS_NEEDING_APPROVAL } from '@/lib/chat/approvalCommands';
 import manifestJson from '@/data/commands.json';
 
 const manifest = manifestJson as {
   commands: Array<{
     name: string;
-    destructive: boolean;
+    needsApproval: boolean;
     parameters?: { properties?: Record<string, unknown>; required?: string[] };
   }>;
 };
@@ -31,15 +31,15 @@ function sampleInput(name: string): Record<string, unknown> {
 const noNames = () => undefined;
 
 describe('describeToolAction', () => {
-  it('describes EVERY destructive command in the manifest', () => {
-    const destructive = manifest.commands.filter((c) => c.destructive === true).map((c) => c.name);
+  it('describes EVERY command that needs approval in the manifest', () => {
+    const gated = manifest.commands.filter((c) => c.needsApproval === true).map((c) => c.name);
 
     // A walk over an empty list reports zero problems and reads as coverage —
     // pin the count so a manifest that stops carrying the flag fails here.
-    expect(destructive.length).toBe(DESTRUCTIVE_COMMANDS.size);
-    expect(destructive.length).toBeGreaterThan(10);
+    expect(gated.length).toBe(COMMANDS_NEEDING_APPROVAL.size);
+    expect(gated.length).toBeGreaterThan(10);
 
-    for (const name of destructive) {
+    for (const name of gated) {
       const described = describeToolAction(name, sampleInput(name), noNames);
       expect(described, `${name} has no plain-language description`).not.toBe('');
       // A description that is just the tool name is the raw JSON problem in a

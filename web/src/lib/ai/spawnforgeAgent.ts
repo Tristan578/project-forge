@@ -29,7 +29,7 @@ import {
 } from '@/lib/ai/models';
 import { buildAnthropicCacheControl, type CacheTtlTier } from '@/lib/ai/cachedContext';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
-import { ASKS_BY_INPUT, isDestructiveCommand } from '@/lib/chat/destructiveCommands';
+import { ASKS_BY_INPUT, callNeedsApproval } from '@/lib/chat/approvalCommands';
 import { isCommandAvailable } from '@/lib/config/providers';
 import manifestJson from '@/data/commands.json';
 
@@ -69,7 +69,7 @@ interface ManifestEntry extends ManifestTool {
    * naming RULE that fails when a new `delete_*`/`remove_*` command is neither
    * flagged nor exempted with a reason.
    */
-  destructive: boolean;
+  needsApproval: boolean;
 }
 
 const manifest = manifestJson as { version: string; commands: ManifestEntry[] };
@@ -144,14 +144,14 @@ export const AGENT_TOOLS = getAgentTools();
  * needs to run a destructive tool on its own. The security-load-bearing check
  * is the CLIENT-side one in `chatStore.drainBufferedToolInputs()`, which
  * withholds every buffered input until a terminal `finish` chunk arrives and
- * refuses outright to execute a `DESTRUCTIVE_COMMANDS` member that carries no
+ * refuses outright to execute a `COMMANDS_NEEDING_APPROVAL` member that carries no
  * approvalId. This map is what makes the server stop calling the model; that
  * drain is what stops the tool running.
  *
  * `'not-applicable'` is the SDK's "no gate" status and leaves a call on
  * exactly today's path.
  *
- * Derived from the manifest's `destructive` flag rather than from
+ * Derived from the manifest's `needsApproval` flag rather than from
  * `requiredScope`: `:write` covers 284 of 383 commands, so scope-gating would
  * put an approval prompt in front of every `spawn_entity` in a normal
  * "build me a platformer" turn. A gate that fires on 95% of ordinary edits is
@@ -169,8 +169,8 @@ function getAgentToolApproval() {
     if (!isAgentAdvertised(cmd)) continue;
     // The input decides for a few: with `deleteSources: false` nothing is deleted.
     approval[cmd.name] = ASKS_BY_INPUT.has(cmd.name)
-      ? (input) => (isDestructiveCommand(cmd.name, input) ? 'user-approval' : 'not-applicable')
-      : cmd.destructive === true ? 'user-approval' : 'not-applicable';
+      ? (input) => (callNeedsApproval(cmd.name, input) ? 'user-approval' : 'not-applicable')
+      : cmd.needsApproval === true ? 'user-approval' : 'not-applicable';
   }
   return approval;
 }

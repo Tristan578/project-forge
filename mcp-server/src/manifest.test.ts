@@ -12,10 +12,10 @@ const EXPECTED_CATEGORIES = [
 ];
 
 /**
- * The classification criterion for `destructive`, stated once so it can be
+ * The classification criterion for `needsApproval`, stated once so it can be
  * checked against the data rather than inferred from it.
  *
- * A command is destructive when undoing it would make the user re-AUTHOR
+ * A command needs approval when undoing it would make the user re-AUTHOR
  * content, rather than re-issue the inverse command with the same arguments
  * (1 to 3), or when it lets code run (4):
  *
@@ -34,21 +34,21 @@ const EXPECTED_CATEGORIES = [
  *      one of them: it writes its one script itself (#10588).
  *      `web/src/lib/chat/__tests__/scriptToolApproval.test.ts` finds these.
  *
- * Detaching a COMPONENT from an entity is not destructive under this
+ * Detaching a COMPONENT from an entity needs none under this
  * criterion: re-attaching it is a single command carrying the same parameters.
- * That is the line the DESTRUCTIVE_RULE_EXEMPT entries below sit on.
+ * That is the line the REMOVES_RULE_EXEMPT entries below sit on.
  *
  * The same criterion is restated at the point of use in
  * `web/src/lib/ai/spawnforgeAgent.ts`; keep the two in sync.
  */
-const DESTRUCTIVE_NAME_RULE =
+const REMOVES_NAME_RULE =
   /^(?:despawn_|delete_|clear_|remove_)|^(?:new_scene|load_scene|load_scene_with_transition|switch_scene|load_template|publish_game|start_from_idea)$|_from_description$/;
 
 /**
- * Commands that match DESTRUCTIVE_NAME_RULE by name but are NOT destructive
+ * Commands that match REMOVES_NAME_RULE by name but need NO approval
  * under the criterion above. Every entry needs a one-line reason.
  */
-const DESTRUCTIVE_RULE_EXEMPT: Record<string, string> = {
+const REMOVES_RULE_EXEMPT: Record<string, string> = {
   clear_selection: 'changes only the editor selection; no scene data is touched',
   remove_audio: 'detaches the audio component; re-attached by one add_audio call',
   remove_background: 'no-op stub — the handler returns an error pointing at generate_sprite',
@@ -70,10 +70,10 @@ const DESTRUCTIVE_RULE_EXEMPT: Record<string, string> = {
 
 /**
  * Pinned snapshot of the gated set. Mirrored client-side in
- * `web/src/lib/chat/destructiveCommands.ts` (which its own test pins against
+ * `web/src/lib/chat/approvalCommands.ts` (which its own test pins against
  * this manifest) — change both together.
  */
-const EXPECTED_DESTRUCTIVE_COMMANDS = [
+const EXPECTED_COMMANDS_NEEDING_APPROVAL = [
   'apply_script_template',
   'attach_script_to_entity',
   'clear_tiles',
@@ -240,11 +240,11 @@ describe('command manifest', () => {
   });
 
   // -------------------------------------------------------------------------
-  // PF-8860 — the `destructive` flag that drives the chat agent's approval gate
+  // PF-8860 — the `needsApproval` flag that drives the chat agent's approval gate
   // -------------------------------------------------------------------------
-  describe('destructive flag', () => {
+  describe('needsApproval flag', () => {
     const flagged = manifest.commands.filter(
-      (c) => (c as { destructive?: unknown }).destructive === true,
+      (c) => (c as { needsApproval?: unknown }).needsApproval === true,
     );
 
     it('is present on a non-empty, plausible subset of commands', () => {
@@ -255,52 +255,52 @@ describe('command manifest', () => {
     });
 
     it('is an explicit boolean on EVERY command', () => {
-      // Absence used to mean "not destructive", which makes a forgotten flag
+      // Absence used to mean "needs no approval", which makes a forgotten flag
       // indistinguishable from a deliberate `false` — the safe-by-omission
       // shape that let `remove_script` ship unflagged. Classification is now
       // mandatory: adding a command forces a yes/no answer.
       for (const cmd of manifest.commands) {
-        const value = (cmd as { destructive?: unknown }).destructive;
+        const value = (cmd as { needsApproval?: unknown }).needsApproval;
         expect(
           typeof value,
-          `${cmd.name}: \`destructive\` must be an explicit true/false`,
+          `${cmd.name}: \`needsApproval\` must be an explicit true/false`,
         ).toBe('boolean');
       }
     });
 
     it('flags every command whose name says it removes or replaces content', () => {
       // A RULE, not a name list: any command matching these prefixes is
-      // destructive unless it appears in EXEMPT with a stated reason. A new
+      // flagged unless it appears in EXEMPT with a stated reason. A new
       // `delete_*`/`remove_*` command therefore fails this test on the PR that
       // adds it, rather than silently defaulting to ungated.
       const candidates = manifest.commands.filter(
-        (c) => DESTRUCTIVE_NAME_RULE.test(c.name),
+        (c) => REMOVES_NAME_RULE.test(c.name),
       );
       // The rule must actually match something, or it passes vacuously.
       expect(candidates.length).toBeGreaterThan(20);
 
       const unaccounted = candidates
-        .filter((c) => (c as { destructive?: unknown }).destructive !== true)
+        .filter((c) => (c as { needsApproval?: unknown }).needsApproval !== true)
         .map((c) => c.name)
-        .filter((name) => !(name in DESTRUCTIVE_RULE_EXEMPT));
+        .filter((name) => !(name in REMOVES_RULE_EXEMPT));
 
       expect(
         unaccounted,
-        'These commands match the destructive naming rule but are neither '
-          + 'flagged `destructive: true` nor listed in DESTRUCTIVE_RULE_EXEMPT '
+        'These commands match the naming rule but are neither '
+          + 'flagged `needsApproval: true` nor listed in REMOVES_RULE_EXEMPT '
           + 'with a reason. Flag them, or exempt them and say why.',
       ).toEqual([]);
     });
 
-    it('has no stale DESTRUCTIVE_RULE_EXEMPT entries', () => {
+    it('has no stale REMOVES_RULE_EXEMPT entries', () => {
       // An exemption for a command that no longer exists, or that has since
       // been flagged, is dead documentation that hides the next mistake.
-      for (const name of Object.keys(DESTRUCTIVE_RULE_EXEMPT)) {
+      for (const name of Object.keys(REMOVES_RULE_EXEMPT)) {
         const cmd = manifest.commands.find((c) => c.name === name);
-        expect(cmd, `DESTRUCTIVE_RULE_EXEMPT lists unknown command "${name}"`).toBeDefined();
+        expect(cmd, `REMOVES_RULE_EXEMPT lists unknown command "${name}"`).toBeDefined();
         expect(
-          (cmd as { destructive?: unknown } | undefined)?.destructive,
-          `${name} is flagged destructive — remove its EXEMPT entry`,
+          (cmd as { needsApproval?: unknown } | undefined)?.needsApproval,
+          `${name} is flagged — remove its EXEMPT entry`,
         ).toBe(false);
       }
     });
@@ -309,9 +309,9 @@ describe('command manifest', () => {
       expect(
         flagged.map((c) => c.name).sort(),
         'The set of gated commands changed. If intentional, update '
-          + 'EXPECTED_DESTRUCTIVE_COMMANDS here AND the mirrored client-side set '
-          + 'in web/src/lib/chat/destructiveCommands.ts.',
-      ).toEqual([...EXPECTED_DESTRUCTIVE_COMMANDS].sort());
+          + 'EXPECTED_COMMANDS_NEEDING_APPROVAL here AND the mirrored client-side set '
+          + 'in web/src/lib/chat/approvalCommands.ts.',
+      ).toEqual([...EXPECTED_COMMANDS_NEEDING_APPROVAL].sort());
     });
 
     it('covers the commands that destroy user content', () => {
@@ -320,14 +320,14 @@ describe('command manifest', () => {
         'delete_entities', 'despawn_entity', 'delete_scene', 'delete_prefab',
         'new_scene', 'clear_world', 'load_scene', 'switch_scene', 'publish_game',
       ]) {
-        expect(names.has(name), `${name} must be flagged destructive`).toBe(true);
+        expect(names.has(name), `${name} must be flagged`).toBe(true);
       }
     });
 
     it('leaves ordinary editing commands unflagged', () => {
       const names = new Set(flagged.map((c) => c.name));
       for (const name of ['spawn_entity', 'update_transform', 'set_visibility', 'update_material']) {
-        expect(names.has(name), `${name} must NOT be flagged destructive`).toBe(false);
+        expect(names.has(name), `${name} must NOT be flagged`).toBe(false);
       }
     });
   });

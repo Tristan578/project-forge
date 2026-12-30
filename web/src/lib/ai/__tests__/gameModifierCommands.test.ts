@@ -1,7 +1,7 @@
 /** What the game modifier teaches its model, against the published tools (#10694). */
 import { describe, expect, it } from 'vitest';
 import manifest from '@/data/commands.json';
-import { DESTRUCTIVE_COMMANDS } from '@/lib/chat/destructiveCommands';
+import { COMMANDS_NEEDING_APPROVAL } from '@/lib/chat/approvalCommands';
 import { MODIFIER_COMMANDS, MODIFIER_SYSTEM_PROMPT } from '../modifierCommands';
 
 interface Schema { type?: string | string[]; enum?: string[]; properties?: Record<string, Schema>; required?: string[] }
@@ -45,6 +45,6 @@ describe('the commands of the game modifier', () => {
   });
 
   it('need no approval of their own, except the one that the panel names before Apply', () => {
-    expect(Object.keys(MODIFIER_COMMANDS).filter((name) => DESTRUCTIVE_COMMANDS.has(name))).toEqual(['delete_entities']);
+    expect(Object.keys(MODIFIER_COMMANDS).filter((name) => COMMANDS_NEEDING_APPROVAL.has(name))).toEqual(['delete_entities']);
   });
 });

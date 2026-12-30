@@ -47,7 +47,7 @@ const manifest = manifestJson as {
     name: string;
     category: string;
     requiredScope: string;
-    destructive?: boolean;
+    needsApproval?: boolean;
   }>;
 };
 
@@ -69,23 +69,23 @@ describe('AGENT_TOOL_APPROVAL', () => {
     expect(Object.keys(AGENT_TOOL_APPROVAL).length).toBeGreaterThan(200);
   });
 
-  it("maps every advertised destructive command to 'user-approval'", () => {
-    const destructive = advertised.filter((c) => c.destructive === true).map((c) => c.name);
-    expect(destructive.length).toBeGreaterThan(0);
-    for (const name of destructive) {
+  it("maps every advertised command that needs approval to 'user-approval'", () => {
+    const gated = advertised.filter((c) => c.needsApproval === true).map((c) => c.name);
+    expect(gated.length).toBeGreaterThan(0);
+    for (const name of gated) {
       const status = AGENT_TOOL_APPROVAL[name];
       expect(typeof status === 'function' ? status(undefined) : status, `${name} must be gated`).toBe('user-approval');
     }
   });
 
   it("maps every other advertised command to 'not-applicable'", () => {
-    const nonDestructive = advertised.filter((c) => c.destructive !== true).map((c) => c.name);
-    for (const name of nonDestructive) {
+    const ungated = advertised.filter((c) => c.needsApproval !== true).map((c) => c.name);
+    for (const name of ungated) {
       expect(AGENT_TOOL_APPROVAL[name], `${name} must not be gated`).toBe('not-applicable');
     }
   });
 
-  it('gates the destructive commands the ticket names', () => {
+  it('gates the commands the ticket names', () => {
     expect(AGENT_TOOL_APPROVAL.delete_entities).toBe('user-approval');
     expect(AGENT_TOOL_APPROVAL.new_scene).toBe('user-approval');
     expect(AGENT_TOOL_APPROVAL.despawn_entity).toBe('user-approval');
@@ -93,7 +93,7 @@ describe('AGENT_TOOL_APPROVAL', () => {
   });
 
   it('leaves ordinary scene editing ungated', () => {
-    // The reason the gate is derived from `destructive` and not from
+    // The reason the gate is derived from `needsApproval` and not from
     // `requiredScope`: these are all `:write`, and gating them would put an
     // approval prompt in front of every step of building a game.
     for (const name of ['spawn_entity', 'update_transform', 'update_material', 'set_visibility']) {

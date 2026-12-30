@@ -11,8 +11,8 @@
  * Declared rather than derived from `@/data/commands.json`, following the
  * `lib/mcp/manifestStats.ts` convention: the manifest is 333 KB and this list
  * is consumed by the chat store, which is in the editor's main bundle.
- * `__tests__/destructiveCommands.test.ts` asserts the set against the manifest
- * both ways, so a command flagged `destructive` without being added here fails
+ * `__tests__/approvalCommands.test.ts` asserts the set against the manifest
+ * both ways, so a command flagged `needsApproval` without being added here fails
  * a test rather than silently becoming ungatable on the client.
  *
  * The manifest is the source of truth; `mcp-server/src/manifest.test.ts` owns
@@ -22,7 +22,7 @@
  * the script runs as the person who presses Play (#10581).
  * `__tests__/scriptToolApproval.test.ts` finds those in the handlers' source.
  */
-export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
+export const COMMANDS_NEEDING_APPROVAL: ReadonlySet<string> = new Set([
   'apply_script_template',
   'attach_script_to_entity',
   'clear_tiles',
@@ -85,9 +85,9 @@ const hasNoScripts = (entityConfigs: unknown) => entityConfigs === undefined
  * Whether a call is gated server-side and must never run unapproved. The server asks the same
  * function (`AGENT_TOOL_APPROVAL`), so both agree about the calls that depend on their input.
  */
-export function isDestructiveCommand(name: string, input?: unknown): boolean {
+export function callNeedsApproval(name: string, input?: unknown): boolean {
   const given = input as { deleteSources?: unknown; entityConfigs?: unknown } | null | undefined;
   if (DELETES_ITS_SOURCES.has(name) && given?.deleteSources === false) return false;
   if (name === 'configure_game_mechanics' && given && hasNoScripts(given.entityConfigs)) return false;
-  return DESTRUCTIVE_COMMANDS.has(name);
+  return COMMANDS_NEEDING_APPROVAL.has(name);
 }

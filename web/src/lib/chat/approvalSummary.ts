@@ -14,8 +14,8 @@
  * pretending to a name — an unresolvable id is itself information.
  *
  * Parameter names below are taken from `@/data/commands.json`, not guessed;
- * `__tests__/approvalSummary.test.ts` asserts every destructive command in the
- * manifest gets a non-empty description, so a new one cannot ship with a blank
+ * `__tests__/approvalSummary.test.ts` asserts every command of the manifest that
+ * needs approval gets a non-empty description, so a new one cannot ship with a blank
  * card.
  */
 
@@ -70,7 +70,7 @@ function scriptedEntityNames(configs: unknown): string[] {
  * One sentence saying what this call will do, in the user's vocabulary.
  *
  * Returns `''` for a command with no specific phrasing — callers fall back to
- * the tool label plus the raw arguments, which is what every non-destructive
+ * the tool label plus the raw arguments, which is what every other
  * card already shows.
  */
 export function describeToolAction(
