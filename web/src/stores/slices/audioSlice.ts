@@ -22,6 +22,7 @@ export interface AudioSlice {
   reverbZones: Record<string, ReverbZoneData>;
   reverbZonesEnabled: Record<string, boolean>;
   adaptiveMusicIntensity: number;
+  /** The segment that the music is in, or '' when it has none. */
   currentMusicSegment: string;
   audioSnapshots: Record<string, AudioSnapshot>;
 
@@ -89,7 +90,7 @@ export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boole
   reverbZones: {},
   reverbZonesEnabled: {},
   adaptiveMusicIntensity: 0,
-  currentMusicSegment: 'intro',
+  currentMusicSegment: '',
   audioSnapshots: {},
 
   setAudio: (entityId, data) => {

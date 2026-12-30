@@ -13,6 +13,9 @@ import { createEmptyArrangement } from '@/lib/music/arrangementTypes';
 
 const mockSetAdaptiveMusic = vi.fn();
 const mockSetMusicIntensity = vi.fn();
+const mockTransitionMusic = vi.fn();
+const mockGetMusicIntensity = vi.fn();
+const mockGetBuffer = vi.fn();
 const mockGetSnapshot = vi.fn();
 const mockSetOcclusion = vi.fn();
 
@@ -20,6 +23,9 @@ vi.mock('@/lib/audio/audioManager', () => ({
   audioManager: {
     setAdaptiveMusic: (...args: unknown[]) => mockSetAdaptiveMusic(...args),
     setMusicIntensity: (...args: unknown[]) => mockSetMusicIntensity(...args),
+    transitionMusic: (...args: unknown[]) => mockTransitionMusic(...args),
+    getMusicIntensity: (...args: unknown[]) => mockGetMusicIntensity(...args),
+    getBuffer: (...args: unknown[]) => mockGetBuffer(...args),
     getSnapshot: (...args: unknown[]) => mockGetSnapshot(...args),
     setOcclusion: (...args: unknown[]) => mockSetOcclusion(...args),
   },
@@ -28,6 +34,8 @@ vi.mock('@/lib/audio/audioManager', () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetSnapshot.mockReturnValue(undefined);
+  mockTransitionMusic.mockReturnValue(null);
+  mockGetMusicIntensity.mockReturnValue(1);
 });
 
 // ===========================================================================
@@ -70,6 +78,28 @@ describe('audioHandlers', () => {
         initialIntensity: 0.5,
       });
       expect(store.setAdaptiveMusicIntensity).toHaveBeenCalledWith(0.5);
+    });
+
+    it('sets up segments, starts in the first, and names the sounds that are missing', async () => {
+      const segments = [
+        { name: 'calm', stems: [{ name: 'pad', assetId: 'a1' }] },
+        { name: 'combat', stems: [{ name: 'pad', assetId: 'a2' }] },
+      ];
+      mockGetBuffer.mockImplementation((id) => id === 'a1' ? {} : undefined);
+      const { result, store } = await invokeHandler(audioHandlers, 'set_adaptive_music', { segments });
+      expect(mockSetAdaptiveMusic).toHaveBeenCalledWith('default', segments[0].stems, { initialIntensity: 1, segments, segment: 'calm' });
+      expect(store.setAdaptiveMusicIntensity).toHaveBeenCalledWith(1);
+      expect(store.setCurrentMusicSegment).toHaveBeenCalledWith('calm');
+      expect(result.result).toContain('not loaded, so they stay silent: a2.');
+    });
+
+    it.each([
+      ['neither stems nor segments', {}],
+      ['two segments of one name', { segments: [1, 2].map(() => ({ name: 'calm', stems: [{ name: 'pad', assetId: 'a' }] })) }],
+    ])('refuses %s', async (_what, args) => {
+      const { result } = await invokeHandler(audioHandlers, 'set_adaptive_music', args);
+      expect(result.success).toBe(false);
+      expect(mockSetAdaptiveMusic).not.toHaveBeenCalled();
     });
 
     it('returns error when stems is empty', async () => {
@@ -196,14 +226,27 @@ describe('audioHandlers', () => {
   // ===========================================================================
 
   describe('transition_music_segment', () => {
-    it('transitions to the named segment', async () => {
+    it('changes what plays, with the given crossfade', async () => {
       const { result, store } = await invokeHandler(audioHandlers, 'transition_music_segment', {
-        segment: 'verse',
+        segment: 'verse', crossfadeDurationMs: 2500,
       });
 
-      expect(result.success).toBe(true);
+      expect(result).toEqual({ success: true, result: 'The music changes to verse.' });
+      expect(mockTransitionMusic).toHaveBeenCalledWith('default', 'verse', 2500);
       expect(store.setCurrentMusicSegment).toHaveBeenCalledWith('verse');
-      expect(result.result).toContain('verse');
+    });
+
+    it('says why the music did not change, and keeps the shown segment', async () => {
+      mockTransitionMusic.mockReturnValue('The music has no segments yet.');
+      const { result, store } = await invokeHandler(audioHandlers, 'transition_music_segment', { segment: 'verse' });
+      expect(result).toEqual({ success: false, error: 'The music has no segments yet.' });
+      expect(store.setCurrentMusicSegment).not.toHaveBeenCalled();
+    });
+
+    it('says that music at intensity 0 is silent', async () => {
+      mockGetMusicIntensity.mockReturnValue(0);
+      const { result } = await invokeHandler(audioHandlers, 'transition_music_segment', { segment: 'verse' });
+      expect(result.result).toContain('set_music_intensity');
     });
 
     it('returns error when segment is missing', async () => {

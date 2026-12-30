@@ -17,6 +17,8 @@ vi.mock('@/lib/audio/audioManager', () => ({
   audioManager: {
     setAdaptiveMusic: vi.fn(),
     setMusicIntensity: vi.fn(),
+    transitionMusic: vi.fn(() => null),
+    getMusicIntensity: vi.fn(() => 1),
     setOcclusion: vi.fn(),
     getBusVolume: vi.fn().mockReturnValue(0.8),
     isBusMuted: vi.fn().mockReturnValue(false),

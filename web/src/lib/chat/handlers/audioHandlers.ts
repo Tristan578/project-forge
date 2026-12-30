@@ -16,24 +16,41 @@ const zStem = z.object({
   intensityRange: z.tuple([z.number(), z.number()]).optional(),
 });
 
+const zSegments = z.array(z.object({ name: z.string().min(1), stems: z.array(zStem).min(1) })).min(1)
+  .refine((segments) => new Set(segments.map(({ name }) => name)).size === segments.length, 'Each segment needs a name of its own');
+
 export const audioHandlers: Record<string, ToolHandler> = {
   set_adaptive_music: async (args, ctx): Promise<ExecutionResult> => {
     try {
       const p = parseArgs(z.object({
         trackId: z.string().optional(),
-        stems: z.array(zStem).min(1),
+        stems: z.array(zStem).min(1).optional(),
+        segments: zSegments.optional(),
         bus: z.string().optional(),
         initialIntensity: z.number().optional(),
-      }), args);
+      }).refine(({ stems, segments }) => stems ?? segments, 'Give stems or segments'), args);
       if (p.error) return p.error;
 
       const id = p.data.trackId ?? 'default';
-      audioManager.setAdaptiveMusic(id, p.data.stems, { bus: p.data.bus, initialIntensity: p.data.initialIntensity });
-      ctx.store.setAdaptiveMusicIntensity(p.data.initialIntensity ?? 0);
+      const { segments, bus } = p.data;
+      const stems = segments?.[0].stems ?? p.data.stems!;
+      const initialIntensity = p.data.initialIntensity ?? (segments ? 1 : undefined);
+      audioManager.setAdaptiveMusic(id, stems, { bus, initialIntensity, segments, segment: segments?.[0].name });
+      ctx.store.setAdaptiveMusicIntensity(initialIntensity ?? 0);
+      if (id === 'default') ctx.store.setCurrentMusicSegment(segments?.[0].name ?? '');
+
+      if (segments) {
+        const missing = segments.flatMap((segment) => segment.stems).filter(({ assetId }) => !audioManager.getBuffer(assetId));
+        return {
+          success: true,
+          result: `Set up music track "${id}" with the segments ${segments.map(({ name }) => name).join(', ')}. "${segments[0].name}" plays first.${
+            missing.length ? ` These sounds are not loaded, so they stay silent: ${missing.map(({ assetId }) => assetId).join(', ')}.` : ''}`,
+        };
+      }
 
       return {
         success: true,
-        result: `Set up adaptive music track "${id}" with ${p.data.stems.length} stems: ${p.data.stems.map(s => s.name).join(', ')}`,
+        result: `Set up adaptive music track "${id}" with ${stems.length} stems: ${stems.map(s => s.name).join(', ')}`,
       };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to set adaptive music' };
@@ -67,14 +84,19 @@ export const audioHandlers: Record<string, ToolHandler> = {
     try {
       const p = parseArgs(z.object({
         segment: z.string().min(1),
+        trackId: z.string().optional(),
+        crossfadeDurationMs: z.number().min(0).max(60_000).optional(),
       }), args);
       if (p.error) return p.error;
 
-      ctx.store.setCurrentMusicSegment(p.data.segment);
+      const { segment, trackId = 'default', crossfadeDurationMs } = p.data;
+      const error = audioManager.transitionMusic(trackId, segment, crossfadeDurationMs);
+      if (error) return { success: false, error };
+      if (trackId === 'default') ctx.store.setCurrentMusicSegment(segment);
 
       return {
         success: true,
-        result: `Set the current music segment to ${p.data.segment}. This is only a name that scripts and the music panel show: it does not change what plays.`,
+        result: `The music changes to ${segment}.${audioManager.getMusicIntensity(trackId) === 0 ? ' Its intensity is 0, so it is silent: raise it with set_music_intensity.' : ''}`,
       };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to transition music segment' };

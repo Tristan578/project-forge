@@ -79,12 +79,46 @@ interface FadeOut {
   end: () => void;
 }
 
+export interface MusicStem {
+  name: string;
+  assetId: string;
+  baseVolume?: number | undefined;
+  intensityRange?: [number, number] | undefined;
+}
+
+/** A part of the music, like "calm" or "combat", with stems of its own. */
+export interface MusicSegment {
+  name: string;
+  stems: MusicStem[];
+}
+
 interface AdaptiveMusicTrack {
   trackId: string;
   stems: Map<string, StemConfig>;
   intensity: number;
   bus: string;
+  segments: MusicSegment[];
+  /** The segment that `stems` are of. */
+  segment: string | undefined;
+  /** One-shots: the stems of earlier segments that still fade out. */
+  fading: Set<string>;
 }
+
+/** Default intensity ranges: ambient 0-0.3, pad 0-0.5, melody 0.3-0.8, drums 0.5-1.0 */
+const DEFAULT_STEM_RANGES: Record<string, [number, number]> = {
+  ambient: [0, 0.3],
+  pad: [0, 0.5],
+  bass: [0.2, 0.7],
+  melody: [0.3, 0.8],
+  drums: [0.5, 1.0],
+  percussion: [0.5, 1.0],
+};
+
+const stemConfigs = (stems: MusicStem[]): Map<string, StemConfig> => new Map(stems.map((stem) => [stem.name, {
+  assetId: stem.assetId,
+  baseVolume: stem.baseVolume ?? 1.0,
+  intensityRange: stem.intensityRange ?? DEFAULT_STEM_RANGES[stem.name.toLowerCase()] ?? [0, 1],
+}]));
 
 /**
  * Coerce a number into a range Web Audio will accept.
@@ -121,6 +155,7 @@ const ROLLOFF_RANGE = { min: 0, max: 10, fallback: 1 } as const;
  * the inert end of each: calm music, no muffling.
  */
 const NORMALIZED_RANGE = { min: 0, max: 1, fallback: 0 } as const;
+const CROSSFADE_MS_RANGE = { min: 0, max: 60_000, fallback: 1000 } as const;
 
 class AudioManager {
   private ctx: AudioContext | null = null;
@@ -701,7 +736,9 @@ class AudioManager {
   /** What `setAdaptiveMusic` needs to set the track up as it is now. */
   getAdaptiveMusic(trackId: string): Parameters<AudioManager['setAdaptiveMusic']> | undefined {
     const track = this.adaptiveTracks.get(trackId);
-    return track && [trackId, Array.from(track.stems, ([name, stem]) => ({ name, ...stem })), { bus: track.bus, initialIntensity: track.intensity }];
+    return track && [trackId, Array.from(track.stems, ([name, stem]) => ({ name, ...stem })), {
+      bus: track.bus, initialIntensity: track.intensity, segments: track.segments, segment: track.segment,
+    }];
   }
 
   /** Start the stems of a track that are not playing. */
@@ -1277,39 +1314,27 @@ class AudioManager {
    */
   setAdaptiveMusic(
     trackId: string,
-    stems: Array<{ name: string; assetId: string; baseVolume?: number | undefined; intensityRange?: [number, number] | undefined }>,
-    options?: { bus?: string | undefined; initialIntensity?: number | undefined }
+    stems: MusicStem[],
+    options?: {
+      bus?: string | undefined; initialIntensity?: number | undefined;
+      /** What `transitionMusic` can change to, and which of them `stems` are of. */
+      segments?: MusicSegment[] | undefined; segment?: string | undefined;
+    }
   ): void {
     // Stop any existing track with this ID
     this.stopAdaptiveMusic(trackId);
 
     const bus = options?.bus ?? 'music';
-    const stemMap = new Map<string, StemConfig>();
-
-    // Default intensity ranges: ambient 0-0.3, pad 0-0.5, melody 0.3-0.8, drums 0.5-1.0
-    const defaultRanges: Record<string, [number, number]> = {
-      ambient: [0, 0.3],
-      pad: [0, 0.5],
-      bass: [0.2, 0.7],
-      melody: [0.3, 0.8],
-      drums: [0.5, 1.0],
-      percussion: [0.5, 1.0],
-    };
-
-    for (const stem of stems) {
-      const range = stem.intensityRange ?? defaultRanges[stem.name.toLowerCase()] ?? [0, 1];
-      stemMap.set(stem.name, {
-        assetId: stem.assetId,
-        baseVolume: stem.baseVolume ?? 1.0,
-        intensityRange: range,
-      });
-    }
+    const stemMap = stemConfigs(stems);
 
     const track: AdaptiveMusicTrack = {
       trackId,
       stems: stemMap,
       intensity: options?.initialIntensity ?? 0,
       bus,
+      segments: options?.segments ?? [],
+      segment: options?.segment,
+      fading: new Set(),
     };
 
     this.adaptiveTracks.set(trackId, track);
@@ -1324,6 +1349,55 @@ class AudioManager {
         bus,
       });
     }
+  }
+
+  /**
+   * Change a track to another of its segments: what plays fades out while the stems of the
+   * segment, from their start, fade in.
+   * @returns Why the music did not change, or null when it did.
+   */
+  transitionMusic(trackId: string, segment: string, crossfadeDurationMs?: number): string | null {
+    const track = this.adaptiveTracks.get(trackId);
+    if (!track?.segments.length) return 'The music has no segments yet.';
+    const next = track.segments.find(({ name }) => name === segment);
+    if (!next) return `The music has no segment "${segment}", only: ${track.segments.map(({ name }) => name).join(', ')}.`;
+    if (!next.stems.some(({ assetId }) => this.buffers.has(assetId))) return `No sound of the segment "${segment}" is loaded.`;
+
+    const ctx = this.ensureContext();
+    const now = ctx.currentTime;
+    const seconds = clampFinite(crossfadeDurationMs, CROSSFADE_MS_RANGE.min, CROSSFADE_MS_RANGE.max, CROSSFADE_MS_RANGE.fallback) / 1000;
+    const entityId = `adaptive_${trackId}`;
+    const slots = this.getEntitySlots(entityId);
+    if (track.segment === segment && slots.some((slot) => this.isPlaying(entityId, slot))) return null;
+
+    for (const slot of slots) {
+      const key = this.instanceKey(entityId, slot);
+      const { source, isPlaying, gainNode, bus } = this.instances.get(key)!;
+      if (!source || !isPlaying) continue;
+      // The clock of the sounds stands still in a paused game, so the end of the fade is set on it.
+      gainNode.gain.cancelScheduledValues(now);
+      gainNode.gain.setValueAtTime(gainNode.gain.value, now);
+      gainNode.gain.linearRampToValueAtTime(0, now + seconds);
+      source.stop(now + seconds);
+      const id = `__fading_${++this.oneShotCount}`;
+      source.onended = () => { track.fading.delete(id); this.cancelOneShot(id); };
+      this.oneShotInstances.set(id, { source, gainNode, output: gainNode, bus });
+      track.fading.add(id);
+      this.instances.delete(key);
+      this.checkDuckingOnStop(bus);
+    }
+    this.removeAllLayers(entityId);
+
+    track.segment = segment;
+    track.stems = stemConfigs(next.stems);
+    for (const [stemName, config] of track.stems) {
+      const volume = this.computeStemVolume(config, track.intensity);
+      this.addLayer(entityId, stemName, config.assetId, { volume, loop: true, bus: track.bus });
+      const gain = this.instances.get(this.instanceKey(entityId, stemName))?.gainNode.gain;
+      gain?.setValueAtTime(0, now);
+      gain?.linearRampToValueAtTime(volume, now + seconds);
+    }
+    return null;
   }
 
   /**
@@ -1385,6 +1459,7 @@ class AudioManager {
 
     const entityId = `adaptive_${trackId}`;
     this.removeAllLayers(entityId);
+    for (const id of track.fading) this.cancelOneShot(id);
     this.adaptiveTracks.delete(trackId);
   }
 
