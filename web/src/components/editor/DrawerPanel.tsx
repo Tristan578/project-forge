@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useCallback, useRef } from 'react';
+import { useDialogLayer } from '@spawnforge/ui';
 import { trackPanelOpened, trackPanelClosed } from '@/lib/analytics/panelTracking';
 
 interface DrawerPanelProps {
@@ -35,8 +36,10 @@ export function DrawerPanel({ side, open, onClose, width = 280, children }: Draw
     }
   }, [open, side]);
 
+  const takesKey = useDialogLayer(open);
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') {
         onClose();
         return;
@@ -64,7 +67,7 @@ export function DrawerPanel({ side, open, onClose, width = 280, children }: Draw
         }
       }
     },
-    [onClose]
+    [onClose, takesKey]
   );
 
   useEffect(() => {
@@ -98,7 +101,9 @@ export function DrawerPanel({ side, open, onClose, width = 280, children }: Draw
       <div
         ref={drawerRef}
         role="dialog"
-        aria-modal="true"
+        // Closed, it stays in the page and only slides out of view.
+        aria-modal={open || undefined}
+        inert={!open}
         aria-label={label}
         tabIndex={-1}
         className={`fixed top-0 z-50 h-full bg-zinc-900 border-zinc-700 shadow-xl transition-transform duration-200 ease-in-out overflow-hidden focus:outline-none ${

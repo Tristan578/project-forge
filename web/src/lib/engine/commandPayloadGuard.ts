@@ -16,7 +16,7 @@
  * means at every point that calls `handle_command` / `handle_command_batch` —
  * not just the one the editor happens to use. There are three: the store's
  * dispatcher wrapper (every slice and every batch), `useEngine`'s `sendCommand`
- * / `sendCommandBatch`, and `useScriptRunner`'s dispatcher, which is the one
+ * / `sendCommandBatch`, and the dispatcher of `scriptRunner.ts`, which is the one
  * that carries genuinely untrusted input — a user script running in the Web
  * Worker can post a payload of any shape it likes, and `structuredClone`
  * survives depths far past what the conversion does.

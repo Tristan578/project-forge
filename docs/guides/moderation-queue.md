@@ -189,17 +189,18 @@ Auto-hide and takedown stop the game being *served*: the gallery and
 who already loaded the page keeps the session they have — the engine is not
 torn down mid-play.
 
-At the edge the hide is **not** instant. Both read routes are `force-dynamic`
-with hand-set cache headers (play: `s-maxage=30, stale-while-revalidate=120`;
-gallery: `s-maxage=60, stale-while-revalidate=300`), so a cached response can
-still be served for up to **150s (play) / 360s (gallery)** after the database
-row changes. A `force-dynamic` handler has no Next.js cache entry, so
-`revalidatePath()` does not shorten this — closing the window means changing
-those two routes' cache headers, which is a latency trade-off on the hottest
-read path. See the "KNOWN WINDOW" docblock in
-`web/src/app/api/community/games/[id]/report/route.ts`. For content that must
-stop being reachable *right now*, take the game down and then purge the CDN
-edge cache for those paths out of band.
+The game stops being served at once: the play route answers
+`private, no-store` and rechecks the status on every request, and it gives a
+hidden game the same 404 as one that does not exist, signed in or not. In the
+**gallery** the hide is not instant. That route sets
+`max-age=60, s-maxage=300`, so a cached listing can still show
+the game for up to **360s** after the database row changes. A `force-dynamic`
+handler has no Next.js cache entry, so `revalidatePath()` does not shorten
+this. See the "KNOWN WINDOW" docblock in
+`web/src/app/api/community/games/[id]/report/route.ts`. For a listing that must
+disappear *right now*, take the game down and then purge the CDN edge cache
+for the gallery paths out of band. A visitor's own browser can still show it
+for up to 60s.
 
 ---
 

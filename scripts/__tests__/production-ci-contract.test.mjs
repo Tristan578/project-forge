@@ -19,12 +19,12 @@ test('every executable workflow step has a command or action', () => {
     }
   }
 });
-test('ratchet consumes only the completed successful trusted main push producer', () => {
+test('ratchet consumes only completed successful trusted runs on main: a push or the nightly one', () => {
   const ratchet = read('.github/workflows/coverage-ratchet.yml');
-  assert.deepEqual(ratchet.on.workflow_run, { workflows: ['CI'], types: ['completed'], branches: ['main'] });
+  assert.deepEqual(ratchet.on.workflow_run, { workflows: ['CI', 'Nightly Coverage'], types: ['completed'], branches: ['main'] });
   assert.equal(ratchet.on.push, undefined);
   const job = ratchet.jobs.ratchet;
-  for (const condition of ["conclusion == 'success'", "event == 'push'", "head_branch == 'main'", 'head_repository.full_name == github.repository']) assert.ok(job.if.includes(condition));
+  for (const condition of ["conclusion == 'success' &&", "(github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule') &&", "head_branch == 'main'", 'head_repository.full_name == github.repository']) assert.ok(job.if.includes(condition));
   assert.ok(job.steps[0].with.ref.includes('workflow_run.head_sha'));
   const download = job.steps.find(s => s.uses?.startsWith('actions/download-artifact@'));
   assert.equal(download.with['digest-mismatch'], 'error');
@@ -39,6 +39,32 @@ test('ratchet consumes only the completed successful trusted main push producer'
   const suiteJob = Object.values(ci.jobs).find(j => j.steps?.some(s => s.run === 'node --test scripts/__tests__/production-ci-contract.test.mjs'));
   assert.ok(suiteJob.steps.findIndex(s => s.run === 'npm ci') < suiteJob.steps.findIndex(s => s.run === 'node --test scripts/__tests__/production-ci-contract.test.mjs'));
   assert.ok(!job.steps.some(s => /\bvitest(?:\s+(?:run|--))|\bnpm\s+ci\b/.test(s.run ?? '')));
+});
+// A push that CI has already proved measures no coverage (resolve-ci-diff-range.sh), so the
+// ratchet would stand still without the nightly run, and its green runs would not show it.
+test('main is measured every night, by the same job as in CI, and a failure is reported', () => {
+  const nightly = read('.github/workflows/coverage-nightly.yml'), quality = read('.github/workflows/quality-gates.yml');
+  assert.ok(read('.github/workflows/coverage-ratchet.yml').on.workflow_run.workflows.includes(nightly.name));
+  assert.equal(nightly.on.schedule.length, 1);
+  assert.match(nightly.on.schedule[0].cron, /^\d+ \d+ \* \* \*$/);
+  const gates = nightly.jobs['quality-gates'];
+  assert.equal(gates.uses, './.github/workflows/quality-gates.yml');
+  assert.equal(gates.if, undefined);
+  assert.equal(gates['continue-on-error'], undefined);
+  assert.equal(gates.with['web-changed'], true);
+  // Every other switch is off; a new one has to be decided here, not left at its default.
+  // The two pause switches belong to quality-gates.yml alone.
+  const inputs = Object.keys(quality.on.workflow_call.inputs).filter(name => !name.endsWith('-paused'));
+  assert.deepEqual(Object.keys(gates.with).sort(), inputs.sort());
+  for (const [name, value] of Object.entries(gates.with)) assert.equal(value, name === 'web-changed', name);
+  const tests = quality.jobs['test-web'];
+  assert.match(tests.if, /inputs\.web-changed/);
+  assert.equal(tests.steps.find(s => s.name === 'Upload trusted coverage summary').with.name, 'coverage-summary-${{ github.sha }}');
+  const report = nightly.jobs.report;
+  assert.deepEqual(report.needs, ['quality-gates']);
+  assert.equal(report.if, "${{ failure() && github.event_name == 'schedule' }}");
+  assert.equal(report.permissions.issues, 'write');
+  assert.ok(report.steps.some(s => s.run === 'bash scripts/notify-workflow-failure.sh' && s.env.NOTIFY_KEY && s.env.GH_TOKEN));
 });
 test('trusted coverage upload requires summary plus producer identity files', () => {
   const quality = read('.github/workflows/quality-gates.yml');

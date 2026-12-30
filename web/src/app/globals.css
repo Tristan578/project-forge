@@ -328,3 +328,14 @@ body {
 body:has([aria-label='Cookie consent']) #sentry-feedback {
   display: none;
 }
+
+/* The notice makes room for an open dialog, whose buttons it would cover (#10730), and comes back
+   after it. A dialog that is closed must therefore not say aria-modal. */
+body:has([aria-modal='true']) [aria-label='Cookie consent'] {
+  display: none;
+}
+
+/* And it stands above the 48px (h-12) MobileToolbar, which opens the dialogs on a small screen. */
+body:has([data-bottom-bar]) [aria-label='Cookie consent'] {
+  bottom: 4rem;
+}

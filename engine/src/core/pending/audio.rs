@@ -3,20 +3,16 @@
 use super::PendingCommands;
 use crate::core::audio::AudioEffectDef;
 use crate::core::reverb_zone::{ReverbZoneCommand, ReverbZoneResync};
+use crate::core::scripting::ScriptData;
 
 // === Request Structs ===
 
+/// One queue for setting and removing, so that the last one sent counts (#10748).
 #[derive(Debug, Clone)]
-pub struct ScriptUpdate {
+pub struct ScriptChange {
     pub entity_id: String,
-    pub source: String,
-    pub enabled: bool,
-    pub template: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct ScriptRemoval {
-    pub entity_id: String,
+    /// `None` removes the script.
+    pub script: Option<ScriptData>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +70,16 @@ pub struct AudioBusEffectsUpdate {
     pub effects: Vec<AudioEffectDef>,
 }
 
+/// One change of the audio mixer. All kinds share one queue, because their order
+/// matters: a bus is created and then given its effects, often in one frame.
+#[derive(Debug, Clone)]
+pub enum AudioBusChange {
+    Update(AudioBusUpdate),
+    Create(AudioBusCreate),
+    Delete(AudioBusDelete),
+    Effects(AudioBusEffectsUpdate),
+}
+
 // Reverb zone commands share ONE ordered queue — see `ReverbZoneCommand` in
 // `core/reverb_zone.rs` for why a queue per command kind cannot express "the
 // later command wins".
@@ -81,12 +87,8 @@ pub struct AudioBusEffectsUpdate {
 // === Queue Methods ===
 
 impl PendingCommands {
-    pub fn queue_script_update(&mut self, update: ScriptUpdate) {
-        self.script_updates.push(update);
-    }
-
-    pub fn queue_script_removal(&mut self, removal: ScriptRemoval) {
-        self.script_removals.push(removal);
+    pub fn queue_script_change(&mut self, change: ScriptChange) {
+        self.script_changes.push(change);
     }
 
     pub fn queue_audio_update(&mut self, update: AudioUpdate) {
@@ -101,20 +103,8 @@ impl PendingCommands {
         self.audio_playback.push(playback);
     }
 
-    pub fn queue_audio_bus_update(&mut self, update: AudioBusUpdate) {
-        self.audio_bus_updates.push(update);
-    }
-
-    pub fn queue_audio_bus_create(&mut self, create: AudioBusCreate) {
-        self.audio_bus_creates.push(create);
-    }
-
-    pub fn queue_audio_bus_delete(&mut self, delete: AudioBusDelete) {
-        self.audio_bus_deletes.push(delete);
-    }
-
-    pub fn queue_audio_bus_effects_update(&mut self, update: AudioBusEffectsUpdate) {
-        self.audio_bus_effects_updates.push(update);
+    pub fn queue_audio_bus_change(&mut self, change: AudioBusChange) {
+        self.audio_bus_changes.push(change);
     }
 
     pub fn queue_reverb_zone_command(&mut self, command: ReverbZoneCommand) {
@@ -128,12 +118,8 @@ impl PendingCommands {
 
 // === Bridge Functions ===
 
-pub fn queue_script_update_from_bridge(update: ScriptUpdate) -> bool {
-    super::with_pending(|pc| pc.queue_script_update(update)).is_some()
-}
-
-pub fn queue_script_removal_from_bridge(removal: ScriptRemoval) -> bool {
-    super::with_pending(|pc| pc.queue_script_removal(removal)).is_some()
+pub fn queue_script_change_from_bridge(change: ScriptChange) -> bool {
+    super::with_pending(|pc| pc.queue_script_change(change)).is_some()
 }
 
 pub fn queue_audio_update_from_bridge(update: AudioUpdate) -> bool {
@@ -148,20 +134,8 @@ pub fn queue_audio_playback_from_bridge(playback: AudioPlayback) -> bool {
     super::with_pending(|pc| pc.queue_audio_playback(playback)).is_some()
 }
 
-pub fn queue_audio_bus_update_from_bridge(update: AudioBusUpdate) -> bool {
-    super::with_pending(|pc| pc.queue_audio_bus_update(update)).is_some()
-}
-
-pub fn queue_audio_bus_create_from_bridge(create: AudioBusCreate) -> bool {
-    super::with_pending(|pc| pc.queue_audio_bus_create(create)).is_some()
-}
-
-pub fn queue_audio_bus_delete_from_bridge(delete: AudioBusDelete) -> bool {
-    super::with_pending(|pc| pc.queue_audio_bus_delete(delete)).is_some()
-}
-
-pub fn queue_audio_bus_effects_update_from_bridge(update: AudioBusEffectsUpdate) -> bool {
-    super::with_pending(|pc| pc.queue_audio_bus_effects_update(update)).is_some()
+pub fn queue_audio_bus_change_from_bridge(change: AudioBusChange) -> bool {
+    super::with_pending(|pc| pc.queue_audio_bus_change(change)).is_some()
 }
 
 pub fn queue_reverb_zone_command_from_bridge(command: ReverbZoneCommand) -> bool {

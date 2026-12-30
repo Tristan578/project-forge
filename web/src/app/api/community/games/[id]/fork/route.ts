@@ -5,10 +5,12 @@ import { eq, and } from 'drizzle-orm';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { PROJECT_LIMITS } from '@/lib/projects/limits';
+import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
-import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
+import { toRemixScene } from '@/lib/security/sceneForOthers';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,7 +53,10 @@ async function POST_impl(
       if (!originalProject) {
         return NextResponse.json({ error: 'Original project not found' }, { status: 404 });
       }
-      sourceScene = originalProject.sceneData;
+      // The scene that was open at the last save can be one that the creator has not published.
+      const found = await getSceneToPublish(originalProject);
+      if ('problem' in found) return NextResponse.json({ error: 'Original project not found' }, { status: 404 });
+      sourceScene = found.sceneData;
       entityCount = originalProject.entityCount;
       formatVersion = originalProject.formatVersion;
     } else if (isPublishedSceneData(sourceScene)) {
@@ -64,7 +69,12 @@ async function POST_impl(
     if (!isPublishedSceneData(sourceScene)) {
       throw new Error('Invalid publication snapshot');
     }
-    const { sceneData, quarantined } = quarantineRemixedScripts(sourceScene);
+    // Both leave something out: the screens of other scenes, and the creator's file names and prompts.
+    const { sceneData, quarantined } = toRemixScene(withOwnScreensOnly(sourceScene));
+    // The editor could not open the copy.
+    if (isTooBigToSend(sceneData)) {
+      return NextResponse.json({ error: 'This game is too big to copy.' }, { status: 413 });
+    }
 
     // Check project limit for user's tier
     const [user] = await queryWithResilience(() => getDb()
