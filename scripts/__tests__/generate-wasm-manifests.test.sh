@@ -61,7 +61,7 @@ if [ -f "$MANIFEST" ]; then
   HAS_FIELDS=$(python3 -c "
 import json, sys
 m = json.load(open('$MANIFEST'))
-required = ['wasmFile', 'jsFile', 'wasmHash', 'jsHash', 'buildId', 'hash', 'wasmBytes']
+required = ['wasmFile', 'jsFile', 'wasmHash', 'jsHash', 'buildId', 'hash', 'wasmBytes', 'wasmGzipBytes']
 missing = [f for f in required if f not in m]
 print('ok' if not missing else 'missing: ' + ','.join(missing))
 ")

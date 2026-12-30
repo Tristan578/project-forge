@@ -3,6 +3,7 @@ import { GAME_UI_SCENE_KEY } from '@/lib/scenes/sceneSetKeys';
 import { toPlayerScene } from '@/lib/security/sceneForOthers';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { loadExportedPlayer } from './playFragment';
+import { engineStep, pack } from './exportUtils';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
 import { useEditorStore } from '@/stores/editorStore';
 import {
@@ -28,6 +29,8 @@ export interface ExportOptions {
   orientationLock?: 'landscape' | 'portrait' | 'none' | undefined;
   textureCompressionConfig?: CompressionConfig | undefined;
   signal?: AbortSignal | undefined;
+  /** Hears what the export is doing, in words for its author. */
+  onProgress?: ((step: string) => void) | undefined;
 }
 
 class SceneTooLarge extends Error {}
@@ -69,6 +72,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
       orientationLock: options.orientationLock,
       projectType: store.projectType,
       signal,
+      onProgress: options.onProgress,
     };
 
     return await exportAsZip(sceneData, zipOptions);
@@ -77,7 +81,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
   // Default: Single HTML export
   // 6. Fetch WASM engine files for inlining
   throwIfAborted(signal);
-  const embeddedWasm = await fetchWasmForInlining(signal);
+  const embeddedWasm = await fetchWasmForInlining(signal, options.onProgress);
 
   if (Object.keys(embeddedWasm).length === 0) {
     throw new Error(
@@ -199,14 +203,15 @@ function sceneForPlayers(sceneData: Record<string, unknown>): Record<string, unk
 
 /**
  * Fetch WASM engine files for inlining into single-HTML export.
- * Returns base64-encoded JS glue and WASM binary for each available variant.
+ * Returns the JS glue, and the WASM binary packed with gzip, for each available variant, as base64.
  */
-async function fetchWasmForInlining(signal?: AbortSignal): Promise<Record<string, EmbeddedWasmData>> {
+async function fetchWasmForInlining(signal?: AbortSignal, onProgress?: ExportOptions['onProgress']): Promise<Record<string, EmbeddedWasmData>> {
   const result: Record<string, EmbeddedWasmData> = {};
   const variants = ['webgl2', 'webgpu'];
 
-  for (const variant of variants) {
+  for (const [index, variant] of variants.entries()) {
     throwIfAborted(signal);
+    onProgress?.(engineStep(index, variants.length));
     const runtimeBase = `/engine-pkg-${variant}-runtime/`;
     const editorBase = `/engine-pkg-${variant}/`;
 
@@ -225,7 +230,7 @@ async function fetchWasmForInlining(signal?: AbortSignal): Promise<Record<string
         const wasmBuffer = await wasmResponse.arrayBuffer();
         result[variant] = {
           jsBase64: arrayBufferToBase64(new TextEncoder().encode(jsText).buffer as ArrayBuffer),
-          wasmBase64: arrayBufferToBase64(wasmBuffer),
+          wasmBase64: arrayBufferToBase64(await pack(wasmBuffer, 'gzip')),
         };
       }
     } catch (err) {

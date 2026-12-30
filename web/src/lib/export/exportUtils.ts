@@ -39,6 +39,14 @@ export function validateCssColor(color: string): string {
   return '#000000';
 }
 
+/** The words for the part of an export that takes long. */
+export const engineStep = (index: number, count: number): string => `Adding the engine, part ${index + 1} of ${count}`;
+
+/** Pack bytes with the browser's own compression. The engine becomes about a seventh of its size (#10676). */
+export async function pack(bytes: BodyInit, format: 'gzip' | 'deflate-raw'): Promise<ArrayBuffer> {
+  return new Response(new Response(bytes).body!.pipeThrough(new CompressionStream(format))).arrayBuffer();
+}
+
 /**
  * The policy of an exported page, as a tag for its head. The script worker starts from a `blob:`
  * address and gets the policy of the page, which keeps what the worker cannot take away itself,

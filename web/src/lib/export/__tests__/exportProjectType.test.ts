@@ -95,6 +95,31 @@ describe('exportGame carries the project dimension into a single-HTML game', () 
     expect(html.split(SWITCH_TO_2D)).toHaveLength(2);
   });
 
+  // #10676: the engine was in the page as it is, and a small game had 259 MB.
+  it('packs the engine, says so while it does, and the page unpacks the same engine', async () => {
+    editorWithProjectType('3d');
+    const engine = Uint8Array.from({ length: 400_000 }, (_, at) => at % 251);
+    vi.mocked(fetch).mockImplementation(async (url) => (String(url).endsWith('.wasm') ? new Response(engine) : new Response('// glue')));
+    const steps: string[] = [];
+    const blob = await exportGame({
+      title: 'Game', mode: 'single-html', resolution: 'responsive', bgColor: '#000000', includeDebug: false, onProgress: (step) => steps.push(step),
+    });
+    expect(steps).toEqual(['Adding the engine, part 1 of 2', 'Adding the engine, part 2 of 2']);
+    const html = await blob.text();
+    expect(html.length).toBeLessThan(engine.length / 4);
+
+    const page = new DOMParser().parseFromString(html, 'text/html');
+    const glue = { default: vi.fn(async (_bytes: ArrayBuffer) => ({})) };
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:glue', revokeObjectURL: () => undefined });
+    const init = new Function('__import', 'document', 'navigator', 'SpawnForgeGame',
+      `${page.querySelector('script[type="module"]')!.textContent!.replace(/\bimport\(/g, '__import(')}\nreturn init;`)(
+      async () => glue, page, { gpu: {} }, { play: (game: { loadEngine: () => Promise<unknown> }) => game.loadEngine() },
+    ) as () => Promise<void>;
+    await init();
+    expect(glue.default).toHaveBeenCalledOnce();
+    expect(Buffer.from(glue.default.mock.calls[0][0]).equals(Buffer.from(engine))).toBe(true);
+  });
+
   it('a 3D project exports the same boot sequence with no project-type switch', async () => {
     editorWithProjectType('3d');
     const html = await singleHtml();

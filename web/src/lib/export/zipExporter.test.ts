@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { inflateRawSync } from 'node:zlib';
 import { exportAsZip, supportsCompression } from './zipExporter';
 
 // Mock dependencies
@@ -312,6 +313,30 @@ describe('zipExporter', () => {
       expect(text).toContain('engine-pkg-webgl2/forge_engine_bg.wasm');
       expect(text).toContain('engine-pkg-webgpu/forge_engine.js');
       expect(text).toContain('engine-pkg-webgpu/forge_engine_bg.wasm');
+    });
+
+    it('packs the engine, which unpacks to the same bytes (#10676)', async () => {
+      const engine = Buffer.from(Uint8Array.from({ length: 400_000 }, (_, at) => at % 251));
+      mockFetch.mockImplementation(async (url: string) => ({ ok: true, blob: async () => new Blob([url.endsWith('.wasm') ? engine : '// glue']) }));
+      const onProgress = vi.fn();
+      const zip = Buffer.from(await (await exportAsZip(mockSceneData, { ...defaultOptions, onProgress })).arrayBuffer());
+      expect(zip.length).toBeLessThan(engine.length / 4);
+      expect(onProgress.mock.calls).toEqual([['Adding the engine, part 1 of 2'], ['Adding the engine, part 2 of 2']]);
+
+      // The directory at the end is what programs read.
+      const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+      let at = zip.readUInt32LE(end + 16);
+      for (let left = zip.readUInt16LE(end + 10); left > 0; left -= 1) {
+        const [method, packed, size, nameLength, local] = [zip.readUInt16LE(at + 10), zip.readUInt32LE(at + 20), zip.readUInt32LE(at + 24), zip.readUInt16LE(at + 28), zip.readUInt32LE(at + 42)];
+        const name = zip.toString('utf8', at + 46, at + 46 + nameLength);
+        const from = local + 30 + nameLength;
+        const data = zip.subarray(from, from + packed);
+        expect([name, zip.readUInt32LE(local), zip.readUInt16LE(local + 8), zip.readUInt32LE(local + 18)]).toEqual([name, 0x04034b50, method, packed]);
+        expect((method === 8 ? inflateRawSync(data) : data).length).toBe(size);
+        if (name.endsWith('.wasm')) expect(inflateRawSync(data).equals(engine)).toBe(true);
+        at += 46 + nameLength;
+      }
+      expect(at).toBe(end);
     });
 
     it('produces a ZIP with valid end-of-central-directory record', async () => {
