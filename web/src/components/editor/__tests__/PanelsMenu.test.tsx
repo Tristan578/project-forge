@@ -18,6 +18,8 @@ vi.mock('@/lib/workspace/panelRegistry', () => ({
     scene: { id: 'scene', title: 'Scene Hierarchy' },
     inspector: { id: 'inspector', title: 'Inspector' },
     assets: { id: 'assets', title: 'Asset Browser' },
+    'game-brief': { id: 'game-brief', title: 'Game Brief' },
+    'gdd-generator': { id: 'gdd-generator', title: 'Game Brief' },
   },
 }));
 
@@ -51,6 +53,13 @@ describe('PanelsMenu', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  // 'gdd-generator' is the same panel, kept for saved layouts (#10181).
+  it('lists the Game Brief once', () => {
+    render(<PanelsMenu />);
+    fireEvent.click(screen.getByText('Panels'));
+    expect(screen.getAllByText('Game Brief')).toHaveLength(1);
   });
 
   it('renders Panels button', () => {

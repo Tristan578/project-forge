@@ -74,6 +74,17 @@ describe('generateDecomposition', () => {
     expect(args.model).toBe('MODEL_INSTANCE');
   });
 
+  // Its price is `chat_long`, whatever the deep tier says (#10181).
+  it('stays on the primary model with the deep generation flag on (idea.FR-1.OP-02)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_USE_DEEP_GENERATION', 'true');
+    try {
+      await generateDecomposition('user turn', 'system prompt', schema);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(resolveModelInstance).toHaveBeenCalledExactlyOnceWith(directRoute, AI_MODEL_PRIMARY);
+  });
+
   it('throws without calling the provider when no backend is configured', async () => {
     vi.mocked(resolveBackendWithCircuitBreaker).mockReturnValue(null);
 

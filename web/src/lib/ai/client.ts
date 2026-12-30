@@ -219,7 +219,7 @@ async function fetchAIUncached(prompt: string, options?: AIClientOptions): Promi
  * calls are capped and dispatched in priority order.
  *
  * Use this for long-form generation where the UI should update progressively
- * (e.g. GDD generation, narrative arcs, level descriptions).
+ * (e.g. narrative arcs, level descriptions).
  *
  * Returns the complete accumulated text when the stream finishes.
  *

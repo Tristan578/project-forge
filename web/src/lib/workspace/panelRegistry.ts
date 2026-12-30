@@ -22,7 +22,7 @@ export interface PanelDefinition {
   /**
    * AI Studio category.
    *
-   * - `creation`     — generative tools that produce new content (GDD, levels, narrative, rigs)
+   * - `creation`     — generative tools that produce new content (levels, narrative, rigs)
    * - `polish`       — tools that improve existing content (art style, effects, accessibility)
    * - `intelligence` — analytical tools that evaluate or adapt gameplay (review, analytics, DDA)
    * - `tools`        — utility/design tools (idea generation, economy, world building)
@@ -344,9 +344,10 @@ export const PANEL_DEFINITIONS: Record<string, PanelDefinition> = {
     minWidth: 280,
     minHeight: 200,
   },
+  // The same panel under the id that saved layouts and analytics know (#10181).
   'gdd-generator': {
     id: 'gdd-generator',
-    title: 'GDD Generator',
+    title: 'Game Brief',
     component: 'gdd-generator',
     minWidth: 280,
     minHeight: 200,

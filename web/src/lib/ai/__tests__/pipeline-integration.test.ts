@@ -44,7 +44,7 @@ vi.stubGlobal('fetch', vi.fn());
 
 function makeStreamingResponse(text: string): Response {
   // Simulate a streaming SSE response like /api/chat returns.
-  // The gddGenerator and gameReviewer parse SSE events with type === 'text_delta'.
+  // gameReviewer parses SSE events with type === 'text_delta'.
   const lines = `data: ${JSON.stringify({ type: 'text_delta', text })}\ndata: [DONE]\n`;
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -58,104 +58,6 @@ function makeStreamingResponse(text: string): Response {
     headers: { 'Content-Type': 'text/event-stream' },
   });
 }
-
-// ---------------------------------------------------------------------------
-// GDD Generator — generateGDD
-// ---------------------------------------------------------------------------
-
-describe('gddGenerator — generateGDD contract', () => {
-  beforeEach(() => {
-    vi.resetModules();
-    // Drains any *Once queue left on the module-scope fetch stub (see top).
-    vi.resetAllMocks();
-  });
-
-  it('is exported as an async function', async () => {
-    const mod = await import('@/lib/ai/gddGenerator');
-    expect(typeof mod.generateGDD).toBe('function');
-    // Verify it returns a Promise (thenable)
-    const fakeGdd = {
-      title: 'Test',
-      genre: 'Platformer',
-      summary: 'A test game',
-      sections: [],
-      mechanics: ['jump'],
-      artStyle: 'pixel',
-      targetPlatform: 'web',
-      estimatedScope: 'small' as const,
-    };
-    vi.mocked(fetch).mockResolvedValueOnce(makeStreamingResponse(JSON.stringify(fakeGdd)));
-    const result = mod.generateGDD('A platformer game');
-    expect(result).toBeInstanceOf(Promise);
-    // Await the in-flight call before the test ends. Leaving it floating meant
-    // the queued fetch response was still armed at teardown and was consumed at
-    // an unspecified later point -- whichever test called fetch next could get
-    // THIS test's body. Awaiting pins the response to the test that queued it.
-    const gdd = await result;
-    expect(gdd.title).toBe('Test');
-  });
-
-  it('throws an error when prompt is empty', async () => {
-    const { generateGDD } = await import('@/lib/ai/gddGenerator');
-    await expect(generateGDD('')).rejects.toThrow(/empty/i);
-  });
-
-  it('throws an error when prompt is only whitespace', async () => {
-    const { generateGDD } = await import('@/lib/ai/gddGenerator');
-    await expect(generateGDD('   ')).rejects.toThrow(/empty/i);
-  });
-
-  it('accepts a prompt string and optional options object', async () => {
-    const { generateGDD } = await import('@/lib/ai/gddGenerator');
-    const fakeGdd = {
-      title: 'Ninja Dash',
-      genre: 'Platformer',
-      summary: 'Run and jump',
-      sections: [{ title: 'Overview', content: 'A fun game' }],
-      mechanics: ['jump', 'run'],
-      artStyle: 'pixel',
-      targetPlatform: 'web',
-      estimatedScope: 'small',
-    };
-    vi.mocked(fetch).mockResolvedValueOnce(makeStreamingResponse(JSON.stringify(fakeGdd)));
-    const result = await generateGDD('A ninja platformer game', { genre: 'Platformer', scope: 'small' });
-
-    // Verify output shape
-    expect(result.title).toBe('Ninja Dash');
-    expect(typeof result.title).toBe('string');
-    expect(typeof result.genre).toBe('string');
-    expect(typeof result.summary).toBe('string');
-    expect(Array.isArray(result.sections)).toBe(true);
-    expect(Array.isArray(result.mechanics)).toBe(true);
-    expect(typeof result.artStyle).toBe('string');
-    expect(typeof result.targetPlatform).toBe('string');
-    expect(['small', 'medium', 'large']).toContain(result.estimatedScope);
-  });
-
-  it('buildUserPrompt is a pure function (no side effects)', async () => {
-    const { buildUserPrompt } = await import('@/lib/ai/gddGenerator');
-    const result = buildUserPrompt('A space shooter', { genre: 'Shooter' });
-    expect(typeof result).toBe('string');
-    expect(result.length).toBeGreaterThan(0);
-  });
-
-  it('parseGDDResponse returns a valid GameDesignDocument from JSON', async () => {
-    const { parseGDDResponse } = await import('@/lib/ai/gddGenerator');
-    const validJson = JSON.stringify({
-      title: 'My Game',
-      genre: 'Puzzle',
-      summary: 'A puzzle game',
-      sections: [],
-      mechanics: ['click'],
-      artStyle: 'minimalist',
-      targetPlatform: 'web',
-      estimatedScope: 'medium',
-    });
-    const result = parseGDDResponse(validJson);
-    expect(result.title).toBe('My Game');
-    expect(result.genre).toBe('Puzzle');
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Level Generator — generateLevel

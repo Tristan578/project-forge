@@ -115,7 +115,7 @@ that mistake recurring.
 | `STRIPE_PORTAL_CONFIGURATION_ID` | Stripe → Billing → Customer portal | Billing-portal configuration. Overridable per call; unset means Stripe's account-default portal. |
 | `BILLING_METERS_ENABLED` | Set manually | Exact string `"true"` reports confirmed generation token usage to the Stripe `generation_tokens` meter (PF-977/PF-978). The meter must be provisioned first (`web/scripts/provision-billing-meter.ts`), once per Stripe mode. Anything other than `"true"` leaves it fully dormant. Runbook: `docs/guides/billing-meters-setup.md`. |
 | `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` | Upstash console → QStash | Durable server-side generation callbacks (PF-906). All three plus `NEXT_PUBLIC_APP_URL` (public origin) required; leave any unset and the client-side poller stays the only completion path. |
-| `NEXT_PUBLIC_USE_DEEP_GENERATION` | Set manually | Exact string `"true"` routes GDD/world-builder/cutscene generators to `AI_MODEL_DEEP`. A PostHog `deep-generation-tier` flag overrides it when the evaluator is active. |
+| `NEXT_PUBLIC_USE_DEEP_GENERATION` | Set manually | Exact string `"true"` routes the world-builder/cutscene generators to `AI_MODEL_DEEP`. A PostHog `deep-generation-tier` flag overrides it when the evaluator is active. |
 | `USE_GENERATION_AGENT` | Set manually | Exact string `"true"` routes generation through the server-side agent path. |
 | `MCP_HTTP_URL`, `MCP_HTTP_TOKEN` | Your MCP deployment | Remote MCP server. **Both** required; either alone leaves the HTTP client disabled and the in-process server is used. |
 | `NEXT_PUBLIC_APP_URL` | Set manually | Public origin for Stripe redirect URLs and QStash callbacks. Defaults to `http://localhost:3000`. |

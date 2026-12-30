@@ -1217,7 +1217,7 @@ describe('POST /api/chat', () => {
 
       it('keeps its own model beside a surface that would get the costlier one', async () => {
         isDeepTierEnabledMock.mockReturnValue(true);
-        await (await POST(makeRequest({ ...validBody(), task: 'plan_changes', surface: 'gdd' }))).text();
+        await (await POST(makeRequest({ ...validBody(), task: 'plan_changes', surface: 'cutscene' }))).text();
         expect(lastAgent()).toMatchObject({ model: AI_MODEL_PRIMARY });
       });
 
@@ -1348,7 +1348,7 @@ describe('POST /api/chat', () => {
     it('derives the deep model server-side for a valid surface with the user tier', async () => {
       isDeepTierEnabledMock.mockReturnValue(true);
 
-      const res = await POST(makeRequest({ ...validBody(), surface: 'gdd' }));
+      const res = await POST(makeRequest({ ...validBody(), surface: 'cutscene' }));
       await res.text();
 
       expect(isDeepTierEnabledMock).toHaveBeenCalledWith({ tier: 'pro' });
@@ -1676,8 +1676,8 @@ describe('POST /api/chat', () => {
       },
     );
 
-    it('DEEP_GEN_SURFACES contains exactly the three deep-gen surfaces', () => {
-      expect([...DEEP_GEN_SURFACES]).toEqual(['gdd', 'world_builder', 'cutscene']);
+    it('DEEP_GEN_SURFACES contains exactly the two deep-gen surfaces', () => {
+      expect([...DEEP_GEN_SURFACES]).toEqual(['world_builder', 'cutscene']);
     });
 
     it('drops unknown surface and uses plain /api/chat route', async () => {
@@ -1695,7 +1695,7 @@ describe('POST /api/chat', () => {
     });
 
     it('capture arg carries no prompt/response content fields (PF-931 privacy guard)', async () => {
-      const { arg } = await captureForSurface('gdd');
+      const { arg } = await captureForSurface('cutscene');
       expect(arg).not.toHaveProperty('$ai_input');
       expect(arg).not.toHaveProperty('$ai_output_choices');
       expect(arg).not.toHaveProperty('messages');

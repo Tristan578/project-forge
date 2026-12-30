@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@/test/utils/componentTestUtils';
 import { EditorLayout } from '../EditorLayout';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
@@ -335,6 +336,18 @@ describe('EditorLayout', () => {
     expect(screen.getByRole('tab', { name: 'AI Chat' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Script' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'UI' })).toBeInTheDocument();
+  });
+
+  // idea.FR-1.OP-02 (#10181). No plan, no tokens: nothing here says otherwise.
+  it('has the Game Brief, to write by hand, in the tab that was the GDD', async () => {
+    setupStores('compact');
+    useBriefStore.getState().createBrief();
+    vi.mocked(useChatStore).mockImplementation(((selector: (state: unknown) => unknown) => selector({ rightPanelTab: 'gdd', setRightPanelTab: mockSetRightPanelTab })) as never);
+    render(<EditorLayout />);
+    fireEvent.click(screen.getByTestId('toggle-right'));
+    expect(screen.getByRole('tab', { name: 'Brief' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByLabelText('Title')).toBeEnabled();
+    expect(screen.queryByText(/plan required/i)).toBeNull();
   });
 
   it('switches right panel tab on click', () => {

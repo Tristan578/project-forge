@@ -89,20 +89,20 @@ describe('deepTier', () => {
     it('returns primary model when flag is off', async () => {
       delete process.env.NEXT_PUBLIC_USE_DEEP_GENERATION;
       const { getDeepGenerationModel } = await import('../deepTier');
-      expect(getDeepGenerationModel('gdd')).toBe(AI_MODEL_PRIMARY);
+      expect(getDeepGenerationModel('world_builder')).toBe(AI_MODEL_PRIMARY);
     });
 
     it('returns deep model when flag is on', async () => {
       process.env.NEXT_PUBLIC_USE_DEEP_GENERATION = 'true';
       const { getDeepGenerationModel } = await import('../deepTier');
-      expect(getDeepGenerationModel('gdd')).toBe(AI_MODEL_DEEP);
+      expect(getDeepGenerationModel('world_builder')).toBe(AI_MODEL_DEEP);
     });
 
     it('forwards the caller context through to the flag evaluation', async () => {
       delete process.env.NEXT_PUBLIC_USE_DEEP_GENERATION;
       const { getDeepGenerationModel } = await import('../deepTier');
 
-      getDeepGenerationModel('gdd', { tier: 'starter' });
+      getDeepGenerationModel('world_builder', { tier: 'starter' });
 
       expect(getBooleanFlagMock).toHaveBeenCalledWith(
         'deep-generation-tier',

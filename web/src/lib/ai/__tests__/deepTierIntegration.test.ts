@@ -1,6 +1,6 @@
 /**
  * Integration tests locking in the deep-tier linkage: each deep-generation
- * surface (GDD, world builder, cutscene) MUST pass the model string returned
+ * surface (world builder, cutscene) MUST pass the model string returned
  * by `getDeepGenerationModel()` through to `fetchAI`.
  *
  * Without these, a refactor that replaces the helper with a hardcoded
@@ -46,22 +46,6 @@ describe('deep-tier integration', () => {
       delete process.env.NEXT_PUBLIC_USE_DEEP_GENERATION;
     });
 
-    it('gddGenerator passes AI_MODEL_PRIMARY to fetchAI', async () => {
-      fetchAIMock.mockResolvedValue(JSON.stringify({
-        title: 'Stub',
-        logline: 'Stub logline',
-        sections: [],
-      }));
-
-      const { generateGDD } = await import('../gddGenerator');
-      await generateGDD('a puzzle game').catch(() => {
-        // parse errors don't matter — we only care about the fetchAI call
-      });
-
-      expect(fetchAIMock).toHaveBeenCalled();
-      expect(getLastModel()).toBe(AI_MODEL_PRIMARY);
-    });
-
     it('worldBuilder passes AI_MODEL_PRIMARY to fetchAI', async () => {
       fetchAIMock.mockResolvedValue('{}');
 
@@ -102,19 +86,6 @@ describe('deep-tier integration', () => {
   describe('flag on — routes to AI_MODEL_DEEP', () => {
     beforeEach(() => {
       process.env.NEXT_PUBLIC_USE_DEEP_GENERATION = 'true';
-    });
-
-    it('gddGenerator passes AI_MODEL_DEEP to fetchAI', async () => {
-      fetchAIMock.mockResolvedValue(JSON.stringify({
-        title: 'Stub',
-        logline: 'Stub logline',
-        sections: [],
-      }));
-
-      const { generateGDD } = await import('../gddGenerator');
-      await generateGDD('a puzzle game').catch(() => {});
-
-      expect(getLastModel()).toBe(AI_MODEL_DEEP);
     });
 
     it('worldBuilder passes AI_MODEL_DEEP to fetchAI', async () => {
