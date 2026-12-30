@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import manifestJson from '@/data/commands.json';
-import { DELETES_ITS_SOURCES, DESTRUCTIVE_COMMANDS, isDestructiveCommand } from '@/lib/chat/destructiveCommands';
+import { DELETES_ITS_SOURCES, COMMANDS_NEEDING_APPROVAL, callNeedsApproval } from '@/lib/chat/approvalCommands';
 import { AGENT_TOOL_APPROVAL } from '@/lib/ai/spawnforgeAgent';
 
 const manifest = manifestJson as {
-  commands: Array<{ name: string; destructive: boolean; requiredScope: string; category: string; parameters?: { properties?: Record<string, unknown> } }>;
+  commands: Array<{ name: string; needsApproval: boolean; requiredScope: string; category: string; parameters?: { properties?: Record<string, unknown> } }>;
 };
 
-describe('DESTRUCTIVE_COMMANDS', () => {
-  const flagged = manifest.commands.filter((c) => c.destructive === true).map((c) => c.name);
+describe('COMMANDS_NEEDING_APPROVAL', () => {
+  const flagged = manifest.commands.filter((c) => c.needsApproval === true).map((c) => c.name);
 
   it('matches the manifest exactly, in both directions', () => {
     // Either direction failing is a live security hole:
@@ -17,11 +17,11 @@ describe('DESTRUCTIVE_COMMANDS', () => {
     //  - a name here that is not in the manifest is a command the client
     //    refuses to run that the user can never approve, because the server
     //    never issues an approvalId for it.
-    expect([...DESTRUCTIVE_COMMANDS].sort()).toEqual([...flagged].sort());
+    expect([...COMMANDS_NEEDING_APPROVAL].sort()).toEqual([...flagged].sort());
   });
 
   it('is non-empty (a set of zero would gate nothing and pass vacuously)', () => {
-    expect(DESTRUCTIVE_COMMANDS.size).toBeGreaterThan(10);
+    expect(COMMANDS_NEEDING_APPROVAL.size).toBeGreaterThan(10);
   });
 
   it('covers every command the agent asks the SDK to gate', () => {
@@ -34,7 +34,7 @@ describe('DESTRUCTIVE_COMMANDS', () => {
 
     expect(gated.length).toBeGreaterThan(0);
     for (const name of gated) {
-      expect(isDestructiveCommand(name), `${name} is SDK-gated but not in DESTRUCTIVE_COMMANDS`).toBe(true);
+      expect(callNeedsApproval(name), `${name} is SDK-gated but not in COMMANDS_NEEDING_APPROVAL`).toBe(true);
     }
   });
 
@@ -45,14 +45,14 @@ describe('DESTRUCTIVE_COMMANDS', () => {
     for (const name of DELETES_ITS_SOURCES) {
       const status = AGENT_TOOL_APPROVAL[name];
       for (const [input, asks] of [[{}, true], [{ deleteSources: true }, true], [{ deleteSources: false }, false]] as const) {
-        expect(isDestructiveCommand(name, input), `${name} ${JSON.stringify(input)}`).toBe(asks);
+        expect(callNeedsApproval(name, input), `${name} ${JSON.stringify(input)}`).toBe(asks);
         expect(typeof status === 'function' && status(input)).toBe(asks ? 'user-approval' : 'not-applicable');
       }
       // Nobody has seen the input: it is gated.
-      expect(isDestructiveCommand(name)).toBe(true);
+      expect(callNeedsApproval(name)).toBe(true);
     }
     // The word opens no other gate.
-    expect(isDestructiveCommand('delete_entities', { deleteSources: false })).toBe(true);
+    expect(callNeedsApproval('delete_entities', { deleteSources: false })).toBe(true);
   });
 
   it('asks about game settings only when they bring a script (#10588)', () => {
@@ -67,21 +67,21 @@ describe('DESTRUCTIVE_COMMANDS', () => {
       [{ entityConfigs: { 0: { script: { source: 'x' } } } }, true],
       [undefined, true],
     ] as const) {
-      expect(isDestructiveCommand('configure_game_mechanics', input), JSON.stringify(input)).toBe(asks);
+      expect(callNeedsApproval('configure_game_mechanics', input), JSON.stringify(input)).toBe(asks);
       expect(typeof status === 'function' && status(input)).toBe(asks ? 'user-approval' : 'not-applicable');
     }
-    expect(isDestructiveCommand('setup_character', { name: 'Hero' })).toBe(false);
+    expect(callNeedsApproval('setup_character', { name: 'Hero' })).toBe(false);
   });
 
   it('does not flag ordinary edits', () => {
     for (const name of ['spawn_entity', 'update_transform', 'set_visibility', 'remove_physics2d']) {
-      expect(isDestructiveCommand(name)).toBe(false);
+      expect(callNeedsApproval(name)).toBe(false);
     }
   });
 
   it('flags the commands that destroy authored content', () => {
     for (const name of ['despawn_entity', 'delete_entities', 'new_scene', 'remove_script', 'set_script']) {
-      expect(isDestructiveCommand(name)).toBe(true);
+      expect(callNeedsApproval(name)).toBe(true);
     }
   });
 });

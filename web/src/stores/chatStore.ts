@@ -4,7 +4,7 @@ import { showError } from '@/lib/toast';
 import { AI_MODEL_PRIMARY, AI_MODEL_FAST, AI_MODEL_PREMIUM } from '@/lib/ai/models';
 import { detectGameCreationIntent } from '@/lib/chat/intentDetector';
 import { applyPin, pinAfterAnswer, pinForApproval, type ApprovalPin } from '@/lib/chat/approvalPin';
-import { isDestructiveCommand } from '@/lib/chat/destructiveCommands';
+import { callNeedsApproval } from '@/lib/chat/approvalCommands';
 import { formatToolResultOutput } from '@/lib/chat/toolResultOutput';
 
 /**
@@ -390,8 +390,8 @@ async function streamOneTurn(
   //      between the two is exactly the window where the browser holds a
   //      complete destructive call with no gate attached. Those inputs are
   //      reported as errors, never run.
-  //   2. the call is not a `DESTRUCTIVE_COMMANDS` member without an
-  //      approvalId. Every destructive command the agent advertises is
+  //   2. the call is not a `COMMANDS_NEEDING_APPROVAL` member without an
+  //      approvalId. Every such command the agent advertises is
   //      `user-approval` in AGENT_TOOL_APPROVAL, so an ungated one is a
   //      contradiction — a stripped chunk, a downgraded server, or a forged
   //      stream — and running it is the failure this whole gate exists to
@@ -452,7 +452,7 @@ async function streamOneTurn(
 
       const refusal = !terminalFinishSeen
         ? 'Not executed: the response ended before the server confirmed which calls needed approval.'
-        : isDestructiveCommand(name, input)
+        : callNeedsApproval(name, input)
           ? `Not executed: ${name} requires approval and the server did not issue one.`
           : null;
 

@@ -29,7 +29,7 @@
  * classified.
  */
 import commandIndex from '@/data/commandIndex.json';
-import { isDestructiveCommand } from '@/lib/chat/destructiveCommands';
+import { callNeedsApproval } from '@/lib/chat/approvalCommands';
 
 interface ManifestCommand {
   name: string;
@@ -140,7 +140,7 @@ export function bridgeVerdict(name: string, payload?: unknown): BridgeVerdict {
     };
   }
   const carriesScript = BRIDGE_DENIED_COMMANDS.get(name);
-  if (carriesScript && isDestructiveCommand(name, payload)) {
+  if (carriesScript && callNeedsApproval(name, payload)) {
     return {
       allowed: false,
       reason: `'${name}' is not available over the MCP bridge (${carriesScript}) — run it from the editor`,

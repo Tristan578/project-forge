@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { describe, it, expect } from 'vitest';
-import { isDestructiveCommand } from '@/lib/chat/destructiveCommands';
+import { callNeedsApproval } from '@/lib/chat/approvalCommands';
 import { AGENT_TOOL_APPROVAL } from '@/lib/ai/spawnforgeAgent';
 import { handlerRegistry } from '@/lib/chat/executor';
 
@@ -43,7 +43,7 @@ const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
   'lib/scenes/sceneManager.ts': 'defines restoreCheckpoint',
   'lib/ai/schemaValidator.ts': 'describes the arguments of set_script',
   'lib/chat/approvalPin.ts': 'reads which code an approval question has to show',
-  'lib/chat/destructiveCommands.ts': 'the list of gated tools',
+  'lib/chat/approvalCommands.ts': 'the list of gated tools',
   'lib/mcp/bridgeAllowlist.ts': 'refuses load_scene over the MCP bridge',
   'lib/chat/approvalSummary.ts': 'describes them to the person',
   'lib/scenes/fileScripts.ts': 'turns the scripts of a picked file back on, from the button of its notice; load_scene shows that notice without the button',
@@ -132,8 +132,8 @@ describe('AI tools that can turn a script on', () => {
   });
 
   it('all need approval, in the browser and on the server', () => {
-    const hint = 'Set `destructive: true` in mcp-server/manifest/commands.json (and its two copies), and add it to destructiveCommands.ts';
-    expect(found.filter((name) => !isDestructiveCommand(name)), hint).toEqual(OWN_SCRIPT_ONLY);
+    const hint = 'Set `needsApproval: true` in mcp-server/manifest/commands.json (and its two copies), and add it to approvalCommands.ts';
+    expect(found.filter((name) => !callNeedsApproval(name)), hint).toEqual(OWN_SCRIPT_ONLY);
     // With a script in it, for the one tool whose input decides. A tool that the agent is not offered has no entry.
     const input = { entityConfigs: [{ entityName: 'Door', script: { source: 'x' } }] };
     expect(found.filter((name) => {

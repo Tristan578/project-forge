@@ -177,7 +177,7 @@ describe('tool approval — real SDK', () => {
     //
     //  - the gated call's INPUT reaches the browser regardless of the gate, so
     //    the server-side `toolApproval` map is not what stops the tool running.
-    //    `chatStore.drainBufferedToolInputs()` is (see DESTRUCTIVE_COMMANDS).
+    //    `chatStore.drainBufferedToolInputs()` is (see COMMANDS_NEEDING_APPROVAL).
     //  - a paused turn nevertheless ends with a terminal `finish` chunk, which
     //    is the signal that drain uses to decide it is safe to execute the
     //    UNGATED calls of the same turn. If the SDK ever stopped emitting it

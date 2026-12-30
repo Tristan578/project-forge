@@ -139,7 +139,7 @@ describe('deriveAnnotations', () => {
     expect(deriveAnnotations('scene:write', 'redo').destructiveHint).toBe(true);
   });
 
-  it("honours the manifest's destructive flag for names the heuristic cannot see", () => {
+  it("honours the manifest's needsApproval flag for names the heuristic cannot see", () => {
     // The prefix heuristic has no way to know a whole-scene replacement is
     // destructive; the manifest flag (PF-8860) does.
     expect(deriveAnnotations('scene:write', 'new_scene').destructiveHint).toBe(false);
@@ -149,7 +149,7 @@ describe('deriveAnnotations', () => {
 
   it('does not un-flag a name the heuristic already covered', () => {
     // The flag widens; it never narrows. `remove_script` is not marked
-    // destructive in the manifest but the heuristic still catches it.
+    // flagged in the manifest but the heuristic still catches it.
     expect(deriveAnnotations('scene:write', 'remove_script', false).destructiveHint).toBe(true);
     expect(deriveAnnotations('scene:write', 'remove_script', undefined).destructiveHint).toBe(true);
   });

@@ -67,7 +67,7 @@ export function buildZodSchema(
  * Read-only scopes get readOnlyHint; write/manage scopes get destructiveHint
  * for operations that modify or delete scene state.
  *
- * `manifestDestructive` is the manifest's own `destructive` flag (PF-8860),
+ * `manifestNeedsApproval` is the manifest's own `needsApproval` flag (PF-8860),
  * the same field the chat agent's approval gate is derived from. When it is
  * set the annotation follows it; the name-prefix heuristic below stays as a
  * widening fallback so nothing it already covered stops being flagged. The
@@ -78,17 +78,17 @@ export function buildZodSchema(
 export function deriveAnnotations(
   scope: string,
   name: string,
-  manifestDestructive?: boolean,
+  manifestNeedsApproval?: boolean,
 ): ToolAnnotations {
   const isRead = scope.endsWith(':read');
-  // `destructiveHint` is deliberately BROADER than the manifest's `destructive`
+  // `destructiveHint` is deliberately BROADER than the manifest's `needsApproval`
   // flag and the two must not be collapsed. MCP's hint means "this tool may
   // perform a non-additive update", so detaching a component (`remove_audio`)
   // and `undo`/`redo` belong in it. The manifest flag means "undoing this would
   // make the user re-author content", which is the criterion the chat approval
   // gate needs and which those same commands fail. A manifest `true` therefore
   // always implies the hint; a manifest `false` does not clear it.
-  const isDestructive = manifestDestructive === true ||
+  const isDestructive = manifestNeedsApproval === true ||
     name.startsWith('despawn_') ||
     name.startsWith('delete_') ||
     name.startsWith('remove_') ||
@@ -119,7 +119,7 @@ export function registerTools(server: McpServer, bridge: EditorBridge): void {
     const annotations = deriveAnnotations(
       cmd.requiredScope,
       cmd.name,
-      (cmd as { destructive?: boolean }).destructive,
+      (cmd as { needsApproval?: boolean }).needsApproval,
     );
 
     server.registerTool(
