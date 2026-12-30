@@ -18,7 +18,8 @@ vi.mock('@/lib/db/client', () => ({
   getDb: vi.fn(),
 }));
 
-vi.mock('@/lib/db/schema', async () => {
+vi.mock('@/lib/db/schema', async (importOriginal) => {
+  const { generationTypeEnum } = await importOriginal<typeof import('@/lib/db/schema')>();
   const { pgTable, text, integer } = await import('drizzle-orm/pg-core');
   const table = pgTable('generation_jobs', {
     resultUrl: text('result_url'),
@@ -26,6 +27,7 @@ vi.mock('@/lib/db/schema', async () => {
     imported: integer('imported'),
   });
   return {
+    generationTypeEnum,
     generationJobs: {
       userId: 'userId', status: 'status', createdAt: 'createdAt',
       resultUrl: table.resultUrl, parameters: table.parameters, imported: table.imported,

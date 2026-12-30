@@ -291,9 +291,8 @@ export interface GenerationHandlerConfig<TParams, TResult> {
    * Defaults to `asyncJob.providerJobId` when `asyncJob` is set, since both
    * extract the same id from the same result shape — most routes need only
    * one of the two. Set this explicitly when the route has no `asyncJob`
-   * (e.g. pixel-art, which has no `generation_type` enum member and
-   * therefore no durable QStash callback, but still exposes a status route
-   * that accepts a caller-supplied jobId).
+   * (e.g. pixel-art, which has no durable QStash callback, but still exposes
+   * a status route that accepts a caller-supplied jobId).
    */
   jobIdForOwnership?: (result: TResult) => string | null;
 }

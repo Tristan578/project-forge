@@ -514,7 +514,7 @@ routes bind each new job id to its creator before the response. Migration
 0015 backfilled the jobs already in flight when this shipped (pending,
 processing or downloading, under 24 hours old, from their `generation_jobs`
 rows), except an id that more than one account had claimed, which stays
-unbound. Two more kinds stayed unbound: pixel-art jobs, which have no
+unbound. Two more kinds stayed unbound: pixel-art jobs, which then had no
 `generation_jobs` row, and jobs created after the migration ran and before the
 new code was live. So a job whose bind write failed, an ambiguous id, a job older
 than 24 hours at deploy, or one of those two gets the terminal 404 and the user

@@ -173,7 +173,7 @@ describe('POST /api/generate/pixel-art', () => {
     expect(pixelArtClientMock.generate).toHaveBeenCalledTimes(1);
   });
 
-  // #10262: pixel-art has no `generation_type` enum member and therefore no
+  // #10262: pixel-art has no
   // `asyncJob` (see pollProviderStatus.ts), so unlike the other 6 async
   // generate routes it must set `jobIdForOwnership` explicitly for the
   // status route's ownership check to have anything to verify against.

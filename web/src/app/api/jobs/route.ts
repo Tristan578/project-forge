@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { generationResultUrlSchema } from '@/lib/generation/resultUrl';
 import { getDb, queryWithResilience } from '@/lib/db/client';
-import { generationJobs } from '@/lib/db/schema';
+import { generationJobs, generationTypeEnum } from '@/lib/db/schema';
 import { eq, and, inArray, desc, sql, or } from 'drizzle-orm';
 import { isQstashConfigured } from '@/lib/qstash/client';
 import { withApiMiddleware } from '@/lib/api/middleware';
@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
 const createJobSchema = z.object({
   providerJobId: z.string().min(1).max(200),
   provider: z.string().min(1).max(100),
-  type: z.enum(['sprite', 'texture', 'model', 'sfx', 'voice', 'skybox', 'music', 'sprite_sheet', 'tileset']),
+  type: z.enum(generationTypeEnum.enumValues),
   prompt: z.string().min(1).max(2000),
   parameters: z.record(z.string(), z.unknown()).optional(),
   resultUrl: generationResultUrlSchema.optional(),

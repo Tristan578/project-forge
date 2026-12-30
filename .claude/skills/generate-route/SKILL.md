@@ -264,7 +264,7 @@ until you decide again whether it can carry a key:
 refused. `createGenerationHandler` binds `jobIdForOwnership(result)` to the
 caller, awaited before the response; `jobIdForOwnership` defaults to
 `asyncJob.providerJobId`, so a route that declares `asyncJob` binds by default.
-A route with no `asyncJob` (pixel-art: no `generation_type` member) must set
+A route with no `asyncJob` (pixel-art) must set
 `jobIdForOwnership: (result) => result.jobId` explicitly. The coverage test
 looks for one of the two in the nearest ancestor route that calls
 `createGenerationHandler`.
