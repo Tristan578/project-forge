@@ -1,36 +1,80 @@
 'use client';
 
-/** Read-only inspection of saved prefab link metadata until engine integration ships (#9811). */
+/** Linked prefabs by hand. The assistant's tools call the same functions (#10049). */
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Button, Card, Select } from '@spawnforge/ui';
 import { Boxes } from 'lucide-react';
 import {
+  addNestedPrefab,
+  getBuiltInPrefabs,
   listAllPrefabs,
-  getPrefabInstances,
   subscribeToPrefabChanges,
-  type PrefabInstance,
+  type PrefabInstanceOpResult,
 } from '@/lib/prefabs/prefabStore';
-import { getOverriddenFields } from '@/lib/prefabs/prefabInstance';
+import { applyPrefab, placedInstances, placePrefabInstance, type PlacedInstance, type PrefabApplied, type PrefabEditor } from '@/lib/prefabs/prefabScene';
+import { showError, showSuccess } from '@/lib/toast';
+import { getCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 
-/** Show saved link identity and the fields with explicit overrides. */
-function InstanceRow({ instance }: { instance: PrefabInstance }) {
-  const overridden = getOverriddenFields(instance);
+/** Wait for a pause, because a drag changes the scene in every frame. */
+const READ_DELAY_MS = 300;
+
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+function editor(): PrefabEditor {
+  return {
+    store: useEditorStore.getState(),
+    dispatchCommand: getCommandDispatcher() ?? (() => ({ success: false })),
+  };
+}
+
+function appliedText({ instances, updated, added, kept }: PrefabApplied): string {
+  if (instances === 0) return 'No instance is in the scene.';
+  return [
+    `Updated ${updated} of ${count(instances, 'instance')}.`,
+    added > 0 && `Added ${count(added, 'nested object')}.`,
+    kept.length > 0 && `${count(kept.length, 'instance')} kept what was changed on ${kept.length === 1 ? 'it' : 'them'}.`,
+  ].filter(Boolean).join(' ');
+}
+
+/** The objects of a prefab, read again when the library, the scene or the history changes. */
+function usePlacedInstances(prefabId: string, revision: number): PlacedInstance[] | null {
+  const [placed, setPlaced] = useState<PlacedInstance[] | null>(null);
+  const sceneGraph = useEditorStore((s) => s.sceneGraph);
+  const undoDescription = useEditorStore((s) => s.undoDescription);
+  const redoDescription = useEditorStore((s) => s.redoDescription);
+  const transform = useEditorStore((s) => s.primaryTransform);
+  const mode = useEditorStore((s) => s.engineMode);
+  useEffect(() => {
+    // A game moves and changes objects, and Stop puts them back.
+    if (mode !== 'edit') return undefined;
+    let isCurrent = true;
+    const timer = setTimeout(() => {
+      void placedInstances(editor(), prefabId).then((found) => { if (isCurrent) setPlaced(found); });
+    }, READ_DELAY_MS);
+    return () => { isCurrent = false; clearTimeout(timer); };
+  }, [prefabId, revision, sceneGraph, undoDescription, redoDescription, transform, mode]);
+  return placed;
+}
+
+/** One object in the scene, with what is its own. A click selects it. */
+function InstanceRow({ instance: { link, now, overridden } }: { instance: PlacedInstance }) {
+  const selectEntity = useEditorStore((s) => s.selectEntity);
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--sf-border)] bg-[var(--sf-bg-surface)] px-2 py-1 text-xs">
-      <span className="truncate font-mono text-[var(--sf-text-secondary)]" title={instance.instanceId}>
-        {instance.instanceId}
-      </span>
-      <span className="text-[var(--sf-text-secondary)]">
-        {overridden.length === 0 ? 'no overrides' : `overrides: ${overridden.join(', ')}`}
-      </span>
+    <li>
+      <Button variant="ghost" size="sm" className="w-full justify-between gap-2" onClick={() => selectEntity(link.entityId, 'replace')}>
+        <span className="truncate">{now.name}</span>
+        <span className="text-[var(--sf-text-secondary)]">
+          {overridden.length === 0 ? 'follows the prefab' : `own: ${overridden.join(', ')}`}
+        </span>
+      </Button>
     </li>
   );
 }
 
-/** Inspect saved prefab metadata; linked scene mutations remain visibly unavailable. */
+/** Place, nest and update linked prefabs, and see what is different on each one. */
 export function PrefabLibraryPanel() {
   const sourceId = useId();
-  const availabilityId = useId();
+  const childId = useId();
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   useEffect(() => subscribeToPrefabChanges(refresh), [refresh]);
@@ -39,14 +83,29 @@ export function PrefabLibraryPanel() {
     return listAllPrefabs();
   }, [revision]);
   const [selection, setSelection] = useState('');
-  // A deletion must also remove the stale selection, including its link rows.
-  const selectedId = prefabs.find((prefab) => prefab.id === selection)?.id ?? prefabs[0]?.id ?? '';
-  const instances = useMemo(() => {
-    void revision;
-    return selectedId ? getPrefabInstances(selectedId) : [];
-  }, [revision, selectedId]);
+  const [childSelection, setChildSelection] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
+  // A deleted prefab cannot stay selected.
+  const source = prefabs.find((prefab) => prefab.id === selection) ?? prefabs[0];
+  const child = prefabs.find((prefab) => prefab.id === childSelection) ?? prefabs[0];
+  const placed = usePlacedInstances(source?.id ?? '', revision);
+  const primaryId = useEditorStore((s) => s.primaryId);
 
-  if (prefabs.length === 0) {
+  async function run<T>(change: () => PrefabInstanceOpResult<T> | Promise<PrefabInstanceOpResult<T>>, text: (value: T) => string) {
+    setIsBusy(true);
+    try {
+      const done = await change();
+      if (done.ok) showSuccess(text(done.value));
+      else if (done.cycle) showError(`A prefab cannot contain itself: ${done.cycle.map((id) => prefabs.find((prefab) => prefab.id === id)?.name ?? id).join(' → ')}`);
+      else showError(done.error);
+    } catch {
+      showError('The browser has no room to keep the change.');
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  if (!source || !child) {
     return (
       <div className="flex flex-1 items-center justify-center p-4">
         <Card className="w-full border-dashed text-center">
@@ -55,7 +114,7 @@ export function PrefabLibraryPanel() {
             <div className="space-y-1">
               <h3 className="text-sm font-medium">No prefabs yet</h3>
               <p className="text-xs text-[var(--sf-text-secondary)]">
-                Save an entity as a prefab to reuse it as an independent copy.
+                Save an object as a prefab to use it again.
               </p>
             </div>
           </div>
@@ -63,46 +122,53 @@ export function PrefabLibraryPanel() {
       </div>
     );
   }
+  const isBuiltIn = getBuiltInPrefabs().some((prefab) => prefab.id === source.id);
+  const options = prefabs.map((prefab) => ({ value: prefab.id, label: `${prefab.name} (${prefab.category})` }));
   return (
     <div className="flex flex-col gap-3 overflow-y-auto p-2 text-[var(--sf-text-secondary)]">
       <div className="flex flex-col gap-1 text-xs">
-        <label htmlFor={sourceId}>Source prefab</label>
-        <Select
-          className="min-h-[44px] sm:min-h-0"
-          id={sourceId}
-          value={selectedId}
-          onChange={(event) => setSelection(event.target.value)}
-          options={prefabs.map((prefab) => ({
-            value: prefab.id,
-            label: `${prefab.name} (${prefab.category})`,
-          }))}
-        />
+        <label htmlFor={sourceId}>Prefab</label>
+        <Select className="min-h-[44px] sm:min-h-0" id={sourceId} value={source.id} options={options}
+          onChange={(event) => setSelection(event.target.value)} />
       </div>
-      <p id={availabilityId} className="text-xs leading-snug text-[var(--sf-text-secondary)]">
-        Linked placement, nesting, and propagation are not available yet. Existing prefabs can still be placed as independent copies.
-      </p>
-      <div className="flex flex-wrap gap-2" aria-describedby={availabilityId}>
-        {['Add Linked Instance', 'Nest', 'Apply to Instances'].map((label) => (
-          <Button
-            key={label}
-            type="button"
-            disabled
-            aria-describedby={availabilityId}
-            title="Linked prefab editing is not available yet"
-            variant="outline"
-            size="sm"
-          >
-            {label}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={isBusy}
+          onClick={() => void run(() => placePrefabInstance(editor(), source.id), () => `Placed ${source.name}. It follows the prefab.`)}>
+          Place linked
+        </Button>
+        <Button size="sm" variant="outline" disabled={isBusy}
+          onClick={() => void run(() => applyPrefab(editor(), source.id), appliedText)}>
+          Update instances
+        </Button>
+        {!isBuiltIn && (
+          <Button size="sm" variant="outline" disabled={isBusy || !primaryId}
+            title={primaryId ? 'Make the prefab like the selected object, and update its instances' : 'Select an object first'}
+            onClick={() => void run(() => applyPrefab(editor(), source.id, primaryId ?? undefined), (done) => `${source.name} is like the selected object now. ${appliedText(done)}`)}>
+            Update from selected
           </Button>
-        ))}
+        )}
       </div>
-      <div className="flex flex-col gap-1">
-        <span className="text-xs">Saved links ({instances.length})</span>
-        <p className="text-xs text-[var(--sf-text-secondary)]">Saved links describe prefab metadata; they do not confirm that an entity is placed in the scene.</p>
-        {instances.length === 0 ? (
-          <p className="text-xs text-[var(--sf-text-secondary)]">No saved links for this prefab.</p>
-        ) : (
-          <ul className="flex flex-col gap-1">{instances.map((instance) => <InstanceRow key={instance.instanceId} instance={instance} />)}</ul>
+      {isBuiltIn ? (
+        <p className="text-xs">A built-in prefab cannot be changed. Save an object as a prefab of your own to nest others in it.</p>
+      ) : (
+        <div className="flex flex-col gap-1 text-xs">
+          <label htmlFor={childId}>Nest inside {source.name}</label>
+          <div className="flex gap-2">
+            <Select className="min-h-[44px] sm:min-h-0" id={childId} value={child.id} options={options}
+              onChange={(event) => setChildSelection(event.target.value)} />
+            <Button size="sm" variant="outline" disabled={isBusy}
+              onClick={() => void run(() => addNestedPrefab(source.id, child.id), () => `${child.name} is in ${source.name}. Update the instances to add it to them.`)}>
+              Nest
+            </Button>
+          </div>
+        </div>
+      )}
+      <div className="flex flex-col gap-1 text-xs">
+        <span>In the scene{placed ? ` (${placed.length})` : ''}</span>
+        {!placed && <p>The scene is not ready.</p>}
+        {placed?.length === 0 && <p>No linked instance of this prefab.</p>}
+        {placed && placed.length > 0 && (
+          <ul className="flex flex-col gap-1">{placed.map((instance) => <InstanceRow key={instance.link.instanceId} instance={instance} />)}</ul>
         )}
       </div>
     </div>

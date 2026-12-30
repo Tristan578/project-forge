@@ -55,11 +55,11 @@ The entity's position in the prefab snapshot is used as the default spawn positi
 
 ## Linked Instances
 
-A linked instance keeps following its prefab. The assistant places one with `create_prefab_instance`.
+A linked instance keeps following its prefab. Open **Assets > Prefabs**, pick a prefab and press **Place linked**, or ask the assistant (`create_prefab_instance`). The list under it shows every instance in the scene and what is different on it. Click one to select it.
 
-- **Update**: `apply_prefab_to_instances` makes every linked instance in the scene like the prefab again. With `fromEntityId`, the prefab first becomes like that object.
+- **Update**: change one instance, keep it selected and press **Update from selected**. The prefab becomes like it, and the other instances follow. **Update instances** only makes them follow the prefab as it is. The assistant does both with `apply_prefab_to_instances`.
 - **Overrides stay**: whatever you change on an instance (its material, script, size and so on) is yours and is not touched by an update. Each instance also keeps its own position.
-- **Nesting**: `nest_prefab` puts a prefab into another one. Every instance of the parent has one inside. A prefab that would contain itself, at any depth, is refused.
+- **Nesting**: **Nest** (`nest_prefab`) puts a prefab into another one. Every instance of the parent has one inside. A prefab that would contain itself, at any depth, is refused.
 - **Undo**: placing an instance, or updating all of them, is one step. Undo does not change the saved prefab back.
 - **Saving**: links and overrides are saved with the scene.
 
