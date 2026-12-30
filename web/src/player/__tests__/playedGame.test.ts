@@ -33,7 +33,11 @@ const SCENE = {
     { entityId: 'cam', name: 'Camera', activeGameCamera: true, gameCameraData: { mode: { ThirdPersonFollow: { offset: [0, 2, -5], damping: 5 } }, target_entity: 'hero' } },
   ],
 };
-const inputState = { pressed: {}, justPressed: {}, justReleased: {}, axes: {} };
+const inputState = {
+  pressed: {}, justPressed: {}, justReleased: {}, axes: {},
+  // #10207
+  pointer: { position: [30, 40], pressed: [true, false, false], screenToWorld: [[-90, 70], [0.5, 0], [0, -0.5]] },
+};
 const at = (x: number) => ({ position: [x, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] });
 const engine = { handle_command: vi.fn((_command: string, _payload: unknown): unknown => ({ success: true })) };
 const sent = (command: string) => engine.handle_command.mock.calls.filter(([name]) => name === command).map(([, payload]) => payload);

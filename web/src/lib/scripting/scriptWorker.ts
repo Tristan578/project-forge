@@ -73,7 +73,15 @@ interface InputState {
     justReleased: Record<string, boolean>;
     axes: Record<string, number>;
   }>;
+  /** `PointerState` in `engine/src/core/input.rs`. */
+  pointer?: {
+    position: [number, number] | null;
+    pressed: [boolean, boolean, boolean];
+    screenToWorld: [corner: [number, number], right: [number, number], down: [number, number]] | null;
+  };
 }
+
+const MOUSE_BUTTONS = ['left', 'middle', 'right'];
 
 interface EngineCommand {
   cmd: string;
@@ -661,6 +669,11 @@ function buildForgeApi(scriptEntityId: string) {
       justPressed: (action: string, player?: number) => !!slotInput(player).justPressed[action],
       justReleased: (action: string, player?: number) => !!slotInput(player).justReleased[action],
       getAxis: (action: string, player?: number) => slotInput(player).axes[action] ?? 0,
+      getMousePosition: () => {
+        const position = currentInput.pointer?.position;
+        return position ? { x: position[0], y: position[1] } : null;
+      },
+      isMousePressed: (button = 'left') => currentInput.pointer?.pressed[MOUSE_BUTTONS.indexOf(button)] ?? false,
       isTouchDevice: () => {
         // Touch capability is derived from the main thread's init message.
         // Workers cannot reliably access navigator.maxTouchPoints — it may be
@@ -1273,6 +1286,12 @@ function buildForgeApi(scriptEntityId: string) {
       },
       setProperty: (property: string, value: number) => {
         (self as unknown as Worker).postMessage({ type: 'camera_set_property', property, value });
+      },
+      screenToWorld: (x: number, y: number) => {
+        const basis = currentInput.pointer?.screenToWorld;
+        if (!basis || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+        const [corner, right, down] = basis;
+        return { x: corner[0] + right[0] * x + down[0] * y, y: corner[1] + right[1] * x + down[1] * y };
       },
     },
 

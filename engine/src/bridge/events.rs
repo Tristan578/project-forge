@@ -713,6 +713,7 @@ pub fn emit_play_tick_delta(
         axes: std::collections::HashMap<String, f32>,
         #[serde(skip_serializing_if = "std::collections::HashMap::is_empty")]
         players: std::collections::HashMap<u8, PlayerInputSlotPayload>,
+        pointer: crate::core::input::PointerState,
     }
 
     let mut changed_entities = std::collections::HashMap::new();
@@ -737,6 +738,7 @@ pub fn emit_play_tick_delta(
         just_released: input_state.actions.iter().map(|(k, v)| (k.clone(), v.just_released)).collect(),
         axes: input_state.actions.iter().map(|(k, v)| (k.clone(), v.axis_value)).collect(),
         players: build_player_input_slots(input_state),
+        pointer: input_state.pointer.clone(),
     };
 
     emit_event("PLAY_TICK_DELTA", &PlayTickDeltaPayload {

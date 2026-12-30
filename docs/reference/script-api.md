@@ -90,6 +90,8 @@ While scripts are busy, no further update is sent. The next one has the time and
 | `forge.input.justPressed(action)` | `boolean` | Was action pressed this frame? |
 | `forge.input.justReleased(action)` | `boolean` | Was action released this frame? |
 | `forge.input.getAxis(action)` | `number` | Axis value (−1 to 1) |
+| `forge.input.getMousePosition()` | `{ x, y } \| null` | Where the mouse is, in pixels from the game's top left corner. `null` while it is not over the game, and on a touch screen |
+| `forge.input.isMousePressed(button?)` | `boolean` | Is `'left'` (the default), `'middle'` or `'right'` down this frame? |
 | `forge.input.isTouchDevice()` | `boolean` | Does the current device support touch? |
 | `forge.input.vibrate(pattern)` | `void` | Trigger haptic feedback (vibration pattern in ms) |
 
@@ -362,6 +364,7 @@ A screen can show text of up to 1,000 characters, a number, `true` or `false`, o
 | `forge.camera.shake(intensity, duration)` | `void` | Trigger camera shake |
 | `forge.camera.getMode()` | `string` | Current camera mode |
 | `forge.camera.setProperty(property, value)` | `void` | Set a camera property |
+| `forge.camera.screenToWorld(x, y)` | `{ x, y } \| null` | The point of a 2D world at a point of the screen. `null` in a 3D game, where that point is a whole line |
 
 ## forge.dialogue
 

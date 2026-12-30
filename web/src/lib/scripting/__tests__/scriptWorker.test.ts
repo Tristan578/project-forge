@@ -589,6 +589,35 @@ describe('scriptWorker', () => {
     expect(logs).toContain('0.75');
   });
 
+  it('finds the mouse on the screen and in the world, and never where it was before (#10207)', async () => {
+    const handler = await setupWorker();
+    const code = `function onUpdate() {
+      const mouse = forge.input.getMousePosition();
+      forge.log(JSON.stringify([
+        mouse, mouse && forge.camera.screenToWorld(mouse.x, mouse.y), forge.camera.screenToWorld(NaN, 0),
+        forge.input.isMousePressed(), forge.input.isMousePressed("right"), forge.input.isMousePressed("fourth"),
+      ]));
+    }`;
+    await handler(initMsg([{ entityId: 'e1', enabled: true, source: code }]));
+    const seen = async (pointer?: object) => {
+      mockPostMessage.mockClear();
+      await handler({ data: {
+        type: 'tick', dt: 0.016, elapsed: 1, entities: {}, entityInfos: {},
+        inputState: { pressed: {}, justPressed: {}, justReleased: {}, axes: {}, pointer },
+      } } as MessageEvent);
+      return JSON.parse(mockPostMessage.mock.calls.find((c) => c[0]?.type === 'log')![0].message) as unknown[];
+    };
+    // A camera that is turned a quarter to the left, at half a unit for each pixel.
+    const screenToWorld = [[60, -80], [0, 0.5], [0.5, 0]];
+    expect(await seen({ position: [200, 100], pressed: [false, false, true], screenToWorld }))
+      .toEqual([{ x: 200, y: 100 }, { x: 110, y: 20 }, null, false, true, false]);
+    expect(await seen({ position: [0, 0], pressed: [true, false, false], screenToWorld: null }))
+      .toEqual([{ x: 0, y: 0 }, null, null, true, false, false]);
+    expect(await seen({ position: null, pressed: [false, false, false], screenToWorld }))
+      .toEqual([null, null, null, false, false, false]);
+    expect(await seen()).toEqual([null, null, null, false, false, false]);
+  });
+
   it('forge.input.getAxis returns 0 for unset axis', async () => {
     const handler = await setupWorker();
     const code = 'function onStart() { forge.log(forge.input.getAxis("nonexistent").toString()); }';
