@@ -271,8 +271,9 @@ pub enum TooDetailed {
     Crossings,
 }
 
-/// A cut blocks the tab, and a browser offers to close it after some seconds. The time
-/// depends on the shapes. The slowest in V8 were two finer balls: 9 s for Intersect at
+/// A cut takes a part of each frame until it is done (`core::slow_cut`), so the author waits at
+/// least a third longer than the times here, which are for the work alone. They
+/// depend on the shapes. The slowest in V8 were two finer balls: 9 s for Intersect at
 /// 2,976 faces, but 25 s for Subtract and 18 s for Union at 3,940. The limit lets any two
 /// shapes of the Add menu through: two rings have 3,072 faces and take 1 s.
 const MAX_FACES: usize = 3_100;
@@ -299,8 +300,8 @@ fn too_detailed(near_a: &[CsgPolygon<()>], near_b: &[CsgPolygon<()>]) -> Option<
 }
 
 /// From here on a cut can take a second or more in the browser, and the author is told
-/// first (`core::slow_cut`). Measured with the real engine in Chrome: two balls of the Add
-/// menu, 1,608 faces, block the tab for 0.6 to 0.9 s, and for 1.6 to 4.3 s at five times the
+/// first (`core::slow_cut`). The work alone, measured with the real engine in Chrome: two balls
+/// of the Add menu, 1,608 faces, take 0.6 to 0.9 s, and 1.6 to 4.3 s at five times the
 /// size. Two rings, 2,900 faces, take 0.1 to 0.6 s.
 const FACES_WORTH_A_MESSAGE: usize = 1_000;
 

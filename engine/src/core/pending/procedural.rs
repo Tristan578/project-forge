@@ -15,6 +15,8 @@ pub struct CsgRequest {
     /// Echoed on the event that answers this request.
     pub request_id: Option<String>,
     pub announcement: crate::core::slow_cut::Announcement,
+    /// The work, once it has started. It goes on in the next frames.
+    pub running: Option<crate::core::slow_cut::RunningCut>,
 }
 
 #[derive(Debug, Clone)]
@@ -183,6 +185,7 @@ mod tests {
             result_name: None,
             request_id: Some(id.into()),
             announcement: Default::default(),
+            running: None,
         };
         for mode in [EngineMode::Play, EngineMode::Paused] {
             let mut pending = PendingCommands::default();

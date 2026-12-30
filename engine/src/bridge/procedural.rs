@@ -161,39 +161,56 @@ pub(super) fn apply_csg_requests(
         }
         let (Some(a_mesh), Some(b_mesh)) = (a_shape, b_shape) else { continue };
 
-        // 3. Convert to csgrs format (world space)
-        let convert = |mesh, entity, name: &EntityName| {
-            core::csg::bevy_mesh_to_csg(mesh, &hierarchy.world_transform(entity))
-                .map_err(|e| {
-                    tracing::warn!("CSG: {e}");
-                    core::mesh_refusals::unusable_shape(&name.0)
-                })
-        };
-        let (csg_a, csg_b) = match (convert(a_mesh, a_entity, a_name), convert(b_mesh, b_entity, b_name)) {
-            (Ok(a), Ok(b)) => (a, b),
-            (Err(reason), _) | (_, Err(reason)) => {
-                refuse(&reason);
-                continue;
+        // 3. Convert to csgrs format (world space), and start. A slow one starts when the author
+        // can read that it does.
+        let place = |entity| hierarchy.world_transform(entity);
+        let mesh_of = |mesh: Option<&Mesh3d>| mesh.map_or_else(AssetId::default, |handle| handle.0.id());
+        let originals = [(mesh_of(a_mesh3d), place(a_entity)), (mesh_of(b_mesh3d), place(b_entity))];
+        let mut running = if let Some(running) = request.running.take() {
+            running
+        } else {
+            let convert = |mesh, entity, name: &EntityName| {
+                core::csg::bevy_mesh_to_csg(mesh, &place(entity))
+                    .map_err(|e| {
+                        tracing::warn!("CSG: {e}");
+                        core::mesh_refusals::unusable_shape(&name.0)
+                    })
+            };
+            let (csg_a, csg_b) = match (convert(a_mesh, a_entity, a_name), convert(b_mesh, b_entity, b_name)) {
+                (Ok(a), Ok(b)) => (a, b),
+                (Err(reason), _) | (_, Err(reason)) => {
+                    refuse(&reason);
+                    continue;
+                }
+            };
+            if request.announcement.is_needed(now, || core::csg::takes_long(&csg_a, &csg_b, operation_name)) {
+                let message = core::mesh_refusals::working(operation_name, &a_name.0, &b_name.0);
+                events::emit_csg_started(&message, request.request_id.as_deref());
+                requests.push_front(request);
+                break;
+            }
+            match core::csg::start_csg(&csg_a, &csg_b, operation_name) {
+                Ok(cut) => core::slow_cut::RunningCut::new(cut, originals),
+                Err(reason) => {
+                    refuse(&core::mesh_refusals::too_detailed(&a_name.0, &b_name.0, &reason));
+                    continue;
+                }
             }
         };
+        if running.is_outdated(originals) {
+            refuse(core::mesh_refusals::CHANGED);
+            continue;
+        }
 
-        // 4. Perform CSG operation. A slow one starts when the author can read that it does.
-        if request.announcement.is_needed(now, || core::csg::takes_long(&csg_a, &csg_b, operation_name)) {
-            let message = core::mesh_refusals::working(operation_name, &a_name.0, &b_name.0);
-            events::emit_csg_started(&message, request.request_id.as_deref());
+        // 4. Perform CSG operation, a part of it in each frame.
+        if !running.work() {
+            request.running = Some(running);
             requests.push_front(request);
             break;
         }
-        let result_csg = match core::csg::perform_csg(&csg_a, &csg_b, operation_name) {
-            Ok(result) => result,
-            Err(reason) => {
-                refuse(&core::mesh_refusals::too_detailed(&a_name.0, &b_name.0, &reason));
-                continue;
-            }
-        };
 
         // 5. Convert result back to Bevy Mesh. It fails only when nothing is left.
-        let Ok((result_mesh, mesh_data)) = core::csg::csg_to_bevy_mesh(&result_csg) else {
+        let Ok((result_mesh, mesh_data)) = core::csg::csg_to_bevy_mesh(&core::csg::from_faces(&running.result())) else {
             refuse(&core::mesh_refusals::empty_result(operation_name, &a_name.0, &b_name.0));
             continue;
         };
