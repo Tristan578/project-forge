@@ -2323,7 +2323,7 @@ jobs:
       # engine, which is where a new command comes from. They all use one helper.
       - name: Compare the engine's commands with the lists in web
         working-directory: web
-        run: npx vitest run $(grep -rl --include='*.test.ts' engineCommandArms src)
+        run: grep -rlZ --include='*.test.ts' engineCommandArms src | xargs -0 npx vitest run
 
       # --- WASM (WebGL2 only) -------------------------------------------------
       # SwiftShader cannot drive WebGPU, so we build ONLY the webgl2 variant —

@@ -427,7 +427,7 @@ assert_output "a new engine command fires engine" "engine/src/core/commands/scen
 assert_output "…and not web, so Web Tests does not see it" "engine/src/core/commands/scene.rs" web false
 smoke_job="$(awk '/^  test-e2e-engine-smoke:$/{f=1; print; next} f && /^  [a-z]/{exit} f' "$CI_YML")"
 if grep -qF "needs.ci-gate.outputs.needs-engine == 'true'" <<<"$smoke_job" \
-  && grep -qxF "        run: npx vitest run \$(grep -rl --include='*.test.ts' engineCommandArms src)" <<<"$smoke_job"; then
+  && grep -qxF "        run: grep -rlZ --include='*.test.ts' engineCommandArms src | xargs -0 npx vitest run" <<<"$smoke_job"; then
   pass "the engine smoke gate runs the tests that compare the commands"
 else
   fail "the engine smoke gate does not run the tests that compare the engine's commands with the web lists"
