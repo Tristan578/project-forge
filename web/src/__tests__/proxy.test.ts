@@ -400,10 +400,12 @@ describe('exposes exactly one route under /api/play (#10560)', () => {
   const playDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../app/api/play');
   const isPublic = createRouteMatcher(buildPublicRoutes({ includeDev: false }));
 
-  const routes = readdirSync(playDir, { recursive: true, encoding: 'utf8' })
+  // As Next.js reads them: any script extension, and route groups `(x)` are not in the address.
+  const routesOf = (files: string[]) => files
     .map((file) => file.replaceAll('\\', '/'))
-    .filter((file) => /(^|\/)route\.tsx?$/.test(file))
-    .map((file) => file.replace(/\/?route\.tsx?$/, ''));
+    .filter((file) => /(^|\/)route\.[jt]sx?$/.test(file))
+    .map((file) => file.split('/').slice(0, -1).filter((part) => !/^\(.*\)$/.test(part)).join('/'));
+  const routes = routesOf(readdirSync(playDir, { recursive: true, encoding: 'utf8' }));
 
   it('finds the routes it is meant to check (vacuity guard)', () => {
     expect(routes).toEqual(expect.arrayContaining(['[userId]/[slug]', '[userId]/[slug]/remix']));
@@ -412,6 +414,17 @@ describe('exposes exactly one route under /api/play (#10560)', () => {
   it('is only the published game itself', () => {
     const open = routes.filter((route) => isPublic(reqFor(`/api/play/${route.replace(/\[(\w+)\]/g, '$1')}`)));
     expect(open).toEqual(['[userId]/[slug]']);
+  });
+
+  it('would see one in a route group or in a JavaScript file (#10567)', () => {
+    expect(routesOf(['(open)/[userId]/[slug]/route.js', '[userId]\\(a)\\[slug]\\route.tsx', '[userId]/[slug]/route.test.ts']))
+      .toEqual(['[userId]/[slug]', '[userId]/[slug]']);
+  });
+
+  // The proxy goes by the address alone, so another method would be open to everyone too.
+  it('answers GET only (#10567)', async () => {
+    const route = await import('../app/api/play/[userId]/[slug]/route');
+    expect(Object.keys(route).filter((name) => /^[A-Z]+$/.test(name))).toEqual(['GET']);
   });
 });
 

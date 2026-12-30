@@ -7,11 +7,11 @@ import { test, expect } from '@playwright/test';
  * request context (no browser or WASM build needed).
  *
  * The CI env (`next start`, SKIP_ENV_VALIDATION=true, no DATABASE_URL / Clerk)
- * has NO seeded DB, so DB-backed reads return 404 (game not found) OR 500 (DB
- * unavailable) — assertions tolerate both and never assert a 200 happy path.
+ * has no session and a proxy that lets everyone through, so the route itself has
+ * to refuse whatever would read the DB (#10567).
  *
  * The POST validation branches (invalid JSON, missing name, missing/over-long
- * playerName, non-finite score) all run BEFORE resolvePublishedGame, so they
+ * playerName, non-finite score) all run BEFORE the session check, so they
  * are deterministic in CI regardless of DB state. They are the load-bearing
  * regression coverage: a broken validation branch turns this spec red instead
  * of shipping silently.
@@ -31,13 +31,10 @@ test.describe('Leaderboard API @api', () => {
   // GET — fetch scores
   // -------------------------------------------------------------------------
   test.describe('GET leaderboard', () => {
-    test('unknown game returns 404 (or 500 when DB unavailable)', async ({ request }) => {
+    test('without a session returns 401', async ({ request }) => {
       const response = await request.get(LEADERBOARD_PATH, { maxRedirects: 0 });
-      // No seeded game in CI -> resolvePublishedGame returns null (404), or the
-      // DB itself is unavailable (500), or 429 if the per-IP rate limiter (checked
-      // before game resolution) trips. Never a 200 with real data.
-      expect([404, 429, 500]).toContain(response.status());
-      expect(response.status()).not.toBe(200);
+      // 429 if the per-IP rate limiter, which comes first, trips.
+      expect([401, 429]).toContain(response.status());
     });
 
     test('responds as JSON, not an HTML error page', async ({ request }) => {
@@ -141,20 +138,17 @@ test.describe('Leaderboard API @api', () => {
   });
 
   // -------------------------------------------------------------------------
-  // POST — well-formed body against an unknown game. Validation passes, then
-  // resolvePublishedGame returns null (404) or the DB is unavailable (500).
+  // POST — well-formed body without a session. Validation passes, then the
+  // session check refuses it.
   // -------------------------------------------------------------------------
-  test.describe('POST against unknown game', () => {
-    test('well-formed submission to unknown game returns 404 (or 500)', async ({ request }) => {
+  test.describe('POST without a session', () => {
+    test('well-formed submission returns 401', async ({ request }) => {
       const response = await request.post(LEADERBOARD_PATH, {
         data: { name: 'default', playerName: 'Ada', score: 100 },
         maxRedirects: 0,
       });
-      // Validation passed; game lookup fails -> 404, or DB down -> 500, or 429 if
-      // the per-IP rate limiter (checked first) trips. Never a 201 created in a
-      // DB-less CI env.
-      expect([404, 429, 500]).toContain(response.status());
-      expect(response.status()).not.toBe(201);
+      // 429 if the per-IP rate limiter, which comes first, trips.
+      expect([401, 429]).toContain(response.status());
     });
   });
 });

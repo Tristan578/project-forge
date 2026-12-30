@@ -105,11 +105,14 @@ async function GET_impl(
       return gameNotFound();
     }
 
-    // Increment play count (fire-and-forget)
-    queryWithResilience(() => getDb().update(publishedGames)
-      .set({ playCount: sql`${publishedGames.playCount} + 1` })
-      .where(eq(publishedGames.id, game.id)))
-      .then(() => {})
+    // Once a day for each address, because the count orders the gallery (#10567). Fire-and-forget.
+    rateLimitPublicRoute(req, `play-count:${game.id}`, 1, 24 * 60 * 60 * 1000)
+      .then(async (counted) => {
+        if (counted) return;
+        await queryWithResilience(() => getDb().update(publishedGames)
+          .set({ playCount: sql`${publishedGames.playCount} + 1` })
+          .where(eq(publishedGames.id, game.id)));
+      })
       .catch(() => {});
 
     const areScriptsOn = await arePublishedScriptsOn();

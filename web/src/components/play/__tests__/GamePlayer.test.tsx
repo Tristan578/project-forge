@@ -226,6 +226,15 @@ describe('GamePlayer', () => {
     expect(screen.queryAllByRole('button', { name: 'Reload the page' })).toHaveLength(count);
   });
 
+  it('loads the page again when "Reload the page" is pressed (#10567)', async () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, json: () => Promise.resolve({ error: 'Too many requests.' }) });
+    render(<GamePlayer userId="user-1" slug="some-game" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload the page' }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it('shows network error message on fetch exception', async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error('Network failure'));
     render(<GamePlayer userId="user-1" slug="some-game" />);
