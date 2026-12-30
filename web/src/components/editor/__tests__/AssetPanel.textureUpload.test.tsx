@@ -330,6 +330,7 @@ describe('AssetPanel texture upload (#10396)', () => {
     it('picked: a thrown importAudio is reported as an import failure, and the next audio file still imports', async () => {
       const importAudio = vi.fn((_base64: string, name: string) => {
         if (name === 'bad.mp3') throw new Error('audio graph not ready');
+        return { success: true };
       });
       setupStore({ importAudio });
       const { container } = render(<AssetPanel />);

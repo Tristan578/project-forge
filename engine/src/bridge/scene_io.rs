@@ -708,19 +708,22 @@ pub(super) fn apply_gltf_import(
     use base64::Engine as _;
 
     for request in pending.gltf_import_requests.drain(..) {
-        // Guard against excessively large glTF payloads (base64 overhead ~1.33x,
-        // so 50MB decoded ≈ 67.5MB base64).
-        if request.data_base64.len() > MAX_GLTF_BASE64_LEN {
-            tracing::error!(
-                "glTF import rejected: base64 payload {} bytes exceeds 50MB limit",
-                request.data_base64.len()
-            );
-            continue;
-        }
-
         let asset_id = crate::core::asset_manager::resolve_import_asset_id(
             request.asset_id.as_deref(),
         );
+        // `import_gltf` has answered already, so the editor learns of a failure here only
+        // from the event (#10409).
+        let fail = |reason: &str| {
+            tracing::error!("glTF import of '{}' rejected: {}", request.name, reason);
+            events::emit_asset_import_failed(&asset_id, &request.name, "gltf_model", reason);
+        };
+        // Guard against excessively large glTF payloads (base64 overhead ~1.33x,
+        // so 50MB decoded ≈ 67.5MB base64).
+        if request.data_base64.len() > MAX_GLTF_BASE64_LEN {
+            fail("the file is larger than the 50 MB limit");
+            continue;
+        }
+
         let file_size = request.data_base64.len() as u64;
 
         // Parse data URL prefix if present: "data:model/gltf-binary;base64,AAAA..."
@@ -734,7 +737,7 @@ pub(super) fn apply_gltf_import(
         let bytes = match base64::engine::general_purpose::STANDARD.decode(raw_base64) {
             Ok(b) => crate::core::gltf_file::with_known_image_types(b),
             Err(e) => {
-                tracing::warn!("Failed to decode base64 glTF data: {}", e);
+                fail(&format!("its data is not valid base64 ({e})"));
                 continue;
             }
         };
@@ -743,7 +746,7 @@ pub(super) fn apply_gltf_import(
         // queued; repeated on the decoded bytes so no other producer that
         // reaches this queue gets past it (#10396).
         if let Err(refusal) = asset_import_guard::inspect_gltf_bytes(&bytes) {
-            tracing::error!("glTF import rejected: {}", refusal);
+            fail(&refusal.to_string());
             continue;
         }
 
@@ -915,6 +918,9 @@ pub(super) fn apply_gltf_scene_spawn(
             root.with_child((WorldAssetRoot(scene_handle), Transform::default()));
             root.insert(GltfSceneSpawned);
         });
+        if let Some(asset_ref) = asset_ref {
+            events::emit_model_shown(&asset_ref.asset_id);
+        }
 
         tracing::info!("Spawned glTF scene for entity: {}", eid.0);
     }
@@ -972,7 +978,13 @@ pub(super) fn apply_texture_load(
                 request.slot,
                 reason
             );
-            events::emit_texture_load_error(&request.name, &request.entity_id, &request.slot, reason);
+            events::emit_texture_load_error(
+                request.asset_id.as_deref(),
+                &request.name,
+                &request.entity_id,
+                &request.slot,
+                reason,
+            );
         };
 
         // Guard against excessively large texture payloads (base64 overhead ~1.33x,
@@ -1187,15 +1199,19 @@ pub(super) fn apply_audio_import(
     use crate::core::asset_manager::{AssetKind, AssetMetadata, AssetSource};
 
     for request in pending.audio_import_requests.drain(..) {
-        let Some(file_size) =
-            crate::core::asset_manager::decoded_base64_size(&request.data_base64)
-        else {
-            tracing::error!("Audio import rejected: invalid base64 payload");
-            continue;
-        };
         let asset_id = crate::core::asset_manager::resolve_import_asset_id(
             request.asset_id.as_deref(),
         );
+        let fail = |reason: &str| {
+            tracing::error!("Audio import of '{}' rejected: {}", request.name, reason);
+            events::emit_asset_import_failed(&asset_id, &request.name, "audio", reason);
+        };
+        let Some(file_size) =
+            crate::core::asset_manager::decoded_base64_size(&request.data_base64)
+        else {
+            fail("its data is not valid base64");
+            continue;
+        };
 
         asset_registry.assets.insert(
             asset_id.clone(),

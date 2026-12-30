@@ -248,11 +248,11 @@ export async function ingestImportedAudioAsset(
   assetId: string,
   name: string,
   getEntityAudio: () => Record<string, AudioData>
-): Promise<void> {
+): Promise<boolean> {
   const data = takeAudioImport(name);
   // No queued bytes is the normal case for an asset the engine reports but JS
   // never imported — a scene load, say. Nothing to decode, nothing to warn about.
-  if (!data) return;
+  if (!data) return true;
 
   registerImportedAudioAsset(assetId, name);
   try {
@@ -261,9 +261,10 @@ export async function ingestImportedAudioAsset(
     // `loadBuffer` has already logged the decode failure with the asset id.
     // Rethrowing here would surface as an unhandled rejection in the event
     // handler that has no way to act on it.
-    return;
+    return false;
   }
   syncEntitiesUsingAudioAsset(assetId, getEntityAudio());
+  return true;
 }
 
 /**

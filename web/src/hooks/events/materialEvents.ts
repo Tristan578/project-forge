@@ -5,6 +5,7 @@
 import { useEditorStore, type MaterialData, type EnvironmentData, type PostProcessingData } from '@/stores/editorStore';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
+import { settlePlacement } from '@/lib/engine/placement';
 import { modelUnusable } from '@/lib/assets/projectAssets';
 import { showInfo, showPersistentError } from '@/lib/toast';
 import { modelLoadFailureMessage, textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
@@ -78,10 +79,11 @@ export function handleMaterialEvent(
       // The engine accepted the texture, then could not apply it a frame
       // later (#10399). Shown, not only logged, so the person knows the
       // texture did not take; persistent like a refusal, deduped per file.
-      const payload = castPayload<{ name: string; entityId: string; slot: string; reason: string }>(data);
+      const payload = castPayload<{ assetId: string | null; name: string; entityId: string; slot: string; reason: string }>(data);
       showPersistentError(textureApplyFailureMessage(payload.name, payload.reason), {
         id: `load_texture-failed:${payload.name}`,
       });
+      if (payload.assetId) settlePlacement(payload.assetId, payload.reason);
       return true;
     }
 
@@ -93,6 +95,12 @@ export function handleMaterialEvent(
         id: `model-load-failed:${payload.name}`,
       });
       modelUnusable(payload.assetId, payload.reason, payload.name);
+      settlePlacement(payload.assetId, payload.reason);
+      return true;
+    }
+
+    case 'MODEL_SHOWN': {
+      settlePlacement(castPayload<{ assetId: string }>(data).assetId);
       return true;
     }
 

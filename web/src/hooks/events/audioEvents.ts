@@ -4,7 +4,10 @@
 
 import { assetPresent, forgetAsset, restoreFailed } from '@/lib/assets/projectAssets';
 import { useEditorStore, type ScriptData, type AudioData, type AudioBusDef, type ReverbZoneData, type ReverbShape, type InputBinding, type InputPreset, type AssetMetadata } from '@/stores/editorStore';
-import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
+import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance, takeAudioImport } from '@/lib/audio/entityAudioGraph';
+import { settlePlacement } from '@/lib/engine/placement';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
+import { showPersistentError } from '@/lib/toast';
 import { castPayload, type SetFn, type GetFn } from './types';
 
 export function handleAudioEvent(
@@ -224,8 +227,22 @@ export function handleAudioEvent(
           payload.assetId,
           payload.name,
           () => useEditorStore.getState().entityAudio
-        );
+        ).then((playable) => settlePlacement(payload.assetId, playable ? undefined : 'the browser cannot play this sound'));
+      } else if (payload.kind === 'texture') {
+        settlePlacement(payload.assetId);
       }
+      // A model is only read from here on: MODEL_SHOWN or MODEL_LOAD_FAILED follows.
+      return true;
+    }
+
+    case 'ASSET_IMPORT_FAILED': {
+      const payload = castPayload<{ assetId: string; name: string; kind: string; reason: string }>(data);
+      // Its bytes must not be taken for the next sound of the same name.
+      if (payload.kind === 'audio') takeAudioImport(payload.name);
+      showPersistentError(`"${boundDisplayName(payload.name)}" was not imported: ${payload.reason}`, {
+        id: `import-failed:${payload.name}`,
+      });
+      settlePlacement(payload.assetId, payload.reason);
       return true;
     }
 

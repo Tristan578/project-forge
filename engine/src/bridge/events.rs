@@ -302,9 +302,11 @@ pub fn emit_asset_imported(asset_id: &str, name: &str, kind: &str, file_size: u6
 /// decodes the image and assigns it a frame later, so a failure there - data
 /// that is not base64, an image that does not decode, a target with no sprite
 /// or material, a slot that does not exist - reaches the editor only through
-/// this event, which it shows naming the file.
-pub fn emit_texture_load_error(name: &str, entity_id: &str, slot: &str, reason: &str) {
+/// this event, which it shows naming the file. `asset_id` is the caller's own, if
+/// it gave one: names repeat, so only the id says which request this answers (#10409).
+pub fn emit_texture_load_error(asset_id: Option<&str>, name: &str, entity_id: &str, slot: &str, reason: &str) {
     emit_event("TEXTURE_LOAD_ERROR", &serde_json::json!({
+        "assetId": asset_id,
         "name": name,
         "entityId": entity_id,
         "slot": slot,
@@ -318,6 +320,21 @@ pub fn emit_model_load_failed(asset: &crate::core::asset_manager::AssetRef, reas
     emit_event("MODEL_LOAD_FAILED", &serde_json::json!({
         "assetId": asset.asset_id,
         "name": asset.asset_name,
+        "reason": reason,
+    }));
+}
+
+/// An object now shows this model. `ASSET_IMPORTED` comes before the model is loaded (#10409).
+pub fn emit_model_shown(asset_id: &str) {
+    emit_event("MODEL_SHOWN", &serde_json::json!({ "assetId": asset_id }));
+}
+
+/// A model or sound that was queued, and then not imported: nothing of it is in the scene.
+pub fn emit_asset_import_failed(asset_id: &str, name: &str, kind: &str, reason: &str) {
+    emit_event("ASSET_IMPORT_FAILED", &serde_json::json!({
+        "assetId": asset_id,
+        "name": name,
+        "kind": kind,
         "reason": reason,
     }));
 }

@@ -28,9 +28,12 @@ vi.mock('@/lib/audio/audioManager', () => ({
 // store, and the graph has its own suite.
 vi.mock('@/lib/audio/entityAudioGraph', () => ({
   syncEntityAudioInstance: vi.fn(),
-  ingestImportedAudioAsset: vi.fn(),
+  ingestImportedAudioAsset: vi.fn(async () => true),
+  takeAudioImport: vi.fn(),
   forgetImportedAudioAsset: vi.fn(),
 }));
+
+vi.mock('@/lib/toast', () => ({ showPersistentError: vi.fn() }));
 
 vi.mock('@/lib/assets/projectAssets', () => ({ assetPresent: vi.fn(), forgetAsset: vi.fn(), restoreFailed: vi.fn() }));
 
@@ -42,7 +45,10 @@ import {
   syncEntityAudioInstance,
   ingestImportedAudioAsset,
   forgetImportedAudioAsset,
+  takeAudioImport,
 } from '@/lib/audio/entityAudioGraph';
+import { place } from '@/lib/engine/placement';
+import { showPersistentError } from '@/lib/toast';
 import { handleAudioEvent } from '../audioEvents';
 
 describe('handleAudioEvent', () => {
@@ -773,6 +779,47 @@ describe('handleAudioEvent', () => {
       );
 
       expect(vi.mocked(ingestImportedAudioAsset)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('what came of a sound that was imported (#10409)', () => {
+    const send = (type: string, data: Record<string, unknown>) => handleAudioEvent(type, data, mockSetGet.set, mockSetGet.get);
+    const imported = () => {
+      let assetId = '';
+      return { outcome: place((id) => { assetId = id; return { success: true }; }), assetId };
+    };
+
+    it.each([
+      [true, { autoPlaced: true }],
+      [false, { autoPlaced: false, placementError: 'the browser cannot play this sound' }],
+    ])('is placed once the browser has decoded it: %s', async (playable, expected) => {
+      const { outcome, assetId } = imported();
+      vi.mocked(ingestImportedAudioAsset).mockResolvedValueOnce(playable);
+      send('ASSET_IMPORTED', { assetId, name: 'hum.mp3', kind: 'audio', fileSize: 1 });
+      expect(await outcome).toEqual(expected);
+    });
+
+    it('is not placed when the engine could not take it, and the person is told', async () => {
+      const { outcome, assetId } = imported();
+      send('ASSET_IMPORT_FAILED', { assetId, name: 'hum.mp3', kind: 'audio', reason: 'its data is not valid base64' });
+      expect(await outcome).toEqual({ autoPlaced: false, placementError: 'its data is not valid base64' });
+      expect(showPersistentError).toHaveBeenCalledExactlyOnceWith(
+        '"hum.mp3" was not imported: its data is not valid base64', { id: 'import-failed:hum.mp3' },
+      );
+      // Otherwise the next sound of this name would play these bytes.
+      expect(takeAudioImport).toHaveBeenCalledExactlyOnceWith('hum.mp3');
+    });
+
+    // The bridge runs in a browser only, so its source stands in for it.
+    it.each([
+      ['emit_asset_import_failed', 'ASSET_IMPORT_FAILED', ['assetId', 'name', 'kind', 'reason']],
+      ['emit_model_shown', 'MODEL_SHOWN', ['assetId']],
+      ['emit_texture_load_error', 'TEXTURE_LOAD_ERROR', ['assetId']],
+    ])('%s sends what is read here', (emitter, event, keys) => {
+      const source = readFileSync(join(process.cwd(), '../engine/src/bridge/events.rs'), 'utf8');
+      const body = source.split(`pub fn ${emitter}(`)[1]?.split(/\r?\n\}/)[0] ?? '';
+      expect(body).toMatch(new RegExp(`^ +emit_event\\("${event}"`, 'm'));
+      for (const key of keys) expect(body).toContain(`"${key}":`);
     });
   });
 

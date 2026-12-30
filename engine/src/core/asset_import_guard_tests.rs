@@ -544,6 +544,18 @@ fn apply_texture_load_hands_the_sprite_slot_to_sprite_data_exactly_once() {
     );
 }
 
+/// `import_gltf` and `import_audio` answer when the file is queued, like `load_texture`: a file
+/// skipped without a word would stay "placed" in the record of the generation that made it (#10409).
+#[test]
+fn the_model_and_sound_drains_report_every_failure_to_the_editor() {
+    for (drain, skips) in [("apply_gltf_import", 3), ("apply_audio_import", 1)] {
+        let body = drain_body(drain);
+        assert_eq!(executable_occurrences(&body, "events::emit_asset_import_failed("), 1, "{drain}");
+        assert_eq!(executable_lines_starting_with(&body, "fail("), skips, "{drain}");
+        assert_eq!(executable_lines_starting_with(&body, "continue;"), skips, "{drain}");
+    }
+}
+
 #[test]
 fn apply_texture_load_reports_every_failure_to_the_editor() {
     // `load_texture` answers when the request is queued; this drain decodes
