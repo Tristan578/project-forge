@@ -186,6 +186,17 @@ pub struct SetTileCollisionShapeRequest {
     pub shape: crate::core::tilemap::CollisionShape,
 }
 
+/// Paint a region of one layer with one of its terrains.
+#[derive(Debug, Clone)]
+pub struct PaintTerrainRegionRequest {
+    pub entity_id: String,
+    pub layer: usize,
+    pub region: crate::core::tilemap::TileRegion,
+    pub rule_set_id: String,
+    /// Comes back with the answer, for a caller that waits for it.
+    pub request_id: Option<String>,
+}
+
 // === Grid 2D Request Structs ===
 
 #[derive(Debug, Clone)]
@@ -294,6 +305,10 @@ impl PendingCommands {
 
     /// Enqueue a metadata edit for later validation and application by the bridge system.
     /// Returning from this method does not confirm that a cell changed.
+    pub fn queue_paint_terrain_region(&mut self, request: PaintTerrainRegionRequest) {
+        self.paint_terrain_region_requests.push(request);
+    }
+
     pub fn queue_set_tile_collision_shape(&mut self, request: SetTileCollisionShapeRequest) {
         self.set_tile_collision_shape_requests.push(request);
     }
@@ -389,6 +404,10 @@ pub fn queue_fill_tiles_from_bridge(request: FillTilesRequest) -> bool {
 /// Returns whether the queue was available, not whether the cell edit was applied.
 pub fn queue_set_tile_collision_shape_from_bridge(request: SetTileCollisionShapeRequest) -> bool {
     super::with_pending(|pc| pc.queue_set_tile_collision_shape(request)).is_some()
+}
+
+pub fn queue_paint_terrain_region_from_bridge(request: PaintTerrainRegionRequest) -> bool {
+    super::with_pending(|pc| pc.queue_paint_terrain_region(request)).is_some()
 }
 
 pub fn queue_set_grid_2d_from_bridge(request: SetGrid2dRequest) -> bool {

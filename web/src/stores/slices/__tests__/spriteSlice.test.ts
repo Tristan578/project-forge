@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { answerMeshOperation } from '@/lib/engine/meshOperations';
 import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
 import { createSpriteSlice, setSpriteDispatcher, type SpriteSlice } from '../spriteSlice';
 import type {
@@ -762,6 +763,30 @@ describe('spriteSlice', () => {
 
         expect(store.getState().tilemaps.entity1).toEqual(data1);
         expect(store.getState().tilemaps.entity2).toEqual(data2);
+      });
+    });
+
+    describe('paintTerrainRegion', () => {
+      const region = { x: 1, y: 2, width: 3, height: 4 };
+
+      it('sends the region and answers with what the engine reports', async () => {
+        const sent: Record<string, unknown>[] = [];
+        setSpriteDispatcher((command, payload) => {
+          expect(command).toBe('paint_terrain_region');
+          sent.push(payload as Record<string, unknown>);
+          return { success: true };
+        });
+        const answer = store.getState().paintTerrainRegion('map', 1, region, 'grass');
+        expect(sent).toEqual([{ entityId: 'map', layer: 1, ...region, ruleSetId: 'grass', requestId: expect.any(String) }]);
+        answerMeshOperation(sent[0].requestId as string, { status: 'refused', reason: 'outside the map' });
+        expect(await answer).toEqual({ status: 'refused', reason: 'outside the map' });
+      });
+
+      it('says so when the engine does not take the command, or is not there', async () => {
+        setSpriteDispatcher(() => ({ success: false, error: 'Missing or invalid x' }));
+        expect(await store.getState().paintTerrainRegion('map', 0, region, 'grass')).toEqual({ status: 'not-sent', reason: 'Missing or invalid x' });
+        setSpriteDispatcher(null);
+        expect(await store.getState().paintTerrainRegion('map', 0, region, 'grass')).toMatchObject({ status: 'not-sent', reason: expect.stringContaining('not ready') });
       });
     });
 

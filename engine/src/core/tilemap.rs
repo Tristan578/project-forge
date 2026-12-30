@@ -1,6 +1,8 @@
 //! Tilemap data component for 2D tile-based levels.
 
 use super::history::{HistoryStack, UndoableAction};
+use super::pending_commands::PaintTerrainRegionRequest;
+use super::tileset::TilesetData;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -311,6 +313,47 @@ pub fn resolve_terrain_region(
         }
     }
     Ok(cells)
+}
+
+/// Paint a region with a terrain, as one step of the history. Answers how many cells changed.
+///
+/// All or nothing: with an error, the map and the history are as before.
+pub fn paint_terrain_region(
+    tilemap: &mut TilemapData,
+    tileset: Option<&TilesetData>,
+    request: &PaintTerrainRegionRequest,
+    history: &mut HistoryStack,
+) -> Result<usize, String> {
+    let layer = tilemap
+        .layers
+        .get(request.layer)
+        .ok_or_else(|| format!("There is no layer {}: the tilemap has {}", request.layer, tilemap.layers.len()))?;
+    let rule_set = layer.autotile_rule_sets.iter().find(|set| set.id == request.rule_set_id).ok_or_else(|| {
+        let ids: Vec<&str> = layer.autotile_rule_sets.iter().map(|set| set.id.as_str()).collect();
+        format!("The layer '{}' has no rule set '{}'. It has: [{}]", layer.name, request.rule_set_id, ids.join(", "))
+    })?;
+    let mut cells = resolve_terrain_region(layer, tilemap.map_size, request.region, rule_set)?;
+    // Without its grid, nothing says which tiles there are.
+    if let Some(tileset) = tileset {
+        let count = u64::from(tileset.grid_size[0]) * u64::from(tileset.grid_size[1]);
+        if let Some((_, tile)) = cells.iter().find(|(_, tile)| u64::from(*tile) >= count) {
+            return Err(format!("The rule set '{}' uses tile {tile}, but the tileset has {count} tiles", rule_set.name));
+        }
+    }
+    cells.retain(|(index, tile)| layer.tiles[*index] != Some(*tile));
+    if cells.is_empty() {
+        return Ok(0);
+    }
+    let old_tilemap = tilemap.clone();
+    for (index, tile) in &cells {
+        tilemap.layers[request.layer].tiles[*index] = Some(*tile);
+    }
+    history.push(UndoableAction::TilemapChange {
+        entity_id: request.entity_id.clone(),
+        old_tilemap: Some(old_tilemap),
+        new_tilemap: Some(tilemap.clone()),
+    });
+    Ok(cells.len())
 }
 
 /// Write one cell's collision shape into a layer, growing `collision_shapes` to
@@ -1136,5 +1179,61 @@ mod autotile_tests {
         assert_eq!(serde_json::to_value(&set).unwrap(), json);
         // A mask above 255 is no mask.
         assert!(serde_json::from_value::<AutotileRule>(serde_json::json!({ "mask": 256, "tile": 0 })).is_err());
+    }
+
+    /// A 3x1 map with a tile that is no terrain, the rules above, and a request for the rest.
+    fn painting() -> (TilemapData, PaintTerrainRegionRequest) {
+        let mut tilemap = TilemapData { map_size: [3, 1], ..TilemapData::default() };
+        tilemap.layers = vec![TilemapLayer {
+            autotile_rule_sets: vec![rules(AutotileNeighbors::Four)],
+            ..layer(vec![Some(5), None, None])
+        }];
+        let request = PaintTerrainRegionRequest {
+            entity_id: "map".into(),
+            layer: 0,
+            region: region(1, 0, 2, 1),
+            rule_set_id: "grass".into(),
+            request_id: None,
+        };
+        (tilemap, request)
+    }
+
+    fn tileset(grid_size: [u32; 2]) -> TilesetData {
+        TilesetData { asset_id: "t".into(), tile_size: [16, 16], grid_size, spacing: 0, margin: 0, tiles: vec![] }
+    }
+
+    #[test]
+    fn painting_a_region_is_one_step_and_painting_it_again_is_none() {
+        let (mut tilemap, request) = painting();
+        let mut history = HistoryStack::default();
+        assert_eq!(paint_terrain_region(&mut tilemap, Some(&tileset([16, 16])), &request, &mut history), Ok(2));
+        assert_eq!(tilemap.layers[0].tiles, [Some(5), Some(102), Some(108)]);
+        assert_eq!(paint_terrain_region(&mut tilemap, None, &request, &mut history), Ok(0));
+        let Some(UndoableAction::TilemapChange { entity_id, old_tilemap, new_tilemap }) = history.pop_undo() else {
+            panic!("no step");
+        };
+        assert_eq!(entity_id, "map");
+        assert_eq!(old_tilemap.unwrap().layers[0].tiles, [Some(5), None, None]);
+        assert_eq!(new_tilemap.unwrap().layers[0].tiles, tilemap.layers[0].tiles);
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn a_refused_region_changes_no_cell_and_no_history() {
+        let (tilemap, request) = painting();
+        let small = tileset([8, 8]);
+        for (request, tileset, expected) in [
+            (PaintTerrainRegionRequest { layer: 1, ..request.clone() }, None, "no layer 1"),
+            (PaintTerrainRegionRequest { rule_set_id: "sand".into(), ..request.clone() }, None, "It has: [grass]"),
+            (PaintTerrainRegionRequest { region: region(1, 0, 3, 1), ..request.clone() }, None, "outside the 3x1 map"),
+            (request.clone(), Some(&small), "uses tile 102, but the tileset has 64 tiles"),
+        ] {
+            let mut map = tilemap.clone();
+            let mut history = HistoryStack::default();
+            let error = paint_terrain_region(&mut map, tileset, &request, &mut history).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+            assert_eq!(map.layers[0].tiles, tilemap.layers[0].tiles);
+            assert!(!history.can_undo());
+        }
     }
 }

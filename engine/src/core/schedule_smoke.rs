@@ -1072,6 +1072,7 @@ fn script_commands_are_applied_before_the_mode_restore() {
         "sprite::apply_erase_tile_requests",
         "sprite::apply_fill_tiles_requests",
         "sprite::apply_set_tile_collision_shape_requests",
+        "sprite::apply_paint_terrain_region_requests",
         "skeleton2d::apply_skeleton2d_creates",
         "skeleton2d::apply_bone2d_adds",
         "skeleton2d::apply_bone2d_removes",

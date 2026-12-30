@@ -274,6 +274,7 @@ pub struct PendingCommands {
     pub erase_tile_requests: Vec<EraseTileRequest>,
     pub fill_tiles_requests: Vec<FillTilesRequest>,
     pub set_tile_collision_shape_requests: Vec<SetTileCollisionShapeRequest>,
+    pub paint_terrain_region_requests: Vec<PaintTerrainRegionRequest>,
     pub set_grid_2d_requests: Vec<SetGrid2dRequest>,
     // scene domain
     pub scene_export_requests: Vec<SceneExportRequest>,
