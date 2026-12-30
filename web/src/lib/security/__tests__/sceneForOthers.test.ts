@@ -1,13 +1,13 @@
 /**
  * What another person's copy of a published scene holds (#10569). The play route's own
- * test covers `toPlayerScene`.
+ * test covers `toPlayerScene`, except for the names of objects.
  *
  * @vitest-environment node
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { toRemixScene } from '../sceneForOthers';
+import { toPlayerScene, toRemixScene } from '../sceneForOthers';
 
 const MODEL = '3f8e0a52-3b1c-4a55-9c1e-0f2d8f3b7a01';
 const SOUND = '3f8e0a52-3b1c-4a55-9c1e-0f2d8f3b7a02';
@@ -152,16 +152,29 @@ describe('toRemixScene', () => {
 
   describe('the name of an object that still has the name of its asset', () => {
     const auto = 'Model_statue_of_private_Rober';
+    // The same rule for someone who plays the game and for someone who gets a copy (#10829).
     const names = (source: string | null, ...objects: string[]) => {
-      const { sceneData } = toRemixScene({
+      const game = {
         assets: { [MODEL]: upload(MODEL, 'gltf_model', auto) },
         entities: [
           ...objects.map((name) => ({ entityId: name, name, assetRef: { assetId: MODEL, assetName: auto, assetType: 'gltf_model' } })),
           { entityId: 'p', name: 'Player', ...(source === null ? {} : { scriptData: { source, enabled: true } }) },
         ],
-      });
-      return (sceneData as { entities: { name: string }[] }).entities.slice(0, -1).map((entity) => entity.name);
+      };
+      const [played, remixed] = [toPlayerScene(game), toRemixScene(game).sceneData].map((sceneData) =>
+        (sceneData as { entities: { name: string }[] }).entities.slice(0, -1).map((entity) => entity.name));
+      expect(played).toEqual(remixed);
+      return remixed;
     };
+
+    it('is another one for each model in a published game, and none that the game has already', () => {
+      const object = (name: string, assetName = name) => ({ entityId: name, name, assetRef: { assetId: name, assetName } });
+      const { entities } = toPlayerScene({ entities: [
+        object('private.glb'), object('Generated_private statue'), object('private.glb (Copy)', 'private.glb'),
+        object('Hero', 'private.glb'), { entityId: 'm', name: 'Model 2' }, { entityId: 'e', assetRef: { assetId: 'e', assetName: '' } },
+      ] }) as { entities: { name?: string }[] };
+      expect(entities.map((entity) => entity.name)).toEqual(['Model 1', 'Model 3', 'Model 1 (Copy)', 'Hero', 'Model 2', undefined]);
+    });
 
     it('is replaced, on its duplicates too, but not a name the creator gave', () => {
       expect(names(null, auto, `${auto} (Copy)`, 'Dad')).toEqual(['Model 1', 'Model 1 (Copy)', 'Dad']);

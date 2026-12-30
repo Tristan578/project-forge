@@ -12,8 +12,8 @@
  *
  * What stays in both, because the game itself uses it: the names the creator gave to
  * objects, the text of scripts, and asset URLs. An object made from a model starts with
- * the name of its asset, so with a file name or the start of a prompt. `toRemixScene`
- * replaces that name too, unless a script may look the object up by it.
+ * the name of its asset, so with a file name or the start of a prompt. Both replace that
+ * name by one rule (`objectName`), unless a script may look the object up by it.
  *
  * `toRemixScene` copies fields it does not know. When you add scene data that can hold a
  * file name or a prompt, handle it here.
@@ -69,12 +69,17 @@ export function toPlayerScene(sceneData: Fields): Fields {
       [id, isRecord(tileset) ? withoutTilesetName(tileset) : tileset]));
   }
   if (!Array.isArray(scene.entities)) return scene;
+  const renamer = createRenamer(scene);
   return {
     ...scene,
-    entities: scene.entities.map((entity: unknown) =>
-      (isRecord(entity) && isRecord(entity.assetRef)
-        ? { ...entity, assetRef: withoutAssetName(entity.assetRef) }
-        : entity)),
+    entities: scene.entities.map((entity: unknown) => {
+      if (!isRecord(entity) || !isRecord(entity.assetRef)) return entity;
+      const sent = { ...entity, assetRef: withoutAssetName(entity.assetRef) };
+      const { assetName } = entity.assetRef;
+      if (typeof entity.name !== 'string' || typeof assetName !== 'string') return sent;
+      renamer.rename(assetName, 'gltf_model');
+      return { ...sent, name: renamer.objectName(entity.name, assetName) };
+    }),
   };
 }
 
