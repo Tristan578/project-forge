@@ -4,6 +4,7 @@ import { useCallback, useId } from 'react';
 import { Plus, Trash2, Eye, EyeOff, Shield, GripVertical } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
+import { AutotileRuleSets } from './AutotileRuleSets';
 
 interface _TilemapLayer {
   name: string;
@@ -76,7 +77,7 @@ export function TilemapLayerPanel() {
       </div>
 
       {/* Layer list */}
-      <div className="flex-1 overflow-auto p-2">
+      <div className="flex-1 space-y-2 overflow-auto p-2">
         <div className="space-y-1">
           {tilemapData.layers.map((layer, index) => {
             const isActive = index === activeLayerIndex;
@@ -170,6 +171,7 @@ export function TilemapLayerPanel() {
             );
           })}
         </div>
+        <AutotileRuleSets />
       </div>
 
       {/* Opacity slider for active layer */}
