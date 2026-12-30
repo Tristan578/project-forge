@@ -22,7 +22,9 @@ import {
   effectiveDurationSec,
   fadeGainAt,
   gainLinear,
+  fitClipToSource,
   hashChannelData,
+  renderClip,
   secondsToSamples,
   setFade,
   setGain,
@@ -271,5 +273,51 @@ describe('audio.FR-1.OP-02 — AudioClipHistory discipline', () => {
     const h = new AudioClipHistory();
     expect(h.undo()).toBeNull();
     expect(h.redo()).toBeNull();
+  });
+});
+
+describe('audio.FR-1.OP-02 — the sound that is played (#10010)', () => {
+  function bufferOf(channels: Float32Array[], sampleRate = SAMPLE_RATE): AudioBuffer {
+    return {
+      sampleRate, length: channels[0].length, numberOfChannels: channels.length,
+      duration: channels[0].length / sampleRate, getChannelData: (c: number) => channels[c],
+    } as AudioBuffer;
+  }
+  const ctx = {
+    createBuffer: (count: number, length: number, rate: number) =>
+      bufferOf(Array.from({ length: count }, () => new Float32Array(length)), rate),
+  } as unknown as BaseAudioContext;
+
+  it('holds the trim window with gain and fades, and leaves the source as it was', () => {
+    const source = [synthSource(), synthSource().map((sample) => -sample)];
+    const before = hashChannelData(source);
+    let doc = ok(setTrim(freshDoc(before), { startSec: 0.25, endSec: 1.75 }, BOUNDS));
+    doc = ok(setFade(doc, { fadeInSec: 0.1, fadeOutSec: 0.2 }, BOUNDS));
+    doc = ok(setGain(doc, { gainDb: -6 }));
+    doc = ok(setLoop(doc, { loopStartSec: 0.5, loopEndSec: 1.5 }, BOUNDS));
+
+    const played = renderClip(ctx, bufferOf(source), doc)!;
+    expect(played.buffer.length).toBe(1.5 * SAMPLE_RATE);
+    // Loop points count from the start of the clip, not of the file.
+    expect([played.loopStartSec, played.loopEndSec]).toEqual([0.25, 1.25]);
+    for (const i of [0, 1000, 4799, 4800, 36000, 62399, 62400, 70001, 71999]) {
+      const expected = amplitudeAt(doc, i / SAMPLE_RATE) * source[0][12000 + i];
+      expect(played.buffer.getChannelData(0)[i]).toBeCloseTo(expected, 6);
+      expect(played.buffer.getChannelData(1)[i]).toBeCloseTo(-expected, 6);
+    }
+    expect(hashChannelData(source)).toBe(before);
+  });
+
+  it('fits a clip to a source that this browser decoded a little shorter, or to none of it', () => {
+    const doc = ok(setFade(freshDoc(''), { fadeInSec: 0, fadeOutSec: 2 }, BOUNDS));
+    const shorter = { durationSec: 1.99, sampleRate: 44100 };
+    const fitted = fitClipToSource(doc, shorter)!;
+    expect(fitted.trimEndSec).toBeCloseTo(1.99, 4);
+    expect(fitted.fadeOutSec).toBeLessThanOrEqual(fitted.trimEndSec);
+    expect(fitted.loopEndSec).toBeLessThanOrEqual(fitted.trimEndSec);
+
+    const late = ok(setTrim(doc, { startSec: 1, endSec: 2 }, BOUNDS));
+    expect(fitClipToSource(late, { durationSec: 0.5, sampleRate: SAMPLE_RATE })).toBeNull();
+    expect(renderClip(ctx, bufferOf([new Float32Array(100)]), late)).toBeNull();
   });
 });
