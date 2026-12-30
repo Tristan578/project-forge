@@ -32,7 +32,7 @@ const COLLISION_SHAPE_LABELS: Record<CollisionShape, string> = {
 export function TilemapInspector() {
   const primaryId = useEditorStore((s) => s.primaryId);
   const tilemapData = useEditorStore((s) => primaryId ? s.tilemaps?.[primaryId] : null);
-  const tilesets = useEditorStore((s) => s.tilesets ?? {});
+  const tilesets = useEditorStore((s) => s.tilesets);
   const projectType = useEditorStore((s) => s.projectType);
 
   const setTilemapData = useEditorStore((s) => s.setTilemapData);
