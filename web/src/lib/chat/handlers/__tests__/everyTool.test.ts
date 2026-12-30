@@ -64,6 +64,7 @@ function example(schema: Schema, key: string, form = 0): unknown {
 const EXPECTED_REFUSAL = new RegExp([
   'not found', 'No library script has', 'No .+ (for|on) entity', 'has no .+ component', 'is not a terrain', 'No idea with id', // B has only what `start` gives it
   'No (2D camera|world data|performance|cutscene)', 'Already in edit mode', 'Not (in play mode|paused)', 'Start Play first', 'in Play', "can't be won yet",
+  'No object is being edited',
   'has no physics', 'no audio bus named', 'already a bus named',
   'The template is taking longer', // the engine here opens no scene
   'not available yet', 'not yet implemented',

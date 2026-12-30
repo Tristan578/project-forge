@@ -3,8 +3,25 @@
  */
 
 import { z } from 'zod';
-import type { ToolHandler } from './types';
+import type { ExecutionResult, ToolCallContext, ToolHandler } from './types';
 import { zEntityId, zVec3, parseArgs } from './types';
+
+/**
+ * Change the mesh that is being edited. The answer is the engine's: it refuses an operation
+ * that it does not have, and it is not asked at all when no object is being edited (#10707).
+ */
+function changeMesh(
+  ctx: ToolCallContext,
+  change: () => ReturnType<ToolCallContext['store']['performMeshOperation']>,
+  done: string,
+): ExecutionResult {
+  if (!ctx.store.editModeEntityId) {
+    return { success: false, error: 'No object is being edited, so nothing changed. Call enter_edit_mode with its entityId first.' };
+  }
+  const response = change();
+  if (response && !response.success) return { success: false, error: response.error ?? 'The engine refused the change.' };
+  return { success: true, result: done };
+}
 
 export const editModeHandlers: Record<string, ToolHandler> = {
   enter_edit_mode: async (args, ctx) => {
@@ -37,8 +54,11 @@ export const editModeHandlers: Record<string, ToolHandler> = {
     const distance = p.data.distance ?? 1.0;
     const direction = p.data.direction ?? [0, 1, 0];
 
-    ctx.store.performMeshOperation('extrude', { indices, distance, direction });
-    return { success: true, result: `Extruded ${indices.length} elements` };
+    return changeMesh(
+      ctx,
+      () => ctx.store.performMeshOperation('extrude', { indices, distance, direction }),
+      `Extruded ${indices.length} elements`,
+    );
   },
 
   mesh_inset: async (args, ctx) => {
@@ -48,8 +68,11 @@ export const editModeHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const indices = p.data.indices ?? [];
-    ctx.store.performMeshOperation('inset', { indices, amount: p.data.amount ?? 0.1 });
-    return { success: true, result: `Inset ${indices.length} faces` };
+    return changeMesh(
+      ctx,
+      () => ctx.store.performMeshOperation('inset', { indices, amount: p.data.amount ?? 0.1 }),
+      `Inset ${indices.length} faces`,
+    );
   },
 
   mesh_bevel: async (args, ctx) => {
@@ -60,12 +83,15 @@ export const editModeHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const indices = p.data.indices ?? [];
-    ctx.store.performMeshOperation('bevel', {
-      indices,
-      width: p.data.width ?? 0.1,
-      segments: p.data.segments ?? 1,
-    });
-    return { success: true, result: 'Beveled edges' };
+    return changeMesh(
+      ctx,
+      () => ctx.store.performMeshOperation('bevel', {
+        indices,
+        width: p.data.width ?? 0.1,
+        segments: p.data.segments ?? 1,
+      }),
+      'Beveled edges',
+    );
   },
 
   mesh_loop_cut: async (args, ctx) => {
@@ -75,8 +101,11 @@ export const editModeHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const cuts = p.data.cuts ?? 1;
-    ctx.store.performMeshOperation('loop_cut', { edgeIndex: p.data.edgeIndex, cuts });
-    return { success: true, result: `Added ${cuts} loop cut(s)` };
+    return changeMesh(
+      ctx,
+      () => ctx.store.performMeshOperation('loop_cut', { edgeIndex: p.data.edgeIndex, cuts }),
+      `Added ${cuts} loop cut(s)`,
+    );
   },
 
   mesh_subdivide: async (args, ctx) => {
@@ -85,11 +114,14 @@ export const editModeHandlers: Record<string, ToolHandler> = {
       level: z.number().int().positive().optional(),
     }), args);
     if (p.error) return p.error;
-    ctx.store.performMeshOperation('subdivide', {
-      indices: p.data.indices ?? [],
-      level: p.data.level ?? 1,
-    });
-    return { success: true, result: 'Subdivided mesh' };
+    return changeMesh(
+      ctx,
+      () => ctx.store.performMeshOperation('subdivide', {
+        indices: p.data.indices ?? [],
+        level: p.data.level ?? 1,
+      }),
+      'Subdivided mesh',
+    );
   },
 
   mesh_delete: async (args, ctx) => {
@@ -99,18 +131,24 @@ export const editModeHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const indices = p.data.indices ?? [];
-    ctx.store.performMeshOperation('delete', {
-      indices,
-      mode: p.data.mode ?? 'face',
-    });
-    return { success: true, result: `Deleted ${indices.length} elements` };
+    return changeMesh(
+      ctx,
+      () => ctx.store.performMeshOperation('delete', {
+        indices,
+        mode: p.data.mode ?? 'face',
+      }),
+      `Deleted ${indices.length} elements`,
+    );
   },
 
   recalc_normals: async (args, ctx) => {
     const p = parseArgs(z.object({ smooth: z.boolean().optional() }), args);
     if (p.error) return p.error;
     const smooth = p.data.smooth ?? true;
-    ctx.store.recalcNormals(smooth);
-    return { success: true, result: `Recalculated normals (${smooth ? 'smooth' : 'flat'})` };
+    return changeMesh(
+      ctx,
+      () => ctx.store.recalcNormals(smooth),
+      `Recalculated normals (${smooth ? 'smooth' : 'flat'})`,
+    );
   },
 };

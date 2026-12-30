@@ -211,6 +211,7 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     removeAnimationClip: vi.fn(),
 
     // Edit mode
+    editModeEntityId: 'ent-1',
     enterEditMode: vi.fn(),
     exitEditMode: vi.fn(),
     setSelectionMode: vi.fn(),
