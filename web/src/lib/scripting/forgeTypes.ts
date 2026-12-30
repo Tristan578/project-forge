@@ -7,7 +7,7 @@
  */
 export const FORGE_TYPE_DEFINITIONS = `
 declare namespace forge {
-  /** Get transform of an entity */
+  /** Get transform of an entity, with the moves that scripts have made in this frame. The next frame starts from where the engine has it, which can differ, for example at a wall. */
   function getTransform(entityId: string): { position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] } | null;
   /** Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. */
   function setPosition(entityId: string, x: number, y: number, z: number): void;
@@ -15,9 +15,9 @@ declare namespace forge {
   function setRotation(entityId: string, x: number, y: number, z: number): void;
   /** Set absolute scale */
   function setScale(entityId: string, x: number, y: number, z: number): void;
-  /** Translate relative to current position */
+  /** Translate relative to current position. Several moves in a frame add up. */
   function translate(entityId: string, dx: number, dy: number, dz: number): void;
-  /** Rotate relative to current rotation (euler degrees) */
+  /** Rotate relative to current rotation (euler degrees). Several turns in a frame add up. */
   function rotate(entityId: string, dx: number, dy: number, dz: number): void;
   /** Spawn a new entity, returns its ID */
   function spawn(type: string, options?: { name?: string; position?: [number, number, number] }): string;

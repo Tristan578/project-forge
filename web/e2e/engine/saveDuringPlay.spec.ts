@@ -67,6 +67,8 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
         done = true;
         forge.destroy('${lamp}');
         forge.setPosition('${table}', 50, 0, 0);
+        // On top of the move before it. It used to go back to the old place (#10780).
+        forge.translate('${table}', 0, 1, 0);
         forge.audio.setBusVolume('music', 0.05);
         forge.spawn('sphere', { name: 'Bullet', position: [0, 5, 0] });
       }`, true);

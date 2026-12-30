@@ -320,6 +320,61 @@ describe('scriptWorker', () => {
     expect(rotCmd.rotation[0]).toBeCloseTo(Math.PI / 2);
   });
 
+  describe('several moves of one object in a frame (#10780)', () => {
+    const at = (position: number[], rotation = [0, 0, 0]) => ({ position, rotation, scale: [1, 1, 1] });
+
+    /** The last place each update sent to the engine. The engine reports `reported` for each update. */
+    async function play(source: string, reported: ReturnType<typeof at>[]) {
+      const handler = await setupWorker();
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], { entities: { e1: reported[0] } }));
+      const sent: Array<Record<string, unknown> | undefined> = [];
+      for (const e1 of reported) {
+        mockPostMessage.mockClear();
+        await handler({ data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: { e1 }, removed: [], isKeyframe: false } } });
+        sent.push(pushedCommands().at(-1));
+      }
+      return sent;
+    }
+
+    it('adds up translate, also after setPosition', async () => {
+      expect(await play('function onUpdate() { forge.translate("e1", 0, 0, -1); forge.translate("e1", 2, 0, 0); }', [at([10, 20, 30])]))
+        .toEqual([expect.objectContaining({ position: [12, 20, 29] })]);
+      expect(await play('function onUpdate() { forge.setPosition("e1", 1, 1, 1); forge.translate("e1", 2, 0, 0); }', [at([10, 20, 30])]))
+        .toEqual([expect.objectContaining({ position: [3, 1, 1] })]);
+    });
+
+    it('adds up rotate', async () => {
+      const [last] = await play('function onUpdate() { forge.rotate("e1", 0, 90, 0); forge.rotate("e1", 0, 90, 0); }', [at([0, 0, 0], [0, 1, 0])]);
+      expect((last?.rotation as number[])[1]).toBeCloseTo(1 + Math.PI);
+    });
+
+    it('answers getTransform with the moves of this frame', async () => {
+      await play('function onUpdate() { forge.translate("e1", 1, 0, 0); forge.log(JSON.stringify(forge.getTransform("e1").position)); }', [at([5, 0, 0])]);
+      expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'log', message: '[6,0,0]' }));
+    });
+
+    it('starts the next frame from what the engine reports, moved or not', async () => {
+      const step = 'function onUpdate() { forge.translate("e1", 1, 0, 0); forge.translate("e1", 1, 0, 0); }';
+      // Taken once, then refused by a wall.
+      expect(await play(step, [at([0, 0, 0]), at([2, 0, 0]), at([2, 0, 0])])).toEqual([2, 4, 4].map((x) => expect.objectContaining({ position: [x, 0, 0] })));
+    });
+
+    it('starts from there too when the engine reports only what changed', async () => {
+      const handler = await setupWorker();
+      const source = 'function onUpdate() { forge.translate("e1", 1, 0, 0); }';
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], { entities: { e1: at([0, 0, 0]) } }));
+      for (let i = 0; i < 2; i += 1) {
+        await handler({ data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: {}, removed: [], isKeyframe: false } } });
+      }
+      expect(pushedCommands().map(({ position }) => position)).toEqual([[1, 0, 0], [1, 0, 0]]);
+    });
+
+    it('does not add to a position that is no number', async () => {
+      expect(await play('function onUpdate() { forge.setPosition("e1", NaN, 0, 0); forge.translate("e1", 1, 0, 0); }', [at([5, 0, 0])]))
+        .toEqual([expect.objectContaining({ position: [6, 0, 0] })]);
+    });
+  });
+
   it('forge.spawn returns runtime ID and pushes spawn_entity command', async () => {
     const handler = await setupWorker();
     const code = `function onStart() {
