@@ -744,7 +744,7 @@ impl Plugin for SelectionPlugin {
                 skeleton2d::apply_vertex_skinning_2d,
             ).chain().in_set(AnimationStepSet))
             // LOD runtime: distance-based LOD level switching + performance metrics
-            .add_systems(Update, performance::update_lod_levels.in_set(AnimationStepSet))
+            .add_systems(Update, performance::update_lod_levels.before(ModeRestoreSet))
             .add_systems(Update, performance::regenerate_missing_lod_meshes)
             .add_systems(Update, performance::collect_performance_metrics)
             // Script-facing command drains must stay active in exported games.

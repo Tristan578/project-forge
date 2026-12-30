@@ -1238,6 +1238,28 @@ fn no_play_system_changes_the_scene_after_the_restore() {
     }
 }
 
+/// Sprites and 2D skeletons went on moving behind the pause menu (#10739). Their systems are in
+/// the bridge, so this checks the set that all of them are in.
+#[test]
+fn animations_stand_still_while_the_game_is_paused() {
+    #[derive(Resource, Default)]
+    struct Frame(u32);
+
+    let mut app = build_full_app();
+    app.init_resource::<Frame>()
+        .add_systems(Update, (|mut frame: ResMut<Frame>| frame.0 += 1).in_set(super::engine_mode::AnimationStepSet));
+    let mut frame_after = |mode| {
+        app.insert_resource(mode);
+        app.update();
+        app.world().resource::<Frame>().0
+    };
+    assert_eq!(frame_after(EngineMode::Edit), 1, "a preview plays in Edit mode");
+    assert_eq!(frame_after(EngineMode::Play), 2);
+    assert_eq!(frame_after(EngineMode::Paused), 2);
+    assert_eq!(frame_after(EngineMode::Paused), 2);
+    assert_eq!(frame_after(EngineMode::Play), 3, "goes on from there");
+}
+
 /// Systems of the bridge without a place around the change of mode, by the reason why
 /// they need none.
 const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
