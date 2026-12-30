@@ -21,7 +21,7 @@ export interface SpriteSlice {
   tilesets: Record<string, TilesetData>;
   tilemaps: Record<string, TilemapData>;
   activeTilesetId: string | null;
-  tilemapActiveTool: 'paint' | 'erase' | 'fill' | 'rectangle' | 'picker' | null;
+  tilemapActiveTool: 'paint' | 'erase' | 'fill' | 'rectangle' | 'picker' | 'terrain' | null;
   tilemapActiveLayerIndex: number | null;
 
   setProjectType: (type: ProjectType) => void;
@@ -97,7 +97,7 @@ export interface SpriteSlice {
   removeTilemapData: (entityId: string) => void;
   setActiveTileset: (assetId: string | null) => void;
   spawnSprite: (opts?: { name?: string; textureAssetId?: string; position?: [number, number] | [number, number, number]; sortingLayer?: string; sortingOrder?: number }) => void;
-  setTilemapActiveTool: (tool: 'paint' | 'erase' | 'fill' | 'rectangle' | 'picker' | null) => void;
+  setTilemapActiveTool: (tool: 'paint' | 'erase' | 'fill' | 'rectangle' | 'picker' | 'terrain' | null) => void;
   setTilemapActiveLayerIndex: (index: number | null) => void;
 }
 
