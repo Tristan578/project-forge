@@ -77,7 +77,7 @@ export const SCRIPT_ALLOWED_COMMANDS: ReadonlySet<string> = new Set([
   'audio_crossfade', 'audio_play_one_shot', 'audio_fade_in', 'audio_fade_out',
   // Adaptive music — JS-SIDE, the same `audioManager` path as the layering names
   // above. Phantoms until PF-1180 despite reading exactly like their neighbours.
-  'set_music_intensity', 'set_music_stems',
+  'set_music_intensity', 'set_music_stems', 'transition_music_segment',
   // 3D animation
   'play_animation', 'pause_animation', 'resume_animation', 'stop_animation',
   'set_animation_speed', 'set_animation_loop',

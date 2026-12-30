@@ -91,6 +91,10 @@ A segment is a part of your music, like *calm* or *combat*, with one or more sou
 ]}}
 {"command": "transition_music_segment", "params": {"segment": "combat", "crossfadeDurationMs": 2000}}
 ```
+From a script, for example when a fight starts:
+```js
+forge.audio.transitionMusic("combat", 2000);
+```
 The new segment plays from its start. Stop puts back the segment that was playing before Play. Like all sound, this does not play in published games yet.
 
 ## Audio Layering
