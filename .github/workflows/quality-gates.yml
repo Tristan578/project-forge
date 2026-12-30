@@ -21,7 +21,7 @@ on:
         type: boolean
         default: true
       engine-changed:
-        description: 'Whether engine/** or Cargo.* changed (defaults to true when unset)'
+        description: 'Whether a file changed that WASM Build is made of, see scripts/engine-build-changes.mjs (defaults to true when unset)'
         type: boolean
         default: true
       ci-changed:
@@ -359,13 +359,19 @@ jobs:
 
   build-wasm:
     name: WASM Build
-    if: inputs.engine-changed || inputs.ci-changed
+    # Not for every change to CI: ci.yml decides with scripts/engine-build-changes.mjs
+    # whether this job can come out differently (#10758).
+    if: inputs.engine-changed
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # First, because it says whether this job runs for everything it is made of.
+      - name: Check the list of files this job is made of
+        run: node --test scripts/__tests__/engine-build-changes.test.mjs
 
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:

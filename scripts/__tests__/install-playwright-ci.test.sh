@@ -266,6 +266,7 @@ assert_eq "an unrecoverable fast failure is attempted five times" "5" "$(cat "$T
 assert_eq "the backoff escalates between attempts" "15 30 60 90" "$(sleeps)"
 assert_grep "the final error counts the attempts that actually ran" \
   "failed after 5 of 5 attempts" "$TMP/err"
+assert_grep "the final error says that no test has run" "so NO TEST HAS RUN" "$TMP/err"
 
 # The slow shape: every attempt hangs to its timeout. With the default 660s
 # budget the first burns 300s, and the second is still worth starting
@@ -571,20 +572,20 @@ run_download_case deps 0 124 webkit
 assert_eq "with a mirror list the install succeeds" "0" "$?"
 assert_eq "a healthy mirror is asked once: the lists, then the packages" "update install+download-only" "$(apt_calls)"
 assert_eq "the packages are exactly those Playwright reports as missing, for the same engine" \
-  "120s|install -y --no-install-recommends --download-only libwoff1 libstdc++6 libc6:i386|webkit" \
+  "45s|install -y --no-install-recommends --download-only libwoff1 libstdc++6 libc6:i386|webkit" \
   "$(sed -n 2p "$APT_LOG")|$(sed -n 's/^.*install-deps --dry-run //p' "$TMP/log")"
 assert_eq "Playwright still does the install itself" \
   "$REPO_ROOT/web|playwright install-deps webkit" "$(tail -n 1 "$TMP/log")"
 assert_eq "a healthy mirror stays first on the list" "3" "$(wc -l < "$MIRRORS" | tr -d ' ')"
 assert_grep "the time of the download is in the log" "3 OS packages downloaded in" "$TMP/out"
 assert_grep "apt-get runs under a timeout that is root too, so that it can be stopped" \
-  "-n timeout --signal=TERM --kill-after=15s 120s apt-get install" "$TMP/sudo-log"
+  "-n timeout --signal=TERM --kill-after=15s 45s apt-get install" "$TMP/sudo-log"
 
 # THE INCIDENT: the first mirror trickles. The download ends at its limit and
 # the second mirror delivers, long before the 300s of an attempt are over.
 APT_TEST_STALLS=1 run_download_case deps 0 124 webkit
 assert_eq "a trickling mirror does not fail the install" "0" "$?"
-assert_eq "a trickling mirror costs the download limit, not an attempt" "120 1" "$(clock) $(cat "$TMP/count")"
+assert_eq "a trickling mirror costs the download limit, not an attempt" "45 1" "$(clock) $(cat "$TMP/count")"
 assert_eq "the slow mirror is off the list, the others keep their order" \
   "https://archive.example/ubuntu/ https://security.example/ubuntu/" "$(cut -f1 "$MIRRORS" | tr '\n' ' ' | sed 's/ *$//')"
 assert_grep "the change of mirror is announced" \
@@ -600,7 +601,7 @@ assert_eq "without any working mirror a failing install fails" "124" "$?"
 if [ "$(clock)" -le 660 ]; then pass "the downloads and the attempts together stay inside the budget ($(clock)s)"; else
   fail "the downloads and the attempts together took $(clock)s of 660s"
 fi
-APT_TEST_STALLS=9 PLAYWRIGHT_INSTALL_BUDGET_SECONDS=299 run_download_case deps 0 124 webkit
+APT_TEST_STALLS=9 PLAYWRIGHT_INSTALL_BUDGET_SECONDS=224 run_download_case deps 0 124 webkit
 assert_eq "a budget without room for a download and an attempt skips the download" "" "$(apt_calls)"
 
 # What the download step cannot do, it says, and leaves to the install.

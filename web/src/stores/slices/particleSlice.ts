@@ -64,6 +64,7 @@ export const createParticleSlice: StateCreator<ParticleSlice & { sceneModified: 
   qualityProfileCustom: false,
 
   setParticle: (entityId, data) => {
+    // The engine keeps the values of that effect that are not in `data`.
     if (dispatchCommand) dispatchCommand('set_particle', { entityId, ...data });
   },
   removeParticle: (entityId) => {

@@ -69,7 +69,7 @@ export interface EngineCommand {
  *    resolves its queue against `Query<(&EntityId, &mut Transform)>` and
  *    `drain(..)`s it — an update matching no entity is dropped and never
  *    retried.
- *  - `apply_physics_toggles` inserts `PhysicsEnabled` + `PhysicsData::default()`
+ *  - `apply_physics_toggles` inserts `PhysicsEnabled` + `PhysicsData::for_object()`
  *    through `Commands`, while `apply_physics_updates` merges its patch onto an
  *    EXISTING `PhysicsData` and drops the patch with a `tracing::warn!` when
  *    there is none. The 3D pair is registered updates-first and unchained

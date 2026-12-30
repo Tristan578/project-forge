@@ -11,6 +11,12 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useScriptRunner } from '../useScriptRunner';
 import { winsOncePerGame } from './winOnceContract';
 
+vi.mock('@/lib/scripting/scriptWorkerLoader', () => ({
+  newScriptWorker: () => new Worker(new URL('http://localhost/worker.js')),
+  // Loaded. `scriptWorkerLoader.test.ts` and `scriptRunner.test.ts` cover the wait.
+  loadScriptWorker: () => null,
+}));
+
 /** The worker of the current game; what it was sent is all this test needs. */
 class FakeWorker {
   static current: FakeWorker;

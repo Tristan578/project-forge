@@ -42,6 +42,7 @@ export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'delete_scene',
   'delete_ui_screen',
   'despawn_entity',
+  'import_gltf',
   'load_scene',
   'load_scene_with_transition',
   'load_template',
