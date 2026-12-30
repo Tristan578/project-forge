@@ -212,7 +212,7 @@ pub(super) fn apply_combine_requests(
     let aux_index = build_aux_index(&aux_queries);
 
     for request in pending.combine_requests.drain(..) {
-        let mut mesh_list: Vec<(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>, Transform)> = Vec::new();
+        let mut mesh_list: Vec<(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>, GlobalTransform)> = Vec::new();
         // Only for `delete_sources`: undo must not add a second copy of a source that stayed.
         let mut sources: Vec<(Entity, HistEntitySnapshot)> = Vec::new();
         let mut left_out: Vec<String> = Vec::new();
@@ -236,7 +236,7 @@ pub(super) fn apply_combine_requests(
                     left_out.push(ename.0.clone());
                     continue;
                 };
-                mesh_list.push((positions, normals, indices, hierarchy.world_transform(entity)));
+                mesh_list.push((positions, normals, indices, hierarchy.world_pose(entity)));
 
                 let src_base = BaseComponentData {
                     visible: visible.0,
@@ -325,7 +325,7 @@ pub(super) fn apply_combine_requests(
         insert_aux_components(&mut result_commands, &result_aux);
         let entity = result_commands.id();
 
-        {
+        let reshaped = {
             let result_transform = Transform::default();
             // Snapshot the base the result was actually spawned with, not an
             // empty stand-in: redo has to give back the same entity, physics
@@ -345,12 +345,14 @@ pub(super) fn apply_combine_requests(
             // (procedural_mesh_data is in COMBINE_RESULT_EXEMPT for that reason).
             result_snap.procedural_mesh_data = Some(mesh_data);
             let replaced = hierarchy.record(sources);
+            let reshaped = hierarchy.reshaped(&replaced.moved);
             replace_sources(&mut commands, &replaced, entity);
             history.push(UndoableAction::CombineMeshes {
                 replaced,
                 result_snapshot: result_snap,
             });
-        }
+            reshaped
+        };
 
         selection.entities.clear();
         selection.entity_ids.clear();
@@ -364,7 +366,7 @@ pub(super) fn apply_combine_requests(
             primary_name: Some(name.clone()),
         });
 
-        emit_meshes_combined(&entity_id_str, &name, &left_out, gone, request.request_id.as_deref());
+        emit_meshes_combined(&entity_id_str, &name, &left_out, gone, &reshaped, request.request_id.as_deref());
     }
 }
 

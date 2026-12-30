@@ -90,8 +90,8 @@ describe('a merge or a cut that is refused or done', () => {
   it.each([
     ['CSG_ERROR', { message }, { status: 'refused', reason: message }],
     ['PROCEDURAL_MESH_ERROR', { message, operation: 'combine' }, { status: 'refused', reason: message }],
-    ['CSG_COMPLETED', { entityId: 'r', name: 'Cut', operation: 'union' }, { status: 'done', entityId: 'r', name: 'Cut', leftOut: '', gone: 0 }],
-    ['PROCEDURAL_MESH_CREATED', { entityId: 'r', name: 'All', operation: 'combine', leftOut: ['Lamp'], leftOutCount: 4, goneCount: 2 }, { status: 'done', entityId: 'r', name: 'All', leftOut: 'Lamp and 3 more', gone: 2 }],
+    ['CSG_COMPLETED', { entityId: 'r', name: 'Cut', operation: 'union' }, { status: 'done', entityId: 'r', name: 'Cut', leftOut: '', gone: 0, reshaped: '' }],
+    ['PROCEDURAL_MESH_CREATED', { entityId: 'r', name: 'All', operation: 'combine', leftOut: ['Lamp'], leftOutCount: 4, goneCount: 2 }, { status: 'done', entityId: 'r', name: 'All', leftOut: 'Lamp and 3 more', gone: 2, reshaped: '' }],
   ])('%s answers the request that it belongs to', async (type, payload, answer) => {
     const ids: string[] = [];
     const ask = () => runMeshOperation((id) => ({ success: ids.push(id) > 0 }));
@@ -105,6 +105,22 @@ describe('a merge or a cut that is refused or done', () => {
     expect(settled, 'an event without an id answered a request').toBe(false);
     event(type, { ...payload, requestId: ids[0] });
     await first;
+  });
+
+  // #10631. The engine keeps the pose of a child as a position, a rotation and a scale.
+  it.each(['CSG_COMPLETED', 'PROCEDURAL_MESH_CREATED'])('%s names the children that could not keep their shape', async (type) => {
+    let id = '';
+    const answer = runMeshOperation((requestId) => ({ success: Boolean(id = requestId) }));
+    event(type, { entityId: 'r', name: 'All', operation: 'union', reshaped: ['Vase', 'Cup', 'Tray'], reshapedCount: 5, requestId: id });
+    expect(await answer).toMatchObject({ status: 'done', reshaped: 'Vase, Cup, Tray and 2 more' });
+    expect(showPersistentWarning).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^Changed shape: Vase, Cup, Tray and 2 more\. /), { id: 'mesh-reshaped' },
+    );
+  });
+
+  it.each(['CSG_COMPLETED', 'PROCEDURAL_MESH_CREATED'])('%s says nothing when every child kept its shape', (type) => {
+    event(type, { entityId: 'r', name: 'All', operation: 'union', reshaped: [], reshapedCount: 0 });
+    expect(showPersistentWarning).not.toHaveBeenCalled();
   });
 
   it('passes on a throw of the engine', async () => {

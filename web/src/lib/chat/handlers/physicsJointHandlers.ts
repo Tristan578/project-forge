@@ -36,10 +36,11 @@ async function meshOperation(label: string, send: (requestId: string) => MeshOpe
   const answer = await runMeshOperation(send);
   switch (answer.status) {
     case 'done': {
-      const { name, entityId, leftOut, gone } = answer;
+      const { name, entityId, leftOut, gone, reshaped } = answer;
       const rest = leftOut ? ` Left out, because they have no shape of their own: ${leftOut}. They are still in the scene.` : '';
       const unknown = gone > 0 ? ` ${gone} of the ids name no object in the scene.` : '';
-      return { success: true, result: { message: `${label} made "${boundDisplayName(name)}".${rest}${unknown}`, entityId } };
+      const skewed = reshaped ? ` These objects moved under it and look different now, because they were skewed by an uneven scale: ${reshaped}.` : '';
+      return { success: true, result: { message: `${label} made "${boundDisplayName(name)}".${rest}${unknown}${skewed}`, entityId } };
     }
     case 'refused':
       return { success: false, error: `${label} did nothing. ${answer.reason}` };

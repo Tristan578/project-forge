@@ -9,8 +9,8 @@ import { newRequestId } from './requestId';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
 
 export type MeshOperationAnswer =
-  /** `leftOut` names the objects without a shape, and is empty when there are none. `gone` counts ids of no object. */
-  | { status: 'done'; name: string; entityId: string; leftOut: string; gone: number }
+  /** `leftOut` names the objects without a shape, and is empty when there are none. `gone` counts ids of no object. `reshaped` names the children that moved to the result and look different there. */
+  | { status: 'done'; name: string; entityId: string; leftOut: string; gone: number; reshaped: string }
   | { status: 'refused'; reason: string };
 
 export type MeshOperationResult =
@@ -27,7 +27,7 @@ export interface MeshOperationSent {
 }
 
 /** `names` in a sentence. The engine sends the first few, and the number of all. */
-export function nameLeftOut(names: string[], count = names.length): string {
+export function nameSome(names: string[], count = names.length): string {
   const shown = names.slice(0, 3).map(boundDisplayName);
   const more = count - shown.length;
   return shown.join(', ') + (more > 0 ? ` and ${more} more` : '');

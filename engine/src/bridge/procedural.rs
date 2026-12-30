@@ -163,7 +163,7 @@ pub(super) fn apply_csg_requests(
 
         // 3. Convert to csgrs format (world space)
         let convert = |mesh, entity, name: &EntityName| {
-            core::csg::bevy_mesh_to_csg(mesh, &hierarchy.world_transform(entity))
+            core::csg::bevy_mesh_to_csg(mesh, hierarchy.world_pose(entity))
                 .map_err(|e| {
                     tracing::warn!("CSG: {e}");
                     core::mesh_refusals::unusable_shape(&name.0)
@@ -369,6 +369,7 @@ pub(super) fn apply_csg_requests(
             Vec::new()
         };
         let replaced = hierarchy.record(sources);
+        let reshaped = hierarchy.reshaped(&replaced.moved);
 
         // Build result snapshot
         let result_snapshot = {
@@ -399,7 +400,7 @@ pub(super) fn apply_csg_requests(
         });
 
         // 11. Emit completion event
-        events::emit_csg_completed(&result_entity_id_str, &result_name, operation_name, request.request_id.as_deref());
+        events::emit_csg_completed(&result_entity_id_str, &result_name, operation_name, &reshaped, request.request_id.as_deref());
 
         tracing::info!("CSG operation completed: {}", result_name);
     }

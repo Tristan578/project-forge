@@ -807,9 +807,9 @@ describe('combine_meshes', () => {
     expect(told.result).toEqual({ success: false, error: expect.stringContaining('did nothing. Stop the game first.') });
   });
 
-  it('names what was left out', async () => {
+  it('names what was left out, and what changed its shape', async () => {
     const combineMeshes = vi.fn((...sent: unknown[]) => {
-      answerMeshOperation(sent.at(-1) as string, { status: 'done', name: 'T'.repeat(500), entityId: 't', leftOut: 'Lamp, Robot', gone: 1 });
+      answerMeshOperation(sent.at(-1) as string, { status: 'done', name: 'T'.repeat(500), entityId: 't', leftOut: 'Lamp, Robot', gone: 1, reshaped: 'Vase' });
       return { success: true };
     });
     const { result } = await invokeHandler(physicsJointHandlers, 'combine_meshes', { entityIds: ['a', 'b', 'c', 'd'] }, { combineMeshes });
@@ -817,7 +817,7 @@ describe('combine_meshes', () => {
       success: true,
       result: {
         entityId: 't',
-        message: `Combine made "${'T'.repeat(60)}…". Left out, because they have no shape of their own: Lamp, Robot. They are still in the scene. 1 of the ids name no object in the scene.`,
+        message: `Combine made "${'T'.repeat(60)}…". Left out, because they have no shape of their own: Lamp, Robot. They are still in the scene. 1 of the ids name no object in the scene. These objects moved under it and look different now, because they were skewed by an uneven scale: Vase.`,
       },
     });
   });

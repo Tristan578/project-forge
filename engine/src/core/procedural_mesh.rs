@@ -338,18 +338,18 @@ pub fn mesh_geometry(mesh: &Mesh) -> Option<(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u
 }
 
 /// Combine multiple meshes into a single mesh.
-/// Each mesh is provided as (positions, normals, indices, transform).
+/// Each mesh is provided as (positions, normals, indices, pose in the world).
 /// The positions and normals are transformed to world space before merging.
 pub fn combine_meshes_data(
-    meshes: Vec<(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>, Transform)>,
+    meshes: Vec<(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>, GlobalTransform)>,
 ) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>) {
     let mut combined_positions: Vec<[f32; 3]> = Vec::new();
     let mut combined_normals: Vec<[f32; 3]> = Vec::new();
     let mut combined_indices: Vec<u32> = Vec::new();
 
-    for (positions, normals, indices, transform) in meshes {
+    for (positions, normals, indices, pose) in meshes {
         let base_idx = combined_positions.len() as u32;
-        let world_matrix = transform.to_matrix();
+        let world_matrix = pose.to_matrix();
         let normal_matrix = world_matrix.inverse().transpose();
 
         // Transform positions to world space
@@ -503,7 +503,7 @@ mod outside_tests {
     fn a_merge_turns_the_faces_of_mirrored_sources_back() {
         let source = |scale: Vec3, x: f32| {
             let (positions, normals, indices) = mesh_geometry(&Mesh::from(Cuboid::from_length(1.0))).unwrap();
-            (positions, normals, indices, Transform::from_xyz(x, 0.0, 0.0).with_scale(scale))
+            (positions, normals, indices, Transform::from_xyz(x, 0.0, 0.0).with_scale(scale).into())
         };
         for mirrored in [Vec3::new(-1.0, 1.0, 1.0), Vec3::new(1.0, -2.0, 1.0), Vec3::splat(-1.0)] {
             let merged = combine_meshes_data(vec![source(Vec3::ONE, 0.0), source(mirrored, 5.0)]);
@@ -521,11 +521,11 @@ mod outside_tests {
     fn a_merge_with_a_mirrored_source_can_be_cut() {
         let (positions, normals, indices) = mesh_geometry(&Mesh::from(Cuboid::from_length(1.0))).unwrap();
         let mirror = Transform::from_scale(Vec3::new(-1.0, 1.0, 1.0));
-        let (positions, normals, indices) = combine_meshes_data(vec![(positions, normals, indices, mirror)]);
+        let (positions, normals, indices) = combine_meshes_data(vec![(positions, normals, indices, mirror.into())]);
         let uvs = vec![[0.0; 2]; positions.len()];
         let merged = rebuild_procedural_mesh(&ProceduralMeshData { positions, normals, uvs, indices, operation: ProceduralOp::Combine });
-        let merged = bevy_mesh_to_csg(&merged, &Transform::IDENTITY).unwrap();
-        let knife = bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), &Transform::from_xyz(0.5, 0.0, 0.0)).unwrap();
+        let merged = bevy_mesh_to_csg(&merged, Transform::IDENTITY).unwrap();
+        let knife = bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), Transform::from_xyz(0.5, 0.0, 0.0)).unwrap();
         let (_, left) = csg_to_bevy_mesh(&perform_csg(&merged, &knife, CsgOperation::Subtract).unwrap()).unwrap();
         let left = volume(&(left.positions, left.normals, left.indices));
         assert!((left - 0.5).abs() < 1e-3, "{left} is left of half a cube");

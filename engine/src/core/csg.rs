@@ -33,11 +33,11 @@ pub enum CsgOperation {
 
 /// Extract vertex data from a Bevy Mesh and convert to csgrs Mesh.
 ///
-/// The mesh is transformed to world space using the provided Transform
+/// The mesh is transformed to world space using the provided pose
 /// so that CSG operations work correctly across different entity positions.
 pub fn bevy_mesh_to_csg(
     mesh: &Mesh,
-    transform: &Transform,
+    pose: impl Into<GlobalTransform>,
 ) -> Result<CsgMesh<()>, String> {
     // 1. Extract positions
     let positions = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
@@ -66,7 +66,7 @@ pub fn bevy_mesh_to_csg(
     };
 
     // 4. Transform positions and normals to world space
-    let world_matrix = transform.to_matrix();
+    let world_matrix = pose.into().to_matrix();
     let normal_matrix = world_matrix.inverse().transpose();
 
     let world_positions: Vec<[f32; 3]> = positions.iter().map(|p| {
@@ -381,8 +381,8 @@ mod tests {
     }
 
     fn cut(a: &Mesh, b: &Mesh, at: Vec3, operation: CsgOperation) -> CsgMeshData {
-        let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
-        let b = bevy_mesh_to_csg(b, &Transform::from_translation(at)).unwrap();
+        let a = bevy_mesh_to_csg(a, Transform::IDENTITY).unwrap();
+        let b = bevy_mesh_to_csg(b, Transform::from_translation(at)).unwrap();
         csg_to_bevy_mesh(&perform_csg(&a, &b, operation).unwrap()).unwrap().1
     }
 
@@ -447,7 +447,7 @@ mod tests {
     fn only_a_cut_with_many_faces_takes_long() {
         use CsgOperation::{Intersect, Subtract, Union};
         let ball = |x: f32, size: f32, sectors| {
-            bevy_mesh_to_csg(&Sphere::new(size).mesh().uv(sectors, sectors / 2), &Transform::from_xyz(x, 0.0, 0.0)).unwrap()
+            bevy_mesh_to_csg(&Sphere::new(size).mesh().uv(sectors, sectors / 2), Transform::from_xyz(x, 0.0, 0.0)).unwrap()
         };
         for (name, a, b, slow) in [
             ("few faces", ball(0.0, 1.0, 8), ball(0.5, 1.0, 8), false),
@@ -467,8 +467,8 @@ mod tests {
     fn no_two_shapes_of_the_menu_are_too_detailed() {
         for (name_a, a) in &shapes() {
             for (name_b, b) in &shapes() {
-                let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
-                let b = bevy_mesh_to_csg(b, &Transform::from_xyz(0.01, 0.02, 0.03)).unwrap();
+                let a = bevy_mesh_to_csg(a, Transform::IDENTITY).unwrap();
+                let b = bevy_mesh_to_csg(b, Transform::from_xyz(0.01, 0.02, 0.03)).unwrap();
                 assert_eq!(too_detailed(&a.polygons, &b.polygons), None, "{name_a} and {name_b}");
             }
         }

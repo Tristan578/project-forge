@@ -501,7 +501,7 @@ pub fn emit_terrain_changed(entity_id: &str, data: &crate::core::terrain::Terrai
 }
 
 /// Emit a CSG operation completed event.
-pub fn emit_csg_completed(entity_id: &str, name: &str, operation: crate::core::csg::CsgOperation, request_id: Option<&str>) {
+pub fn emit_csg_completed(entity_id: &str, name: &str, operation: crate::core::csg::CsgOperation, reshaped: &[String], request_id: Option<&str>) {
     use crate::core::csg::CsgOperation;
     let op_str = match operation {
         CsgOperation::Union => "union",
@@ -512,6 +512,8 @@ pub fn emit_csg_completed(entity_id: &str, name: &str, operation: crate::core::c
         "entityId": entity_id,
         "name": name,
         "operation": op_str,
+        "reshaped": crate::core::mesh_refusals::first_names(reshaped),
+        "reshapedCount": reshaped.len(),
         "requestId": request_id,
     }));
 }
@@ -544,7 +546,7 @@ pub fn emit_procedural_mesh_created(entity_id: &str, name: &str, operation: &str
 /// Emit the procedural mesh event of a merge. `left_out` names the selected objects
 /// without a shape: they are not in the result and are still in the scene. `gone` counts
 /// the ids that name no object.
-pub fn emit_meshes_combined(entity_id: &str, name: &str, left_out: &[String], gone: usize, request_id: Option<&str>) {
+pub fn emit_meshes_combined(entity_id: &str, name: &str, left_out: &[String], gone: usize, reshaped: &[String], request_id: Option<&str>) {
     emit_event("PROCEDURAL_MESH_CREATED", &serde_json::json!({
         "entityId": entity_id,
         "name": name,
@@ -552,6 +554,8 @@ pub fn emit_meshes_combined(entity_id: &str, name: &str, left_out: &[String], go
         "leftOut": crate::core::mesh_refusals::first_names(left_out),
         "leftOutCount": left_out.len(),
         "goneCount": gone,
+        "reshaped": crate::core::mesh_refusals::first_names(reshaped),
+        "reshapedCount": reshaped.len(),
         "requestId": request_id,
     }));
 }

@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use super::entity_id::EntityId;
+use super::entity_id::{EntityId, EntityName};
 use super::history::{DeletedEntity, EntitySnapshot, MovedChild, ReplacedSources, TransformSnapshot};
 use super::selection::{Selection, SelectionChangedEvent};
 
@@ -75,6 +75,7 @@ fn ancestors(entity: Entity, parent: impl Fn(Entity) -> Option<Entity>) -> impl 
 #[derive(SystemParam)]
 pub struct SourceHierarchy<'w, 's> {
     ids: Query<'w, 's, &'static EntityId>,
+    names: Query<'w, 's, (Entity, &'static EntityId, &'static EntityName)>,
     links: Query<'w, 's, (Option<&'static ChildOf>, Option<&'static Children>)>,
     transforms: Query<'w, 's, &'static Transform>,
 }
@@ -87,13 +88,29 @@ impl SourceHierarchy<'_, '_> {
         Some((self.ids.get(parent).ok()?.0.clone(), index))
     }
 
-    /// The pose of an object in the world. `Transform` is relative to the parent,
-    /// and the geometry of a result is in world space.
-    pub fn world_transform(&self, entity: Entity) -> Transform {
+    fn world_matrix(&self, entity: Entity) -> Option<Mat4> {
         let local = |e| self.transforms.get(e).ok().copied();
-        world_transform(entity, local, |e| Some(self.links.get(e).ok()?.0?.parent()))
-            .or_else(|| local(entity))
-            .unwrap_or_default()
+        world_matrix(entity, local, |e| Some(self.links.get(e).ok()?.0?.parent()))
+    }
+
+    /// The pose of an object in the world as it is drawn. The geometry of a result is
+    /// in world space. A turned object under an uneven scale is skewed, which a
+    /// `Transform` cannot hold (#10631).
+    pub fn world_pose(&self, entity: Entity) -> GlobalTransform {
+        match self.world_matrix(entity).filter(|pose| Transform::from_matrix(*pose).is_finite()) {
+            Some(pose) => pose.into(),
+            None => self.transforms.get(entity).copied().unwrap_or_default().into(),
+        }
+    }
+
+    /// The names of the `moved` children that will look different under the result,
+    /// because their pose is kept as a `Transform`.
+    pub fn reshaped(&self, moved: &[MovedChild]) -> Vec<String> {
+        let reshaped = |child: &MovedChild| {
+            let (entity, _, name) = self.names.iter().find(|(_, id, _)| id.0 == child.entity_id)?;
+            is_skewed(self.world_matrix(entity)?).then(|| name.0.clone())
+        };
+        moved.iter().filter_map(reshaped).collect()
     }
 
     /// Record the sources of a merge or a cut that will be deleted, and the
@@ -113,7 +130,7 @@ impl SourceHierarchy<'_, '_> {
             out.deleted.push(DeletedEntity {
                 snapshot,
                 sibling_index: place.map(|(_, index)| index),
-                world_transform: Some(TransformSnapshot::from(&self.world_transform(entity))),
+                world_transform: Some(TransformSnapshot::from(&self.world_pose(entity).compute_transform())),
             });
 
             let children = self.links.get(entity).ok().and_then(|(_, children)| children);
@@ -259,11 +276,25 @@ pub fn world_transform(
     local: impl Fn(Entity) -> Option<Transform>,
     parent: impl Fn(Entity) -> Option<Entity>,
 ) -> Option<Transform> {
+    world_matrix(entity, local, parent).map(Transform::from_matrix).filter(Transform::is_finite)
+}
+
+fn world_matrix(
+    entity: Entity,
+    local: impl Fn(Entity) -> Option<Transform>,
+    parent: impl Fn(Entity) -> Option<Entity>,
+) -> Option<Mat4> {
     let mut pose = local(entity)?.to_matrix();
     for ancestor in ancestors(entity, parent) {
         pose = local(ancestor).unwrap_or_default().to_matrix() * pose;
     }
-    Some(Transform::from_matrix(pose)).filter(Transform::is_finite)
+    Some(pose)
+}
+
+/// Whether an object in this pose would look different once it is a `Transform`.
+fn is_skewed(pose: Mat4) -> bool {
+    let size = pose.x_axis.length().max(pose.y_axis.length()).max(pose.z_axis.length());
+    !Transform::from_matrix(pose).to_matrix().abs_diff_eq(pose, size * 1e-3)
 }
 
 /// Put every object back under its parent, and the children of each parent back in
