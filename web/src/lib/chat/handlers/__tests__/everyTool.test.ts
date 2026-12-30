@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import manifest from '@/data/commands.json';
 import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
 import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
+import { answerMeshOperation } from '@/lib/engine/meshOperations';
 import { executeToolCall } from '../../executor';
 
 // It throws outside a browser, and with it every command.
@@ -97,6 +98,10 @@ function start(): void {
       return { success: true };
     }
     sent.push([command, payload]);
+    if (command === 'paint_terrain_region') {
+      const { entityId, requestId } = payload as { entityId: string; requestId: string };
+      answerMeshOperation(requestId, { status: 'done', name: '', entityId, leftOut: '', gone: 0 });
+    }
     return { success: true };
   });
   const ofA = { a: component };

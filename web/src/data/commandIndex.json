@@ -1076,6 +1076,11 @@
       "requiredScope": "performance:write"
     },
     {
+      "name": "paint_terrain_region",
+      "category": "tilemap",
+      "requiredScope": "scene:write"
+    },
+    {
       "name": "pause",
       "category": "runtime",
       "requiredScope": "scene:write"

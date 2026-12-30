@@ -815,6 +815,34 @@ const tilemapHandlers: Record<string, ToolHandler> = {
     }
   },
 
+  // The same store action as the terrain brush. Only the engine knows whether the rules and the
+  // region fit, so the answer waits for it.
+  paint_terrain_region: async (args, ctx): Promise<ExecutionResult> => {
+    const p = parseArgs(
+      z.object({
+        entityId: zEntityId,
+        layerIndex: z.number().int().nonnegative().max(0xffff_ffff),
+        x: z.number().int().nonnegative().max(0xffff_ffff),
+        y: z.number().int().nonnegative().max(0xffff_ffff),
+        width: z.number().int().min(1).max(0xffff_ffff),
+        height: z.number().int().min(1).max(0xffff_ffff),
+        ruleSetId: z.string(),
+      }),
+      args,
+    );
+    if (p.error) return p.error;
+    const { entityId, layerIndex, x, y, width, height, ruleSetId } = p.data;
+    const answer = await ctx.store.paintTerrainRegion(entityId, layerIndex, { x, y, width, height }, ruleSetId);
+    switch (answer.status) {
+      case 'done':
+        return { success: true, result: { message: `Painted ${width}x${height} cells of layer ${layerIndex} at (${x}, ${y})` } };
+      case 'unanswered':
+        return { success: false, error: 'The engine did not answer in time. Look at the tilemap before you try again.' };
+      default:
+        return { success: false, error: `${answer.reason ?? 'The engine did not take the command'}. Nothing was painted.` };
+    }
+  },
+
   fill_tiles: async (args, ctx): Promise<ExecutionResult> => {
     try {
       const p = parseArgs(
