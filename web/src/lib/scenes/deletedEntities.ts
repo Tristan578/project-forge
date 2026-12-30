@@ -12,7 +12,7 @@
  * (`collect_terrain_changes`).
  */
 import type { GameComponentAdjustments } from '@/lib/engine/gameComponentCorrections';
-import type { AudioData, SceneGraph } from '@/stores/slices/types';
+import type { AudioData, SceneGraph, ScriptData } from '@/stores/slices/types';
 import type { ScenePlayData } from './scenePlayData';
 
 // Not the 2D skeletal animations: the engine reports their removal itself.
@@ -40,12 +40,41 @@ const PER_ENTITY = Object.keys({
  */
 let idsBeforePlay: ReadonlySet<string> | null = null;
 
+/** The store when Play started. Stop puts the same back in the engine, and reports none of it. */
+let beforePlay: (EntityData & { sceneGraph: SceneGraph }) | null = null;
+
 /** The engine accepted a scene and has not opened it. A graph that arrives now is of the last scene. */
 let sceneOpening = false;
 
 /** Play is starting on `graph`. */
 export function rememberEntitiesBeforePlay(graph: SceneGraph): void {
   idsBeforePlay = new Set([...(idsBeforePlay ?? []), ...Object.keys(graph.nodes)]);
+}
+
+/** Play is starting. What `stateAfterStop` goes back to. */
+export function rememberDataBeforePlay(state: EntityData & { sceneGraph: SceneGraph }): void {
+  beforePlay = state;
+}
+
+/**
+ * The changes that make `state` agree with the engine after Stop (#10584), or `null` when another
+ * scene was opened meanwhile. A script that was written during Play is kept, because Stop would
+ * throw away work: the caller sends `writtenScripts` to the engine again. A game cannot write scripts.
+ */
+export function stateAfterStop(state: EntityData): {
+  changes: EntityData; writtenScripts: [entityId: string, script: ScriptData][]; hadEntity: (id: string) => boolean;
+} | null {
+  if (beforePlay === null) return null;
+  const before = beforePlay;
+  beforePlay = null;
+  const hadEntity = (id: string) => Object.hasOwn(before.sceneGraph.nodes, id);
+  const writtenScripts = Object.entries(state.allScripts).filter(([id, { source, enabled }]) => {
+    const old = Object.hasOwn(before.allScripts, id) ? before.allScripts[id] : undefined;
+    return hadEntity(id) && (source !== old?.source || enabled !== old.enabled);
+  });
+  const changes = Object.fromEntries([...PER_ENTITY, 'activeGameCameraId' as const].map((key) => [key, before[key]])) as unknown as EntityData;
+  changes.allScripts = { ...before.allScripts, ...Object.fromEntries(writtenScripts) };
+  return { changes, writtenScripts, hadEntity };
 }
 
 /** Entities that Play started with and that `graph` does not have. */
@@ -56,6 +85,7 @@ export function entitiesGoneSincePlay(graph: SceneGraph): string[] {
 /** The store now has the data of a scene that the engine accepted and opens on a later frame. */
 export function sceneAccepted(): void {
   sceneOpening = true;
+  beforePlay = null;
 }
 
 /** Another scene is open: its entities can have the same ids, and undo cannot reach the last one. */

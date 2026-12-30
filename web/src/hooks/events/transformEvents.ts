@@ -10,7 +10,7 @@ import { showError } from '@/lib/toast';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
-import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
+import { releaseEntityAudio, resetEntityAudioGraphForScene, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
 import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
@@ -20,7 +20,7 @@ import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/mu
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import {
-  forgetEntities, isGraphOfOpenScene, rememberEntitiesBeforePlay, sceneOpened, takeRemovedEntityIds,
+  forgetEntities, isGraphOfOpenScene, rememberDataBeforePlay, rememberEntitiesBeforePlay, sceneOpened, stateAfterStop, takeRemovedEntityIds,
 } from '@/lib/scenes/deletedEntities';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
 import type { SceneNode } from '@/stores/slices/types';
@@ -52,6 +52,33 @@ function scheduleAutoSave() {
       state.saveScene();
     }
   }, TRANSFORM_DEBOUNCE_MS);
+}
+
+/** What the engine leaves out of its report on a selected object that does not have it. */
+const NOTHING_REPORTED = {
+  primaryMaterial: null, primaryLight: null, primaryPhysics: null, physicsEnabled: false, primaryJoint: null,
+  primaryAnimation: null, primaryAnimationClip: null, primaryShaderEffect: null, primaryParticle: null,
+};
+
+/** Stop has put the scene back in the engine. Show that here, and keep the scripts that were written during Play. */
+function followStop(): void {
+  const { entityAudio } = useEditorStore.getState();
+  const restored = stateAfterStop(useEditorStore.getState());
+  if (!restored) return;
+  const { changes, writtenScripts, hadEntity } = restored;
+  useEditorStore.setState(changes);
+  for (const id of Object.keys({ ...entityAudio, ...changes.entityAudio })) {
+    if (entityAudio[id] !== changes.entityAudio[id]) syncEntityAudioInstance(id, changes.entityAudio[id] ?? null);
+  }
+  // The engine is still in the call that reported Stop, and takes no command before it returns.
+  queueMicrotask(() => {
+    const { setScript, selectEntity, primaryId } = useEditorStore.getState();
+    for (const [id, { source, enabled, template }] of writtenScripts) setScript(id, source, enabled, template ?? undefined);
+    if (primaryId === null || !hadEntity(primaryId)) return;
+    // Selecting it again makes the engine report what it has.
+    useEditorStore.setState({ ...NOTHING_REPORTED, primaryGameComponents: changes.allGameComponents[primaryId] ?? null });
+    selectEntity(primaryId, 'add');
+  });
 }
 
 export function handleTransformEvent(
@@ -223,12 +250,17 @@ export function handleTransformEvent(
 
     case 'ENGINE_MODE_CHANGED': {
       const payload = castPayload<{ mode: EngineMode }>(data);
-      const { engineMode, sceneGraph } = useEditorStore.getState();
-      if (engineMode === 'edit' && payload.mode !== 'edit') rememberEntitiesBeforePlay(sceneGraph);
+      const state = useEditorStore.getState();
+      const { engineMode } = state;
+      if (engineMode === 'edit' && payload.mode !== 'edit') {
+        rememberEntitiesBeforePlay(state.sceneGraph);
+        rememberDataBeforePlay(state);
+      }
       // Here, and not where the scripts start: a trigger the player stands on fires in
       // the first frame, which can be earlier. Resuming from a pause keeps the dialogue.
       if (payload.mode === 'play' && engineMode === 'edit') useDialogueStore.getState().resetRuntime();
       useEditorStore.setState({ engineMode: payload.mode });
+      if (payload.mode === 'edit') followStop();
       return true;
     }
 
