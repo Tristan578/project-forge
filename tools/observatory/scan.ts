@@ -27,6 +27,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractEdges, isEdgeSource, type EdgeResult, type LinkGap } from './edges.ts';
+import { bindOperations, COMMON_REQUIREMENTS, OPERATION_ID, type OperationsResult, type ProgramDomain } from './operations.ts';
 
 /** Declared confidence in a file-to-capability mapping; not runtime validation. */
 export type Confidence = 'extracted' | 'reviewed';
@@ -542,6 +543,37 @@ export function buildLinkReport({ edges, gaps, dynamic }: EdgeResult): string {
   ].join('\n');
 }
 
+/** @returns The Markdown on which operations of the product the source and the tests name. */
+export function buildOperationsReport(domains: ProgramDomain[], { operations, gaps }: OperationsResult): string {
+  return [
+    '## Operations of the product', '',
+    'How many operations of each domain are named in the manual controls, in the assistant and in a test. ' +
+      'A name is a pointer to look at, and not a proof that the operation works.', '',
+    '| Domain | Accepted by | Operations | Manual | Assistant | Test |', '| --- | --- | --- | --- | --- | --- |',
+    ...domains.map(({ id, title, acceptance }) => {
+      const own = operations.filter((operation) => operation.id.startsWith(`${id}.`));
+      const named = (kind: 'manual' | 'assistant' | 'tests') => own.filter((operation) => operation[kind].length > 0).length;
+      return `| ${reportLiteral(title)} (${id}) | \\#${acceptance} | ${own.length} | ${named('manual')} | ${named('assistant')} | ${named('tests')} |`;
+    }),
+    '', '### Names of operations that do not exist', '',
+    ...(gaps.length === 0 ? ['_None._'] : gaps.map(({ name, files }) => `- ${reportLiteral(name)}: ${files.map(reportLiteral).join(', ')}`)), '',
+  ].join('\n');
+}
+
+/** Where the source and the tests name an operation. */
+function findMentions(repoRoot: string): { id: string; file: string }[] {
+  const { stdout, stderr, status } = spawnSync(
+    'git', ['grep', '-zoIE', OPERATION_ID, '--', 'web', 'engine', 'mcp-server', ':!web/src/data'],
+    { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  );
+  // 1 is "found nothing".
+  if (status !== 0 && status !== 1) throw new Error(`git grep failed: ${stderr}`);
+  return stdout.split('\n').filter(Boolean).map((line) => {
+    const [file, id] = line.split('\0');
+    return { file, id };
+  });
+}
+
 /** Human-readable domain labels explaining the current mapping scope. */
 export interface CoverageScope {
   covered: string[];
@@ -750,6 +782,9 @@ async function main(): Promise<void> {
   const rulesMod = await import('./capabilityRules.ts');
   const aliases = parseAliases(JSON.parse(fs.readFileSync(path.join(here, 'aliases.json'), 'utf8')));
 
+  const program = JSON.parse(fs.readFileSync(path.join(here, 'operations.json'), 'utf8')) as ProgramDomain[];
+  const operations = bindOperations(program, findMentions(repoRoot));
+
   const files = listTrackedFiles(repoRoot);
   const result = scan({
     files,
@@ -757,7 +792,9 @@ async function main(): Promise<void> {
     areas: rulesMod.AREA_RULES,
     folders: rulesMod.FOLDER_RULES,
     exclusions: rulesMod.EXCLUSION_RULES,
-    planned: rulesMod.PLANNED_CAPABILITIES,
+    // What the product has to do is a capability before a file says how.
+    planned: [...rulesMod.PLANNED_CAPABILITIES, ...program.flatMap(({ id: domain, requirements }) => requirements.map(({ id, title, issue }) =>
+      ({ capabilityId: id, domain: `product-${domain}`, requirement: `${title} (#${issue})`, confidence: 'reviewed' as const })))],
     aliases,
     coveredScopes: rulesMod.COVERED_SCOPES,
   });
@@ -774,14 +811,16 @@ async function main(): Promise<void> {
   const { edges, gaps: linkGaps, dynamic } = links;
   // The commit that the evidence in the files belongs to; none in a new repository.
   const commit = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).stdout.trim() || null;
-  fs.writeFileSync(inventoryPath, `${JSON.stringify({ ...buildInventoryJson(result), commit, edges, linkGaps, dynamic }, null, 2)}\n`);
-  fs.writeFileSync(reportPath, `${buildUnmappedReport(result, rulesMod.COVERAGE_SCOPE)}\n${buildLinkReport(links)}`);
+  fs.writeFileSync(inventoryPath, `${JSON.stringify({ ...buildInventoryJson(result), commit, edges, linkGaps, dynamic,
+    commonRequirements: program.map(({ id, acceptance }) => ({ acceptance, requirements: COMMON_REQUIREMENTS.map((name) => `${id}.${name}`) })),
+    operations: operations.operations, operationGaps: operations.gaps }, null, 2)}\n`);
+  fs.writeFileSync(reportPath, `${buildUnmappedReport(result, rulesMod.COVERAGE_SCOPE)}\n${buildLinkReport(links)}\n${buildOperationsReport(program, operations)}`);
 
   const a = result.accounting;
   process.stdout.write(
     `observatory: tracked=${a.trackedTotal} owned=${a.ownedTotal} excluded=${a.excludedTotal} ` +
       `unmapped=${a.unmappedTotal} notYetCovered=${a.notYetCoveredTotal} ` +
-      `reconciles=${a.reconciles} gaps=${result.gaps.length} linkGaps=${linkGaps.length}\n`,
+      `reconciles=${a.reconciles} gaps=${result.gaps.length} linkGaps=${linkGaps.length} operations=${operations.operations.length}\n`,
   );
   process.stdout.write(`observatory: wrote ${inventoryPath}\nobservatory: wrote ${reportPath}\n`);
 }

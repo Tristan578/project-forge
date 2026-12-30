@@ -1,0 +1,1309 @@
+[
+  {
+    "id": "idea",
+    "title": "Idea, design, and scoping",
+    "epic": 9774,
+    "acceptance": 9921,
+    "requirements": [
+      {
+        "id": "idea.FR-1",
+        "issue": 9805,
+        "title": "Author executable game briefs and scope budgets",
+        "operations": {
+          "idea.FR-1.OP-01": "Structured brief CRUD and manual scope editor",
+          "idea.FR-1.OP-02": "AI decomposition into the same brief schema",
+          "idea.FR-1.OP-03": "Mechanics, asset, constraint and cost budgets",
+          "idea.FR-1.OP-04": "Win/endless/sandbox/narrative completion models"
+        }
+      },
+      {
+        "id": "idea.FR-2",
+        "issue": 9806,
+        "title": "Trace design requirements to real implementation and evidence",
+        "operations": {
+          "idea.FR-2.OP-01": "Stable design requirement IDs",
+          "idea.FR-2.OP-02": "Requirement-to-plan/entity/asset links",
+          "idea.FR-2.OP-03": "Observed validation and unmet-requirement views",
+          "idea.FR-2.OP-04": "Scoped revision invalidation and alternatives"
+        }
+      },
+      {
+        "id": "idea.FR-3",
+        "issue": 9807,
+        "title": "Revise scope safely and validate first-session completion",
+        "operations": {
+          "idea.FR-3.OP-01": "Manual scope/plan diffs and approval",
+          "idea.FR-3.OP-02": "Conversational scope revision and cost decisions",
+          "idea.FR-3.OP-03": "Rejected alternatives and manual edit preservation",
+          "idea.FR-3.OP-04": "Five-creator first-session completion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ai",
+    "title": "AI-assisted implementation and iteration",
+    "epic": 9775,
+    "acceptance": 9922,
+    "requirements": [
+      {
+        "id": "ai.FR-1",
+        "issue": 9808,
+        "title": "Connect orchestration to real assets and confirmed engine effects",
+        "operations": {
+          "ai.FR-1.OP-01": "Confirmed entity/transform command effects",
+          "ai.FR-1.OP-02": "Real model generation, storage and attachment",
+          "ai.FR-1.OP-03": "Real texture generation, storage and attachment",
+          "ai.FR-1.OP-04": "Real SFX generation, storage and attachment",
+          "ai.FR-1.OP-05": "Job completion, recovery and charge deduplication"
+        }
+      },
+      {
+        "id": "ai.FR-2",
+        "issue": 9809,
+        "title": "Make revisions transactional, inspectable and recoverable",
+        "operations": {
+          "ai.FR-2.OP-01": "Operation history and inspectable plan diffs",
+          "ai.FR-2.OP-02": "Transactional revision and conflict detection",
+          "ai.FR-2.OP-03": "Targeted retry and unfinished-work resume",
+          "ai.FR-2.OP-04": "Cancellation, tab closure and checkpoint recovery"
+        }
+      },
+      {
+        "id": "ai.FR-3",
+        "issue": 9810,
+        "title": "Ground and evaluate AI across the full capability contract",
+        "operations": {
+          "ai.FR-3.OP-01": "Capability/tool inventory and typed results",
+          "ai.FR-3.OP-02": "Grounded in-app AI task execution",
+          "ai.FR-3.OP-03": "Manual/AI outcome equivalence evaluations",
+          "ai.FR-3.OP-04": "Voice/image input converted to editable requests",
+          "ai.FR-3.OP-05": "Unauthorized/invented-tool rejection and model outage fallback"
+        }
+      }
+    ]
+  },
+  {
+    "id": "scene",
+    "title": "Scene assembly and reusable content",
+    "epic": 9776,
+    "acceptance": 9923,
+    "requirements": [
+      {
+        "id": "scene.FR-1",
+        "issue": 9811,
+        "title": "Build linked prefabs with overrides and variants",
+        "operations": {
+          "scene.FR-1.OP-01": "Create and instantiate linked prefabs",
+          "scene.FR-1.OP-02": "Nested prefab hierarchy and cycle validation",
+          "scene.FR-1.OP-03": "Variant creation and override inspection",
+          "scene.FR-1.OP-04": "Selective apply/revert and propagation"
+        }
+      },
+      {
+        "id": "scene.FR-2",
+        "issue": 9812,
+        "title": "Version project assets and perform safe reimport",
+        "operations": {
+          "scene.FR-2.OP-01": "Asset versions and dependency crosswalks",
+          "scene.FR-2.OP-02": "Impact preview and version selection",
+          "scene.FR-2.OP-03": "Transactional reimport with override preservation",
+          "scene.FR-2.OP-04": "Concurrent revision conflict and rollback"
+        }
+      },
+      {
+        "id": "scene.FR-3",
+        "issue": 9813,
+        "title": "Make multi-scene editing and recovery dependable",
+        "operations": {
+          "scene.FR-3.OP-01": "Scene create/duplicate and transitions",
+          "scene.FR-3.OP-02": "Atomic multi-scene saves and checkpoints",
+          "scene.FR-3.OP-03": "Whole-project dependency validation",
+          "scene.FR-3.OP-04": "Referenced deletion repair and interrupted-save recovery"
+        }
+      },
+      {
+        "id": "scene.FR-4",
+        "issue": 9912,
+        "title": "Preserve asset provenance, usage permissions and credits through publication",
+        "operations": {
+          "scene.FR-4.OP-01": "Editable asset source/provider/version provenance",
+          "scene.FR-4.OP-02": "Declared usage permission and restricted consent evidence",
+          "scene.FR-4.OP-03": "Credits authoring and generation",
+          "scene.FR-4.OP-04": "Reimport/remix metadata propagation",
+          "scene.FR-4.OP-05": "Target-aware publication preflight and private-evidence exclusion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "2d",
+    "title": "2D level and gameplay construction",
+    "epic": 9777,
+    "acceptance": 9924,
+    "requirements": [
+      {
+        "id": "2d.FR-1",
+        "issue": 9814,
+        "title": "Deliver complete tilemap and collision authoring",
+        "operations": {
+          "2d.FR-1.OP-01": "Tileset import, atlas and index validation",
+          "2d.FR-1.OP-02": "Tile layers, brushes, snapping and AI region edits",
+          "2d.FR-1.OP-03": "Terrain/autotile rules",
+          "2d.FR-1.OP-04": "Solid/one-way collision shape authoring",
+          "2d.FR-1.OP-05": "Chunked rendering and multi-layer round trips"
+        }
+      },
+      {
+        "id": "2d.FR-2",
+        "issue": 9815,
+        "title": "Make all 2D starter games genuinely playable",
+        "operations": {
+          "2d.FR-2.OP-01": "Enumerated shipped 2D starter behavior",
+          "2d.FR-2.OP-02": "Template script/input contract validation",
+          "2d.FR-2.OP-03": "Editable starter mechanics and completion loops",
+          "2d.FR-2.OP-04": "Blank-project custom game creation"
+        }
+      },
+      {
+        "id": "2d.FR-3",
+        "issue": 9816,
+        "title": "Ship 2D scene iteration and round-trip workflows",
+        "operations": {
+          "2d.FR-3.OP-01": "Sprite import, pivots and scale",
+          "2d.FR-3.OP-02": "Camera framing and art replacement",
+          "2d.FR-3.OP-03": "Level edits and scene transitions",
+          "2d.FR-3.OP-04": "Broken-reference repair and whole-edit undo"
+        }
+      }
+    ]
+  },
+  {
+    "id": "pixel",
+    "title": "2D art and pixel-art authoring",
+    "epic": 9778,
+    "acceptance": 9925,
+    "requirements": [
+      {
+        "id": "pixel.FR-1",
+        "issue": 9817,
+        "title": "Build layered pixel and sprite animation editing in-platform",
+        "operations": {
+          "pixel.FR-1.OP-01": "Layers, selections and palette editing",
+          "pixel.FR-1.OP-02": "Pixel brushes and resize/conversion preview",
+          "pixel.FR-1.OP-03": "Timeline frames, timing, onion skin and tags",
+          "pixel.FR-1.OP-04": "Sprite-sheet preview and transparency fidelity"
+        }
+      },
+      {
+        "id": "pixel.FR-2",
+        "issue": 9818,
+        "title": "Generate and refine consistent sprite sets",
+        "operations": {
+          "pixel.FR-2.OP-01": "Reference-guided sprite generation",
+          "pixel.FR-2.OP-02": "Background removal with validated pixels",
+          "pixel.FR-2.OP-03": "Style-consistent editable animation frames",
+          "pixel.FR-2.OP-04": "Protected region/frame selective regeneration"
+        }
+      },
+      {
+        "id": "pixel.FR-3",
+        "issue": 9819,
+        "title": "Preserve sprite source and interchange fidelity",
+        "operations": {
+          "pixel.FR-3.OP-01": "Versioned native sprite documents",
+          "pixel.FR-3.OP-02": "Sprite-sheet metadata import/export",
+          "pixel.FR-3.OP-03": "Optional Aseprite interchange",
+          "pixel.FR-3.OP-04": "Tags/pivots/timing/layers runtime conformance"
+        }
+      }
+    ]
+  },
+  {
+    "id": "render3d",
+    "title": "3D scene rendering and assembly",
+    "epic": 9779,
+    "acceptance": 9926,
+    "requirements": [
+      {
+        "id": "render3d.FR-1",
+        "issue": 9820,
+        "title": "Author complete 3D scenes with predictable quality profiles",
+        "operations": {
+          "render3d.FR-1.OP-01": "3D composition and object placement",
+          "render3d.FR-1.OP-02": "Environment and atmosphere authoring",
+          "render3d.FR-1.OP-03": "Persistent quality profile selection and previews",
+          "render3d.FR-1.OP-04": "Editor/published visual conformance"
+        }
+      },
+      {
+        "id": "render3d.FR-2",
+        "issue": 9821,
+        "title": "Make asset rendering and backend fallback visually consistent",
+        "operations": {
+          "render3d.FR-2.OP-01": "Geometry and skinned-mesh rendering validation",
+          "render3d.FR-2.OP-02": "Transparency, shadows and color-space conformance",
+          "render3d.FR-2.OP-03": "WebGPU/WebGL2 authored fallback selection",
+          "render3d.FR-2.OP-04": "Graphics context loss and restoration"
+        }
+      },
+      {
+        "id": "render3d.FR-3",
+        "issue": 9822,
+        "title": "Prove large-scene assembly and visual reliability",
+        "operations": {
+          "render3d.FR-3.OP-01": "Large-scene reference benchmarks",
+          "render3d.FR-3.OP-02": "View diagnostics and selection isolation",
+          "render3d.FR-3.OP-03": "Mixed-authoring scene revisions",
+          "render3d.FR-3.OP-04": "Per-asset budget repairs and resource reclamation"
+        }
+      }
+    ]
+  },
+  {
+    "id": "model",
+    "title": "3D modeling and asset preparation",
+    "epic": 9780,
+    "acceptance": 9927,
+    "requirements": [
+      {
+        "id": "model.FR-1",
+        "issue": 9823,
+        "title": "Complete in-platform mesh modeling and repair",
+        "operations": {
+          "model.FR-1.OP-01": "Vertex/edge/face selection",
+          "model.FR-1.OP-02": "Extrude/inset/bevel topology edits",
+          "model.FR-1.OP-03": "Weld/normals/non-manifold repair",
+          "model.FR-1.OP-04": "Pivot/unit controls and non-destructive stack",
+          "model.FR-1.OP-05": "Cancellation and undo of geometry edits"
+        }
+      },
+      {
+        "id": "model.FR-2",
+        "issue": 9824,
+        "title": "Author UVs, collision meshes and optimized variants",
+        "operations": {
+          "model.FR-2.OP-01": "UV unwrap and manual UV editing",
+          "model.FR-2.OP-02": "UV packing and texel-density checks",
+          "model.FR-2.OP-03": "Collision hull generation and preview",
+          "model.FR-2.OP-04": "Artist-controlled LODs and replacement preservation"
+        }
+      },
+      {
+        "id": "model.FR-3",
+        "issue": 9825,
+        "title": "Import, generate and reimport production assets safely",
+        "operations": {
+          "model.FR-3.OP-01": "Real model generation and validated import",
+          "model.FR-3.OP-02": "glTF topology/material conformance",
+          "model.FR-3.OP-03": "Versioned repair and safe reimport",
+          "model.FR-3.OP-04": "Optional Blender round trip with native independence"
+        }
+      }
+    ]
+  },
+  {
+    "id": "terrain",
+    "title": "Terrain and world building",
+    "epic": 9781,
+    "acceptance": 9928,
+    "requirements": [
+      {
+        "id": "terrain.FR-1",
+        "issue": 9826,
+        "title": "Author terrain materials, sculpting and biomes",
+        "operations": {
+          "terrain.FR-1.OP-01": "Terrain sculpt brushes and height import",
+          "terrain.FR-1.OP-02": "Splat/material layers and biome masks",
+          "terrain.FR-1.OP-03": "Collision updates and terrain undo",
+          "terrain.FR-1.OP-04": "Border-continuous chunk edits"
+        }
+      },
+      {
+        "id": "terrain.FR-2",
+        "issue": 9827,
+        "title": "Build editable procedural world and foliage rules",
+        "operations": {
+          "terrain.FR-2.OP-01": "Editable road and water rules",
+          "terrain.FR-2.OP-02": "Foliage/prop graph and seeded generation",
+          "terrain.FR-2.OP-03": "Density/exclusion masks and pinned landmarks",
+          "terrain.FR-2.OP-04": "Cycle validation and scoped regeneration"
+        }
+      },
+      {
+        "id": "terrain.FR-3",
+        "issue": 9828,
+        "title": "Stream and validate navigable worlds",
+        "operations": {
+          "terrain.FR-3.OP-01": "World chunk loading and eviction",
+          "terrain.FR-3.OP-02": "HLOD/LOD residency",
+          "terrain.FR-3.OP-03": "Navigation and collision continuity",
+          "terrain.FR-3.OP-04": "Missing-chunk movement guards",
+          "terrain.FR-3.OP-05": "World save/reload and export dependencies"
+        }
+      }
+    ]
+  },
+  {
+    "id": "materials",
+    "title": "Materials and surface configuration",
+    "epic": 9782,
+    "acceptance": 9929,
+    "requirements": [
+      {
+        "id": "materials.FR-1",
+        "issue": 9829,
+        "title": "Build reusable material instances and layered authoring",
+        "operations": {
+          "materials.FR-1.OP-01": "Named material assets and presets",
+          "materials.FR-1.OP-02": "Instances and field overrides",
+          "materials.FR-1.OP-03": "Mesh slot assignment",
+          "materials.FR-1.OP-04": "Shared edits and in-use deletion repair"
+        }
+      },
+      {
+        "id": "materials.FR-2",
+        "issue": 9830,
+        "title": "Validate PBR channels and color-space handling",
+        "operations": {
+          "materials.FR-2.OP-01": "PBR channel packing and UV transforms",
+          "materials.FR-2.OP-02": "Color-space and normal-orientation inspection",
+          "materials.FR-2.OP-03": "Preview lighting and repair suggestions",
+          "materials.FR-2.OP-04": "Optional-map defaults and reference pixel checks"
+        }
+      },
+      {
+        "id": "materials.FR-3",
+        "issue": 9831,
+        "title": "Prove material fidelity and artist iteration",
+        "operations": {
+          "materials.FR-3.OP-01": "Material comparison and reversible variants",
+          "materials.FR-3.OP-02": "Clearcoat/transmission/parallax conformance",
+          "materials.FR-3.OP-03": "Supported-profile fallback approval",
+          "materials.FR-3.OP-04": "Source preservation and exported visual tolerances"
+        }
+      }
+    ]
+  },
+  {
+    "id": "textures",
+    "title": "Texture creation and painting",
+    "epic": 9783,
+    "acceptance": 9930,
+    "requirements": [
+      {
+        "id": "textures.FR-1",
+        "issue": 9832,
+        "title": "Implement manual layered UV and 3D texture painting",
+        "operations": {
+          "textures.FR-1.OP-01": "Layered texture documents and channel brushes",
+          "textures.FR-1.OP-02": "Masks, blend modes and projection painting",
+          "textures.FR-1.OP-03": "UV-seam-continuous painting",
+          "textures.FR-1.OP-04": "Missing-UV and allocation-bound recovery"
+        }
+      },
+      {
+        "id": "textures.FR-2",
+        "issue": 9833,
+        "title": "Complete localized AI texture edits on real artifacts",
+        "operations": {
+          "textures.FR-2.OP-01": "Region selection and protected pixels",
+          "textures.FR-2.OP-02": "Real AI inpainting job and output validation",
+          "textures.FR-2.OP-03": "Aligned multi-map edits",
+          "textures.FR-2.OP-04": "Manual correction preservation and failed-output recovery"
+        }
+      },
+      {
+        "id": "textures.FR-3",
+        "issue": 9834,
+        "title": "Bake, version and export coherent texture sets",
+        "operations": {
+          "textures.FR-3.OP-01": "Texture baking and channel packing",
+          "textures.FR-3.OP-02": "Texel-density inspection",
+          "textures.FR-3.OP-03": "Source/version recovery",
+          "textures.FR-3.OP-04": "Atomic aligned texture-set export"
+        }
+      }
+    ]
+  },
+  {
+    "id": "lighting",
+    "title": "Lighting and atmosphere",
+    "epic": 9784,
+    "acceptance": 9931,
+    "requirements": [
+      {
+        "id": "lighting.FR-1",
+        "issue": 9835,
+        "title": "Build unified lighting and exposure authoring",
+        "operations": {
+          "lighting.FR-1.OP-01": "2D light and shadow authoring",
+          "lighting.FR-1.OP-02": "3D directional/point/spot lights",
+          "lighting.FR-1.OP-03": "Environment/fog/exposure controls and mood presets",
+          "lighting.FR-1.OP-04": "Day/night transitions with placement preservation"
+        }
+      },
+      {
+        "id": "lighting.FR-2",
+        "issue": 9836,
+        "title": "Deliver indirect lighting and reflection workflows",
+        "operations": {
+          "lighting.FR-2.OP-01": "Lightmap/probe baking and UV validation",
+          "lighting.FR-2.OP-02": "Reflection authoring and quality previews",
+          "lighting.FR-2.OP-03": "Profile-bounded dynamic indirect-lighting solution",
+          "lighting.FR-2.OP-04": "Resumable/cancellable bake and scoped invalidation"
+        }
+      },
+      {
+        "id": "lighting.FR-3",
+        "issue": 9837,
+        "title": "Provide lighting diagnostics and visual conformance",
+        "operations": {
+          "lighting.FR-3.OP-01": "Shadow acne/leak diagnostics",
+          "lighting.FR-3.OP-02": "Lighting budget overlays",
+          "lighting.FR-3.OP-03": "Approved visual comparison across profiles",
+          "lighting.FR-3.OP-04": "Unlit-scene repair and fallback fidelity disclosure"
+        }
+      }
+    ]
+  },
+  {
+    "id": "vfx",
+    "title": "Shaders and visual effects",
+    "epic": 9785,
+    "acceptance": 9932,
+    "requirements": [
+      {
+        "id": "vfx.FR-1",
+        "issue": 9838,
+        "title": "Expand shader graphs with real resource bindings",
+        "operations": {
+          "vfx.FR-1.OP-01": "Texture/sampler bindings in shader graphs",
+          "vfx.FR-1.OP-02": "Reusable subgraphs and parameters",
+          "vfx.FR-1.OP-03": "Scalable registration for more than eight custom shaders",
+          "vfx.FR-1.OP-04": "WGSL/node validation and hot reload"
+        }
+      },
+      {
+        "id": "vfx.FR-2",
+        "issue": 9839,
+        "title": "Author composite particle effects and backend fallbacks",
+        "operations": {
+          "vfx.FR-2.OP-01": "Emitter stacks and curves",
+          "vfx.FR-2.OP-02": "Sprites/trails and gameplay event bindings",
+          "vfx.FR-2.OP-03": "Composite effect preview",
+          "vfx.FR-2.OP-04": "Working WebGL2 fallbacks and one-shot restart"
+        }
+      },
+      {
+        "id": "vfx.FR-3",
+        "issue": 9840,
+        "title": "Ship effect profiling, persistence and reusable libraries",
+        "operations": {
+          "vfx.FR-3.OP-01": "Per-effect cost diagnostics",
+          "vfx.FR-3.OP-02": "Versioned effect libraries and presets",
+          "vfx.FR-3.OP-03": "Preview isolation and dependency validation",
+          "vfx.FR-3.OP-04": "Effect persistence/export and resource disposal"
+        }
+      }
+    ]
+  },
+  {
+    "id": "anim2d",
+    "title": "2D animation and rigging",
+    "epic": 9786,
+    "acceptance": 9933,
+    "requirements": [
+      {
+        "id": "anim2d.FR-1",
+        "issue": 9841,
+        "title": "Complete visual 2D mesh attachment and weight editing",
+        "operations": {
+          "anim2d.FR-1.OP-01": "Visual mesh attachments and triangulation",
+          "anim2d.FR-1.OP-02": "Bind-pose inspection and edits",
+          "anim2d.FR-1.OP-03": "Weight brushes and normalization",
+          "anim2d.FR-1.OP-04": "Bone-reference validation and reversible deformation"
+        }
+      },
+      {
+        "id": "anim2d.FR-2",
+        "issue": 9842,
+        "title": "Author and debug 2D animation state machines",
+        "operations": {
+          "anim2d.FR-2.OP-01": "2D timeline curves and animation events",
+          "anim2d.FR-2.OP-02": "IK authoring",
+          "anim2d.FR-2.OP-03": "Blend trees and state transitions",
+          "anim2d.FR-2.OP-04": "Live animation-state inspection and interruption semantics"
+        }
+      },
+      {
+        "id": "anim2d.FR-3",
+        "issue": 9843,
+        "title": "Preserve 2D rig interchange and export fidelity",
+        "operations": {
+          "anim2d.FR-3.OP-01": "Supported Spine import conformance",
+          "anim2d.FR-3.OP-02": "Native rig/skin/curve/clipping preservation",
+          "anim2d.FR-3.OP-03": "Unsupported-conversion diagnostics",
+          "anim2d.FR-3.OP-04": "Editor/runtime/export deformation comparison"
+        }
+      }
+    ]
+  },
+  {
+    "id": "anim3d",
+    "title": "3D animation and rigging",
+    "epic": 9787,
+    "acceptance": 9934,
+    "requirements": [
+      {
+        "id": "anim3d.FR-1",
+        "issue": 9844,
+        "title": "Build in-platform 3D skeleton and skin authoring",
+        "operations": {
+          "anim3d.FR-1.OP-01": "Bone creation/naming/hierarchy",
+          "anim3d.FR-1.OP-02": "Bind-pose authoring and validation",
+          "anim3d.FR-1.OP-03": "Weight painting and symmetry",
+          "anim3d.FR-1.OP-04": "Automated initial weighting with manual repair",
+          "anim3d.FR-1.OP-05": "Non-humanoid rig support"
+        }
+      },
+      {
+        "id": "anim3d.FR-2",
+        "issue": 9845,
+        "title": "Author locomotion, retargeting and procedural controls",
+        "operations": {
+          "anim3d.FR-2.OP-01": "Skeleton mapping and clip retargeting",
+          "anim3d.FR-2.OP-02": "Blend spaces/state machines",
+          "anim3d.FR-2.OP-03": "IK contacts and animation masks",
+          "anim3d.FR-2.OP-04": "Root motion and exactly-once animation events"
+        }
+      },
+      {
+        "id": "anim3d.FR-3",
+        "issue": 9846,
+        "title": "Deliver animation editing and runtime fidelity",
+        "operations": {
+          "anim3d.FR-3.OP-01": "Animation curve editing and additive layers",
+          "anim3d.FR-3.OP-02": "Pose libraries and clip versions",
+          "anim3d.FR-3.OP-03": "Animation baking and cancellation",
+          "anim3d.FR-3.OP-04": "Model reimport binding preservation and export fidelity"
+        }
+      }
+    ]
+  },
+  {
+    "id": "cameras",
+    "title": "Cameras and cinematics",
+    "epic": 9788,
+    "acceptance": 9935,
+    "requirements": [
+      {
+        "id": "cameras.FR-1",
+        "issue": 9847,
+        "title": "Make gameplay cameras tunable and predictable",
+        "operations": {
+          "cameras.FR-1.OP-01": "Follow/orbit/first-person/2D camera modes",
+          "cameras.FR-1.OP-02": "Shake/collision avoidance/smoothing controls",
+          "cameras.FR-1.OP-03": "Validated targets and unit conversion",
+          "cameras.FR-1.OP-04": "Mode switching and published framing"
+        }
+      },
+      {
+        "id": "cameras.FR-2",
+        "issue": 9848,
+        "title": "Build a unified shot and audiovisual timeline",
+        "operations": {
+          "cameras.FR-2.OP-01": "Shot tracks and keyframe curves",
+          "cameras.FR-2.OP-02": "Voice/audio/animation/caption/overlay tracks",
+          "cameras.FR-2.OP-03": "Timeline scrub and synchronized preview",
+          "cameras.FR-2.OP-04": "Selected-shot AI edits preserving other shots"
+        }
+      },
+      {
+        "id": "cameras.FR-3",
+        "issue": 9849,
+        "title": "Handle cinematic interruption and runtime transitions",
+        "operations": {
+          "cameras.FR-3.OP-01": "Cutscene skip/pause/branch/resume",
+          "cameras.FR-3.OP-02": "Gameplay input and camera handoff",
+          "cameras.FR-3.OP-03": "Checkpoint save/reload",
+          "cameras.FR-3.OP-04": "Track/script failure recovery and event ordering"
+        }
+      }
+    ]
+  },
+  {
+    "id": "audio",
+    "title": "Audio playback, mixing, and adaptation",
+    "epic": 9789,
+    "acceptance": 9936,
+    "requirements": [
+      {
+        "id": "audio.FR-1",
+        "issue": 9850,
+        "title": "Deliver editable SFX and voice production through ElevenLabs",
+        "operations": {
+          "audio.FR-1.OP-01": "Recording/import and voice-line organization",
+          "audio.FR-1.OP-02": "Reversible trim/fades/loops/normalization",
+          "audio.FR-1.OP-03": "ElevenLabs SFX and speech generation",
+          "audio.FR-1.OP-04": "Validated persisted audio and offline playback"
+        }
+      },
+      {
+        "id": "audio.FR-2",
+        "issue": 9851,
+        "title": "Build event-based sound design and audible mixer parity",
+        "operations": {
+          "audio.FR-2.OP-01": "Sound events and randomized variants",
+          "audio.FR-2.OP-02": "Spatial audition and bus routing",
+          "audio.FR-2.OP-03": "Mixer snapshots and audible UI/script intensity",
+          "audio.FR-2.OP-04": "Crossfades and broken-route diagnosis"
+        }
+      },
+      {
+        "id": "audio.FR-3",
+        "issue": 9852,
+        "title": "Ship adaptive audio authoring and profiler workflows",
+        "operations": {
+          "audio.FR-3.OP-01": "Game-state cues and stem bindings",
+          "audio.FR-3.OP-02": "Quantized transitions and ducking preview",
+          "audio.FR-3.OP-03": "Voice budgets and stealing",
+          "audio.FR-3.OP-04": "Collider/material occlusion controls",
+          "audio.FR-3.OP-05": "Audio profiling and suspension/scene recovery"
+        }
+      }
+    ]
+  },
+  {
+    "id": "music",
+    "title": "Music generation",
+    "epic": 9790,
+    "acceptance": 9937,
+    "requirements": [
+      {
+        "id": "music.FR-1",
+        "issue": 9853,
+        "title": "Complete ElevenLabs Music provider migration and delivery",
+        "operations": {
+          "music.FR-1.OP-01": "ElevenLabs Music provider route migration",
+          "music.FR-1.OP-02": "UI/in-app-AI job submission and validation",
+          "music.FR-1.OP-03": "Cancellation/resumption and idempotent billing",
+          "music.FR-1.OP-04": "Stored artifact playback and legacy history"
+        }
+      },
+      {
+        "id": "music.FR-2",
+        "issue": 9854,
+        "title": "Build manual in-platform music arrangement and editing",
+        "operations": {
+          "music.FR-2.OP-01": "Track/clip arrangement and tempo grid",
+          "music.FR-2.OP-02": "Trim/loops/fades and stem mix",
+          "music.FR-2.OP-03": "Native note/pattern composition",
+          "music.FR-2.OP-04": "Selected-measure AI edit and protected-section preservation"
+        }
+      },
+      {
+        "id": "music.FR-3",
+        "issue": 9855,
+        "title": "Generate and validate adaptive musical variations",
+        "operations": {
+          "music.FR-3.OP-01": "ElevenLabs creation-time musical variations",
+          "music.FR-3.OP-02": "Section/stem-to-gameplay mapping",
+          "music.FR-3.OP-03": "Quantized adaptive transitions",
+          "music.FR-3.OP-04": "Offline soundtrack packaging and missing-stem repair"
+        }
+      }
+    ]
+  },
+  {
+    "id": "scripting",
+    "title": "Scripting and visual logic",
+    "epic": 9791,
+    "acceptance": 9938,
+    "requirements": [
+      {
+        "id": "scripting.FR-1",
+        "issue": 9856,
+        "title": "Complete executable API and visual/code interoperability",
+        "operations": {
+          "scripting.FR-1.OP-01": "Executable versioned forge API catalog",
+          "scripting.FR-1.OP-02": "Typed AI signatures and discoverability",
+          "scripting.FR-1.OP-03": "Visual nodes/manual code interoperability",
+          "scripting.FR-1.OP-04": "API migration and phantom-namespace validation"
+        }
+      },
+      {
+        "id": "scripting.FR-2",
+        "issue": 9857,
+        "title": "Build an integrated script and graph debugger",
+        "operations": {
+          "scripting.FR-2.OP-01": "Breakpoints and step execution",
+          "scripting.FR-2.OP-02": "Watches/call stacks/entity inspection",
+          "scripting.FR-2.OP-03": "Graph highlighting and source maps",
+          "scripting.FR-2.OP-04": "Evidence-grounded AI diagnosis and approved fix",
+          "scripting.FR-2.OP-05": "Infinite-loop/exception containment"
+        }
+      },
+      {
+        "id": "scripting.FR-3",
+        "issue": 9858,
+        "title": "Ship secure script packages and reproducible runtime execution",
+        "operations": {
+          "scripting.FR-3.OP-01": "Reusable script modules and pinned dependencies",
+          "scripting.FR-3.OP-02": "Real script isolation boundary",
+          "scripting.FR-3.OP-03": "Bounded async channels and cancellation",
+          "scripting.FR-3.OP-04": "Play/export behavioral parity and resource cleanup"
+        }
+      }
+    ]
+  },
+  {
+    "id": "physics",
+    "title": "Physics, movement, and game feel",
+    "epic": 9792,
+    "acceptance": 9939,
+    "requirements": [
+      {
+        "id": "physics.FR-1",
+        "issue": 9859,
+        "title": "Complete configurable input and movement authoring",
+        "operations": {
+          "physics.FR-1.OP-01": "Generic editable action maps",
+          "physics.FR-1.OP-02": "Keyboard/controller/touch rebinding",
+          "physics.FR-1.OP-03": "2D movement primitives and jump profiles",
+          "physics.FR-1.OP-04": "Two-player independent local input maps"
+        }
+      },
+      {
+        "id": "physics.FR-2",
+        "issue": 9860,
+        "title": "Unify physics queries, joints and live diagnostics",
+        "operations": {
+          "physics.FR-2.OP-01": "2D/3D query responses and consumers",
+          "physics.FR-2.OP-02": "Joints/motors and body lifecycle",
+          "physics.FR-2.OP-03": "Triggers and collision layers",
+          "physics.FR-2.OP-04": "Live inspector synchronization and invalid-reference errors"
+        }
+      },
+      {
+        "id": "physics.FR-3",
+        "issue": 9861,
+        "title": "Deliver game-feel tuning and replayable reference mechanics",
+        "operations": {
+          "physics.FR-3.OP-01": "Acceleration/contact tuning overlays",
+          "physics.FR-3.OP-02": "Coyote time and jump buffering",
+          "physics.FR-3.OP-03": "Camera-coordinated compare/revert",
+          "physics.FR-3.OP-04": "Fixed-tick replay and unreachable-jump/tunneling checks"
+        }
+      }
+    ]
+  },
+  {
+    "id": "npc",
+    "title": "NPC behavior and navigation",
+    "epic": 9793,
+    "acceptance": 9940,
+    "requirements": [
+      {
+        "id": "npc.FR-1",
+        "issue": 9862,
+        "title": "Replace placeholder behavior actions with real runtime contracts",
+        "operations": {
+          "npc.FR-1.OP-01": "Editable behavior-tree authoring",
+          "npc.FR-1.OP-02": "Perception/chase/attack/flee runtime actions",
+          "npc.FR-1.OP-03": "Interact/pickup world-state effects",
+          "npc.FR-1.OP-04": "Action interruption and explicit failure results"
+        }
+      },
+      {
+        "id": "npc.FR-2",
+        "issue": 9863,
+        "title": "Build navigation authoring and live behavior debugging",
+        "operations": {
+          "npc.FR-2.OP-01": "2D navigation and 3D navmesh authoring",
+          "npc.FR-2.OP-02": "Agents/obstacles/off-mesh links",
+          "npc.FR-2.OP-03": "Avoidance and bounded dynamic replanning",
+          "npc.FR-2.OP-04": "Path/perception debugging and unreachable-target results"
+        }
+      },
+      {
+        "id": "npc.FR-3",
+        "issue": 9864,
+        "title": "Deliver configurable NPC memory and controlled adaptation",
+        "operations": {
+          "npc.FR-3.OP-01": "Editable NPC memory and policy",
+          "npc.FR-3.OP-02": "Bounded learned behavior and AI setup",
+          "npc.FR-3.OP-03": "Memory persistence/reset/review/export",
+          "npc.FR-3.OP-04": "Authorized scope and authored failure fallback"
+        }
+      }
+    ]
+  },
+  {
+    "id": "narrative",
+    "title": "Narrative, dialogue, and quests",
+    "epic": 9794,
+    "acceptance": 9941,
+    "requirements": [
+      {
+        "id": "narrative.FR-1",
+        "issue": 9865,
+        "title": "Build complete manual and AI narrative/quest authoring",
+        "operations": {
+          "narrative.FR-1.OP-01": "Branching dialogue and state conditions",
+          "narrative.FR-1.OP-02": "Quest dependencies/rewards/repeatable rules",
+          "narrative.FR-1.OP-03": "Voice/caption linking",
+          "narrative.FR-1.OP-04": "Runtime narrative-state inspection and graph validation"
+        }
+      },
+      {
+        "id": "narrative.FR-2",
+        "issue": 9866,
+        "title": "Preserve narrative semantics and provide path testing",
+        "operations": {
+          "narrative.FR-2.OP-01": "Native narrative source and deterministic path replay",
+          "narrative.FR-2.OP-02": "Supported Ink/Yarn/Twine semantic import/export",
+          "narrative.FR-2.OP-03": "Coverage of choices/variables/diverts",
+          "narrative.FR-2.OP-04": "Mid-dialogue save/reload and conversion diagnostics"
+        }
+      },
+      {
+        "id": "narrative.FR-3",
+        "issue": 9867,
+        "title": "Complete bounded live narrative with creator control",
+        "operations": {
+          "narrative.FR-3.OP-01": "Creator policy and authored alternatives",
+          "narrative.FR-3.OP-02": "Bounded live narrative generation and review",
+          "narrative.FR-3.OP-03": "Validated state changes and ElevenLabs speech",
+          "narrative.FR-3.OP-04": "Timeout/budget fallback and generation disablement"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ui",
+    "title": "Menus, HUD, and game UI",
+    "epic": 9795,
+    "acceptance": 9942,
+    "requirements": [
+      {
+        "id": "ui.FR-1",
+        "issue": 9868,
+        "title": "Build reusable responsive UI screens and components",
+        "operations": {
+          "ui.FR-1.OP-01": "Responsive constraints/anchors/layout editor",
+          "ui.FR-1.OP-02": "Reusable UI components/themes/variants",
+          "ui.FR-1.OP-03": "Live data binding",
+          "ui.FR-1.OP-04": "AI restyling with binding preservation and cycle validation"
+        }
+      },
+      {
+        "id": "ui.FR-2",
+        "issue": 9869,
+        "title": "Implement full input, focus and accessible game menus",
+        "operations": {
+          "ui.FR-2.OP-01": "Pointer/keyboard/controller/touch navigation",
+          "ui.FR-2.OP-02": "Focus graphs and semantic roles",
+          "ui.FR-2.OP-03": "Modal input ownership and remapping",
+          "ui.FR-2.OP-04": "Locale/font-size accessible navigation"
+        }
+      },
+      {
+        "id": "ui.FR-3",
+        "issue": 9870,
+        "title": "Prove UI animation, state and export parity",
+        "operations": {
+          "ui.FR-3.OP-01": "UI transitions and screen-flow authoring",
+          "ui.FR-3.OP-02": "UI state/focus restoration",
+          "ui.FR-3.OP-03": "Visual regression and mixed-edit preservation",
+          "ui.FR-3.OP-04": "Font/widget dependency fallback and export parity"
+        }
+      }
+    ]
+  },
+  {
+    "id": "progression",
+    "title": "Progression, economy, and player saves",
+    "epic": 9796,
+    "acceptance": 9943,
+    "requirements": [
+      {
+        "id": "progression.FR-1",
+        "issue": 9871,
+        "title": "Build data-driven progression and economy authoring",
+        "operations": {
+          "progression.FR-1.OP-01": "Currencies/items/rewards/upgrades data editor",
+          "progression.FR-1.OP-02": "Progression curves and AI economy edits",
+          "progression.FR-1.OP-03": "Source/sink and progression-time simulation",
+          "progression.FR-1.OP-04": "Overflow/negative-balance validation and optional progression"
+        }
+      },
+      {
+        "id": "progression.FR-2",
+        "issue": 9872,
+        "title": "Implement versioned local and cloud player saves",
+        "operations": {
+          "progression.FR-2.OP-01": "Runtime save slots and checkpoints",
+          "progression.FR-2.OP-02": "Transactional schema migrations",
+          "progression.FR-2.OP-03": "Local/cloud conflict and offline recovery",
+          "progression.FR-2.OP-04": "Corrupt/interrupted-save restore and export"
+        }
+      },
+      {
+        "id": "progression.FR-3",
+        "issue": 9873,
+        "title": "Deliver controlled shared progression and achievements",
+        "operations": {
+          "progression.FR-3.OP-01": "Cross-game transfer policies and identity scope",
+          "progression.FR-3.OP-02": "Shared item/achievement schema migrations",
+          "progression.FR-3.OP-03": "Reversible manual/AI continuity configuration",
+          "progression.FR-3.OP-04": "Forged-transfer prevention and standalone fallback"
+        }
+      }
+    ]
+  },
+  {
+    "id": "localization",
+    "title": "Localization and accessibility",
+    "epic": 9797,
+    "acceptance": 9944,
+    "requirements": [
+      {
+        "id": "localization.FR-1",
+        "issue": 9874,
+        "title": "Complete localization authoring, runtime and import/export",
+        "operations": {
+          "localization.FR-1.OP-01": "String catalogs/context/plurals/placeholders",
+          "localization.FR-1.OP-02": "Manual/AI translation editing and locale preview",
+          "localization.FR-1.OP-03": "RTL/fallback and real forge.i18n integration",
+          "localization.FR-1.OP-04": "Localization import/export and mid-dialogue switching"
+        }
+      },
+      {
+        "id": "localization.FR-2",
+        "issue": 9875,
+        "title": "Make the entire authoring workflow accessible",
+        "operations": {
+          "localization.FR-2.OP-01": "Every-domain keyboard/focus/name/state audit",
+          "localization.FR-2.OP-02": "Screen-reader editing and publishing",
+          "localization.FR-2.OP-03": "Contrast/zoom/reduced-motion conformance",
+          "localization.FR-2.OP-04": "Custom inspector markup and regression gates"
+        }
+      },
+      {
+        "id": "localization.FR-3",
+        "issue": 9876,
+        "title": "Author and validate player accessibility features",
+        "operations": {
+          "localization.FR-3.OP-01": "Subtitles and speaker labels",
+          "localization.FR-3.OP-02": "Remapping and hold/toggle choices",
+          "localization.FR-3.OP-03": "Motion settings and color-independent cues",
+          "localization.FR-3.OP-04": "Readable UI authoring and exported accommodation checks"
+        }
+      }
+    ]
+  },
+  {
+    "id": "qa",
+    "title": "Playtesting and quality assurance",
+    "epic": 9798,
+    "acceptance": 9945,
+    "requirements": [
+      {
+        "id": "qa.FR-1",
+        "issue": 9877,
+        "title": "Build real runtime playtesting and input replay",
+        "operations": {
+          "qa.FR-1.OP-01": "Manual input capture and replay",
+          "qa.FR-1.OP-02": "AI bot controlling the actual runtime",
+          "qa.FR-1.OP-03": "Observed objective/endless/sandbox assertions",
+          "qa.FR-1.OP-04": "Death/restart/pause/scene-transition evidence"
+        }
+      },
+      {
+        "id": "qa.FR-2",
+        "issue": 9878,
+        "title": "Establish required end-to-end release journeys",
+        "operations": {
+          "qa.FR-2.OP-01": "Manual/AI/mixed real-engine lifecycle journeys",
+          "qa.FR-2.OP-02": "Fresh-session persistence and signed-out publication",
+          "qa.FR-2.OP-03": "Independent export execution on declared profiles",
+          "qa.FR-2.OP-04": "Live-provider failure/retry/callback evidence"
+        }
+      },
+      {
+        "id": "qa.FR-3",
+        "issue": 9879,
+        "title": "Build creator test plans, coverage and actionable diagnosis",
+        "operations": {
+          "qa.FR-3.OP-01": "Manual test-plan and assertion editor",
+          "qa.FR-3.OP-02": "AI test authoring and replay comparison",
+          "qa.FR-3.OP-03": "Requirement coverage and shareable diagnosis",
+          "qa.FR-3.OP-04": "Stale/flaky evidence invalidation and Observatory adapter"
+        }
+      }
+    ]
+  },
+  {
+    "id": "performance",
+    "title": "Performance and optimization",
+    "epic": 9799,
+    "acceptance": 9946,
+    "requirements": [
+      {
+        "id": "performance.FR-1",
+        "issue": 9880,
+        "title": "Build CPU, GPU, memory and asset attribution",
+        "operations": {
+          "performance.FR-1.OP-01": "Scripting/bridge/physics frame attribution",
+          "performance.FR-1.OP-02": "Rendering/GPU timing with unavailable states",
+          "performance.FR-1.OP-03": "Asset residency and memory attribution",
+          "performance.FR-1.OP-04": "Bounded captures and manual/AI metric queries"
+        }
+      },
+      {
+        "id": "performance.FR-2",
+        "issue": 9881,
+        "title": "Deliver reversible optimization workflows",
+        "operations": {
+          "performance.FR-2.OP-01": "LOD/batching optimization previews",
+          "performance.FR-2.OP-02": "Texture formats/mips/residency optimization",
+          "performance.FR-2.OP-03": "Export-size optimization and manual overrides",
+          "performance.FR-2.OP-04": "Measured AI suggestions and fidelity-preserving rollback"
+        }
+      },
+      {
+        "id": "performance.FR-3",
+        "issue": 9882,
+        "title": "Enforce target-device performance and load budgets",
+        "operations": {
+          "performance.FR-3.OP-01": "Pinned desktop/mobile/browser profiles",
+          "performance.FR-3.OP-02": "Exported startup/frame/memory benchmarks",
+          "performance.FR-3.OP-03": "Release-blocking budget comparisons",
+          "performance.FR-3.OP-04": "Authored device fallback and unavailable-measurement handling"
+        }
+      }
+    ]
+  },
+  {
+    "id": "webpublish",
+    "title": "Browser export and publishing",
+    "epic": 9800,
+    "acceptance": 9947,
+    "requirements": [
+      {
+        "id": "webpublish.FR-1",
+        "issue": 9883,
+        "title": "Make export dependency-complete and independently playable",
+        "operations": {
+          "webpublish.FR-1.OP-01": "Complete scene/asset/script/UI/audio dependency manifest",
+          "webpublish.FR-1.OP-02": "Paired JS/WASM and runtime settings validation",
+          "webpublish.FR-1.OP-03": "Single-file and ZIP artifact production",
+          "webpublish.FR-1.OP-04": "Independent signed-out WebGPU/WebGL2 artifact play"
+        }
+      },
+      {
+        "id": "webpublish.FR-2",
+        "issue": 9884,
+        "title": "Build reliable publication preview and release promotion",
+        "operations": {
+          "webpublish.FR-2.OP-01": "Authenticated draft preview",
+          "webpublish.FR-2.OP-02": "Immutable releases and upload preflight",
+          "webpublish.FR-2.OP-03": "Publication/CSP validation in another browser",
+          "webpublish.FR-2.OP-04": "Idempotent retry and failed-promotion recovery"
+        }
+      },
+      {
+        "id": "webpublish.FR-3",
+        "issue": 9885,
+        "title": "Complete portable remix and connected-game delivery",
+        "operations": {
+          "webpublish.FR-3.OP-01": "Editable remix permissions and provenance",
+          "webpublish.FR-3.OP-02": "Playable runtime portals",
+          "webpublish.FR-3.OP-03": "Private/withdrawn-target validation",
+          "webpublish.FR-3.OP-04": "Standalone export alternatives for unavailable services"
+        }
+      }
+    ]
+  },
+  {
+    "id": "native",
+    "title": "Native/mobile-store/console delivery",
+    "epic": 9801,
+    "acceptance": 9948,
+    "requirements": [
+      {
+        "id": "native.FR-1",
+        "issue": 9886,
+        "title": "Ship desktop packaging and update integration",
+        "operations": {
+          "native.FR-1.OP-01": "Windows packaging/install/input/saves",
+          "native.FR-1.OP-02": "macOS packaging/install/input/saves",
+          "native.FR-1.OP-03": "Linux packaging/install/input/saves",
+          "native.FR-1.OP-04": "Server-side signing and offline assets",
+          "native.FR-1.OP-05": "Update channels/save compatibility/rollback"
+        }
+      },
+      {
+        "id": "native.FR-2",
+        "issue": 9887,
+        "title": "Deliver iOS and Android build and store workflows",
+        "operations": {
+          "native.FR-2.OP-01": "iOS cloud build/sign/install",
+          "native.FR-2.OP-02": "Android cloud build/sign/install",
+          "native.FR-2.OP-03": "Mobile configuration/touch/orientation/suspend",
+          "native.FR-2.OP-04": "Store metadata and real submission tracking",
+          "native.FR-2.OP-05": "Provisioning failure and offline device validation"
+        }
+      },
+      {
+        "id": "native.FR-3",
+        "issue": 9888,
+        "title": "Deliver a console target pipeline with real platform readiness",
+        "operations": {
+          "native.FR-3.OP-01": "PlayStation SDK/build/install/lifecycle adapter",
+          "native.FR-3.OP-02": "Xbox SDK/build/install/lifecycle adapter",
+          "native.FR-3.OP-03": "Nintendo SDK/build/install/lifecycle adapter",
+          "native.FR-3.OP-04": "Per-platform controller/saves/compliance evidence",
+          "native.FR-3.OP-05": "Authorized build jobs and protected platform secrets"
+        }
+      }
+    ]
+  },
+  {
+    "id": "multiplayer",
+    "title": "Real-time multiplayer",
+    "epic": 9802,
+    "acceptance": 9949,
+    "requirements": [
+      {
+        "id": "multiplayer.FR-1",
+        "issue": 9889,
+        "title": "Implement authoritative sessions and synchronized gameplay",
+        "operations": {
+          "multiplayer.FR-1.OP-01": "Authoritative rooms/entity replication/ownership",
+          "multiplayer.FR-1.OP-02": "RPC/events and prediction/interpolation",
+          "multiplayer.FR-1.OP-03": "Local co-op/split-screen",
+          "multiplayer.FR-1.OP-04": "Late join and unauthorized-state protection"
+        }
+      },
+      {
+        "id": "multiplayer.FR-2",
+        "issue": 9890,
+        "title": "Build multiplayer authoring, diagnostics and reconnect",
+        "operations": {
+          "multiplayer.FR-2.OP-01": "Player/authority inspectors",
+          "multiplayer.FR-2.OP-02": "Network loss/latency simulation and state diffs",
+          "multiplayer.FR-2.OP-03": "Reconnect and migration policy",
+          "multiplayer.FR-2.OP-04": "Stale-session rejection and replayable network diagnosis"
+        }
+      },
+      {
+        "id": "multiplayer.FR-3",
+        "issue": 9891,
+        "title": "Operate matchmaking, deployment and multiplayer releases",
+        "operations": {
+          "multiplayer.FR-3.OP-01": "Version-compatible matchmaking and limits",
+          "multiplayer.FR-3.OP-02": "Regional server deployment and metrics",
+          "multiplayer.FR-3.OP-03": "Abuse/capacity controls and cost budgets",
+          "multiplayer.FR-3.OP-04": "Safe update rollout/session drain"
+        }
+      }
+    ]
+  },
+  {
+    "id": "collaboration",
+    "title": "Team collaboration",
+    "epic": 9803,
+    "acceptance": 9950,
+    "requirements": [
+      {
+        "id": "collaboration.FR-1",
+        "issue": 9892,
+        "title": "Deliver shared presence, permissions and editing",
+        "operations": {
+          "collaboration.FR-1.OP-01": "Project membership/roles/revocation",
+          "collaboration.FR-1.OP-02": "Presence and shared selections",
+          "collaboration.FR-1.OP-03": "Synchronized scene operations including authorized AI",
+          "collaboration.FR-1.OP-04": "Consistent join snapshots and restricted-cache access"
+        }
+      },
+      {
+        "id": "collaboration.FR-2",
+        "issue": 9893,
+        "title": "Resolve conflicts and provide shared review history",
+        "operations": {
+          "collaboration.FR-2.OP-01": "Operation ownership and revision diffs/comments",
+          "collaboration.FR-2.OP-02": "Concurrent conflict resolution",
+          "collaboration.FR-2.OP-03": "Selective collaborative undo",
+          "collaboration.FR-2.OP-04": "Protected publishing and stale AI revision rejection"
+        }
+      },
+      {
+        "id": "collaboration.FR-3",
+        "issue": 9894,
+        "title": "Recover offline edits and validate team reliability",
+        "operations": {
+          "collaboration.FR-3.OP-01": "Offline edit journal and reconnect",
+          "collaboration.FR-3.OP-02": "Branch/merge-equivalent safe recovery",
+          "collaboration.FR-3.OP-03": "Asset locking where necessary",
+          "collaboration.FR-3.OP-04": "Acknowledged-edit durability and checkpoint export"
+        }
+      }
+    ]
+  },
+  {
+    "id": "lifecycle",
+    "title": "Post-launch analytics, updates, and retirement",
+    "epic": 9804,
+    "acceptance": 9951,
+    "requirements": [
+      {
+        "id": "lifecycle.FR-1",
+        "issue": 9895,
+        "title": "Wire real player telemetry and actionable creator analytics",
+        "operations": {
+          "lifecycle.FR-1.OP-01": "Durable game sessions/events and deduplication",
+          "lifecycle.FR-1.OP-02": "Funnels/retention/release comparisons",
+          "lifecycle.FR-1.OP-03": "Manual/AI creator analytics queries",
+          "lifecycle.FR-1.OP-04": "Privacy choices and collector-outage visibility"
+        }
+      },
+      {
+        "id": "lifecycle.FR-2",
+        "issue": 9896,
+        "title": "Deliver safe updates, rollback, portability and retirement",
+        "operations": {
+          "lifecycle.FR-2.OP-01": "Immutable staged releases and save compatibility",
+          "lifecycle.FR-2.OP-02": "Five-minute publication rollback",
+          "lifecycle.FR-2.OP-03": "Project export/backup and restore",
+          "lifecycle.FR-2.OP-04": "Unpublish/retirement and player notices"
+        }
+      },
+      {
+        "id": "lifecycle.FR-3",
+        "issue": 9897,
+        "title": "Complete in-game monetization and player content operations",
+        "operations": {
+          "lifecycle.FR-3.OP-01": "Real game entitlements and purchase/restore/refund",
+          "lifecycle.FR-3.OP-02": "Ad and season-pass runtime integration",
+          "lifecycle.FR-3.OP-03": "Player-content sandbox/publish/moderation",
+          "lifecycle.FR-3.OP-04": "Appeals and creator controls",
+          "lifecycle.FR-3.OP-05": "Forged/duplicate transaction protection and monetization disablement"
+        }
+      },
+      {
+        "id": "lifecycle.FR-4",
+        "issue": 9898,
+        "title": "Build in-platform launch assets and editable trailer production",
+        "operations": {
+          "lifecycle.FR-4.OP-01": "Gameplay capture and editable trailer timeline",
+          "lifecycle.FR-4.OP-02": "Manual/AI shot edits and captions",
+          "lifecycle.FR-4.OP-03": "ElevenLabs soundtrack/voice alignment",
+          "lifecycle.FR-4.OP-04": "Screenshot/store/press asset pack export",
+          "lifecycle.FR-4.OP-05": "Codec/render failure recovery"
+        }
+      }
+    ]
+  }
+]

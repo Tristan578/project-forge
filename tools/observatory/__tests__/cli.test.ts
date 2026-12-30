@@ -20,7 +20,7 @@ function fixture() {
   const out = join(repo, 'reports');
   mkdirSync(tool, { recursive: true });
   mkdirSync(out);
-  for (const module of ['scan.ts', 'edges.ts']) copyFileSync(join(packageDir, module), join(tool, module));
+  for (const module of ['scan.ts', 'edges.ts', 'operations.ts']) copyFileSync(join(packageDir, module), join(tool, module));
   writeFileSync(join(tool, 'package.json'), '{"type":"module"}\n');
   writeFileSync(join(tool, 'capabilityRules.ts'), [
     'export const CAPABILITY_RULES = [{ capabilityId: "current", domain: "test",',
@@ -32,6 +32,7 @@ function fixture() {
     '',
   ].join('\n'));
   writeFileSync(join(tool, 'aliases.json'), JSON.stringify({ aliases: [{ from: 'old', to: 'current' }] }));
+  writeFileSync(join(tool, 'operations.json'), '[]');
   execFileSync('git', ['init', '--quiet'], { cwd: repo });
   for (const name of ['src/owned/a file.ts', 'src/new.ts', 'generated/output.ts', 'other/out.ts', 'src/untracked.ts']) {
     const file = join(repo, name);
@@ -73,7 +74,7 @@ describe('observatory CLI', () => {
     expect(inventory.unmapped).toEqual(['src/new.ts']);
     expect(inventory.notYetCovered).toEqual(['other/out.ts']);
     expect(inventory.gaps).toContainEqual({ type: 'unmapped-in-covered-scope', path: 'src/new.ts' });
-    expect(inventory).toMatchObject({ commit: null, edges: [], linkGaps: [], dynamic: [] });
+    expect(inventory).toMatchObject({ commit: null, edges: [], linkGaps: [], dynamic: [], operations: [], operationGaps: [] });
     expect(json).not.toContain('untracked.ts');
     expect(report).toContain('Tracked (denominator) | 4');
     expect(report).toContain('generated/output\\.ts');
