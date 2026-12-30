@@ -95,6 +95,7 @@ interface TilemapState {
   layers: {
     tiles: (number | null)[];
     collisionShapes?: ('none' | 'full' | 'halfTop' | 'halfBottom' | 'slopeLeft' | 'slopeRight')[];
+    autotileRuleSets?: { id: string }[];
   }[];
   origin: 'TopLeft' | 'Center';
 }
@@ -998,6 +999,29 @@ function buildForgeApi(scriptEntityId: string) {
           x: tileX,
           y: tileY,
           shape,
+        });
+      },
+      paintTerrain: (tilemapId: string, x: number, y: number, w: number, h: number, ruleSetId: string, layer = 0) => {
+        const api = 'forge.tilemap.paintTerrain';
+        const [tileX, tileY] = [tileInt(api, 'x', x), tileInt(api, 'y', y)];
+        const [width, height] = [tileInt(api, 'w', w), tileInt(api, 'h', h)];
+        const tileLayer = tileInt(api, 'layer', layer);
+        const tilemap = Object.hasOwn(tilemapStates, tilemapId) ? tilemapStates[tilemapId] : undefined;
+        if (!tilemap?.layers[tileLayer]?.autotileRuleSets?.some((set) => set.id === ruleSetId)) {
+          throw new Error(`${api}: the tilemap, layer, or rule set is unavailable`);
+        }
+        if (width === 0 || height === 0 || tileX + width > tilemap.mapSize[0] || tileY + height > tilemap.mapSize[1]) {
+          throw new Error(`${api}: the region must cover at least one cell and lie inside the ${tilemap.mapSize.join('x')} map`);
+        }
+        pendingCommands.push({
+          cmd: 'paint_terrain_region',
+          entityId: tilemapId,
+          layer: tileLayer,
+          x: tileX,
+          y: tileY,
+          width,
+          height,
+          ruleSetId,
         });
       },
       worldToTile: (tilemapId: string, worldX: number, worldY: number): [number, number] => {

@@ -161,6 +161,7 @@ whenever it is non-zero — that is, for **both** of its directions — so
 | `forge.tilemap.clearTile(tilemapId, x, y, layer?)` | `void` | Erase a single tile |
 | `forge.tilemap.getCollisionShape(tilemapId, x, y, layer?)` | `CollisionShape \| null` | Editor test-play: read the last engine-confirmed authored shape; missing metadata means `none`, invalid or missing cells mean `null` |
 | `forge.tilemap.setCollisionShape(tilemapId, x, y, shape, layer?)` | `void` | Editor test-play: queue an authored shape edit; invalid inputs or an unavailable target throw |
+| `forge.tilemap.paintTerrain(tilemapId, x, y, w, h, ruleSetId, layer?)` | `void` | Editor test-play: paint a `w`×`h` region with a terrain rule set of the layer; a region outside the map or an unknown rule set throws |
 | `forge.tilemap.worldToTile(tilemapId, worldX, worldY)` | `[number, number]` | World → tile coordinates |
 | `forge.tilemap.tileToWorld(tilemapId, tileX, tileY)` | `[number, number]` | Tile → world coordinates |
 | `forge.tilemap.getMapSize(tilemapId)` | `[number, number]` | Map dimensions in tiles `[w, h]` |
