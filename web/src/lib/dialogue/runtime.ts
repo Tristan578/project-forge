@@ -860,7 +860,9 @@ export function createDialogueRuntime({ get, set: write, stopped, note }: Dialog
     workDone += old;
     const after = before - old + textCost(key) + size;
     let grown = after - sizeOfAll(tree.variables);
-    for (const [id, others] of Object.entries(state.runtimeVariables)) {
+    const changedTrees = Object.entries(state.runtimeVariables);
+    workDone += LOOKUP_COST * changedTrees.length;
+    for (const [id, others] of changedTrees) {
       const authored = getTree(state.dialogueTrees, id)?.variables;
       if (id !== treeId && authored) grown += sizeOfAll(others) - sizeOfAll(authored);
     }

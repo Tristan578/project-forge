@@ -28,12 +28,16 @@ export interface DialogueConnection {
   sendVariables: () => void;
   /** A script set a variable. It has this value already, so only a different one is sent to it. */
   scriptSet: (message: { treeId: string; key: string; value: unknown; count: number }) => void;
-  /** A script's variable was refused. The script believes in it, so the real value is sent. */
+  /**
+   * A script's variable was refused. The script believes in it, so the real value is sent. Not when
+   * its name is longer than any that a script may set, or when the value is larger than `MAX_VARIABLE_SIZE`,
+   * which only an author can write: a script could ask for a copy of it in every tick.
+   */
   scriptRefused: (message: { treeId: string; key: string; count: number }) => void;
   stop: () => void;
 }
 
-/** How many refused variables are corrected in a tick, and how large their values may be together. */
+/** How many refused variables are corrected between two ticks, and how large their values may be together. */
 export const MAX_CORRECTIONS = 100;
 const MAX_CORRECTIONS_SIZE = 10_000;
 /** How many wait for that. A script that is refused more often keeps what it believes for the others. */
@@ -41,7 +45,8 @@ const MAX_REFUSED = 1000;
 /** The name is all that is kept of a refused variable, so it must be short. */
 const MAX_REFUSED_NAME = 200;
 
-const sizeOf = (value: unknown) => countPlainData(value, MAX_VARIABLE_SIZE) ?? MAX_VARIABLE_SIZE;
+/** What copying a value costs, however large its author made it. */
+const sizeOf = (value: unknown) => countPlainData(value, Infinity) ?? MAX_DIALOGUE_WORK;
 
 /**
  * Report each dialogue event as it happens, and the variables before each event and each
@@ -58,26 +63,29 @@ export function connectDialogue(dialogue: DialogueRuntime, post: (message: Dialo
   const refused = new Map<string, { treeId: string; key: string }>();
   const nameOf = (treeId: string, key: string) => JSON.stringify([treeId, key]);
   let seen = 0;
+  /** Corrections since the last tick, which dialogue events share. */
+  let corrections = { count: 0, size: 0 };
 
   /** Take the refused variables to correct in this tick, by tree. */
   const takeCorrections = (state: DialogueData) => {
     const taken = new Map<string, Set<string>>();
-    let count = 0;
-    let size = 0;
     for (const [name, { treeId, key }] of refused) {
-      if (count >= MAX_CORRECTIONS || size >= MAX_CORRECTIONS_SIZE) break;
+      if (corrections.count >= MAX_CORRECTIONS || corrections.size >= MAX_CORRECTIONS_SIZE) break;
       refused.delete(name);
       const tree = getTree(state.dialogueTrees, treeId);
       if (!tree) continue;
       const variables = variablesOf(state, treeId, tree);
-      size += Object.hasOwn(variables, key) ? sizeOf(variables[key]) : 1;
-      count += 1;
+      const size = Object.hasOwn(variables, key) ? countPlainData(variables[key], MAX_VARIABLE_SIZE) : 1;
+      // Looking at one that is too large is work as well.
+      corrections.size += size ?? MAX_CORRECTIONS_SIZE;
+      if (size === null) continue;
+      corrections.count += 1;
       taken.set(treeId, (taken.get(treeId) ?? new Set()).add(key));
     }
     return taken;
   };
 
-  const sendVariables = () => {
+  const send = () => {
     const state = dialogue.get();
     const { dialogueTrees, runtimeVariables } = state;
     if (dialogueTrees === sentTrees && runtimeVariables === sent && scriptValues.size === 0 && refused.size === 0) return;
@@ -95,16 +103,16 @@ export function connectDialogue(dialogue: DialogueRuntime, post: (message: Dialo
       return;
     }
 
-    const corrections = takeCorrections(state);
+    const toCorrect = takeCorrections(state);
     const changed: Array<[string, Record<string, unknown>]> = [];
     let work = 0;
-    for (const id of new Set([...Object.keys(runtimeVariables), ...fromScripts.keys(), ...corrections.keys()])) {
+    for (const id of new Set([...Object.keys(runtimeVariables), ...fromScripts.keys(), ...toCorrect.keys()])) {
       const tree = getTree(dialogueTrees, id);
       if (!tree) continue;
       const now = variablesOf(state, id, tree);
       const old = Object.hasOwn(before, id) ? before[id] : tree.variables;
       const own = fromScripts.get(id);
-      const corrected = corrections.get(id);
+      const corrected = toCorrect.get(id);
       const differs = (key: string) => {
         if (corrected?.has(key)) return true;
         if (own?.has(key)) return !Object.is(own.get(key), now[key]);
@@ -118,6 +126,11 @@ export function connectDialogue(dialogue: DialogueRuntime, post: (message: Dialo
     // Copying them to the worker is work that dialogue makes, like the rest.
     addDialogueWork(work);
     if (changed.length > 0) post({ type: 'DIALOGUE_VARIABLES', changed: Object.fromEntries(changed), replace: false, seen });
+  };
+
+  const sendVariables = () => {
+    corrections = { count: 0, size: 0 };
+    send();
   };
 
   /** Note the message, and return whether the script now has a value of its own for it. */
@@ -144,7 +157,7 @@ export function connectDialogue(dialogue: DialogueRuntime, post: (message: Dialo
   const { isActive, activeTreeId } = start.runtime;
   if (isActive && activeTreeId !== null) post({ type: 'DIALOGUE_EVENT', event: { type: 'start', treeId: activeTreeId } });
   const stop = dialogue.onEvent((event) => {
-    sendVariables();
+    send();
     post({ type: 'DIALOGUE_EVENT', event });
   });
   return { sendVariables, scriptSet, scriptRefused, stop };
