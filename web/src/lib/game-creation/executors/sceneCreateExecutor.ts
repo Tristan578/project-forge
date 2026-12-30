@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ExecutorDefinition, ExecutorContext, ExecutorResult } from '../types';
-import { makeStepError, successResult, failResult } from './shared';
+import { endRunningGame, makeStepError, successResult, failResult } from './shared';
 import { waitForEngineFrame } from './engineDispatch';
 import { createScene, loadProjectScenes, saveProjectScenes, snapshotStoredProjectScenes } from '@/lib/scenes/sceneManager';
 import type { NewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
@@ -67,22 +67,6 @@ function newSceneRefusalDiagnostic(refusal: NewSceneRefusal | null): string {
  */
 const ENGINE_THREW_USER_MESSAGE = `The engine failed while creating the scene. ${ENGINE_THREW_RELOAD_GUIDANCE}`;
 
-/** How long the engine may take to leave Play. It needs a frame or two. */
-const STOP_DEADLINE_MS = 5_000;
-
-/** @returns Whether the engine is back in the editor. */
-async function stopRunningGame(ctx: ExecutorContext): Promise<boolean> {
-  const runs = () => ['play', 'paused'].includes(ctx.getStore().engineMode);
-  if (!runs()) return true;
-  ctx.getStore().stop();
-  const deadline = Date.now() + STOP_DEADLINE_MS;
-  while (runs()) {
-    if (ctx.signal.aborted || Date.now() > deadline) return false;
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
-  }
-  return true;
-}
-
 export const sceneCreateExecutor: ExecutorDefinition = {
   name: 'scene_create',
   inputSchema,
@@ -127,12 +111,8 @@ export const sceneCreateExecutor: ExecutorDefinition = {
     // creation (PF-1138).
     //
     // A game that runs ends first. What is made during Play is gone after Stop, the new game with it.
-    const gameNotStopped = () => failResult(
-      ctx.signal.aborted
-        ? makeStepError('ABORTED', 'Executor was aborted while the running game was stopped', this.userFacingErrorMessage)
-        : makeStepError('GAME_STILL_RUNS', 'The engine did not leave Play', 'The running game could not be stopped. Press Stop, then build again.'),
-    );
-    if (!await stopRunningGame(ctx)) return gameNotStopped();
+    const runsBefore = await endRunningGame(ctx);
+    if (runsBefore) return runsBefore;
     // The scene that is open can have changes that are stored nowhere, and `newScene()` below ends it
     // (#10746). Before the snapshot, so that a step that fails later does not take them back.
     const notStored = await ctx.getStore().storeOpenScene();
@@ -150,7 +130,8 @@ export const sceneCreateExecutor: ExecutorDefinition = {
       return failResult(makeStepError('ABORTED', 'Executor was aborted while the open scene was stored', this.userFacingErrorMessage));
     }
     // Storing takes some frames, and Play can have been pressed in them (#10830).
-    if (!await stopRunningGame(ctx)) return gameNotStopped();
+    const runsAfter = await endRunningGame(ctx);
+    if (runsAfter) return runsAfter;
     const projectId = ctx.getStore().projectId;
     // What was stored and what the editor listed before this step, taken before
     // anything is written (#10380). A project with no stored registry yet loads
