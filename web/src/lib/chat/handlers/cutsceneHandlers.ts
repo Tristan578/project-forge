@@ -5,13 +5,28 @@
  */
 
 import { z } from 'zod';
-import type { ToolHandler } from './types';
+import { useEditorStore } from '@/stores/editorStore';
+import type { ToolCallContext, ToolHandler } from './types';
 import { parseArgs } from './types';
 import type { CutscenePlayer } from '@/lib/cutscene/player';
 import { lookupOwn, hasOwnKey } from '@/lib/utils/ownLookup';
 
 // Module-level reference to the active player so stop_cutscene can reach it.
 let activePlayer: CutscenePlayer | null = null;
+
+/** From a Stop that was sent here until the engine reports it. */
+let isStopping = false;
+
+function stopEngine(ctx: ToolCallContext): void {
+  ctx.dispatchCommand('stop', {});
+  if (isStopping || useEditorStore.getState().engineMode === 'edit') return;
+  isStopping = true;
+  const unsubscribe = useEditorStore.subscribe(({ engineMode }) => {
+    if (engineMode !== 'edit') return;
+    isStopping = false;
+    unsubscribe();
+  });
+}
 
 export const cutsceneHandlers: Record<string, ToolHandler> = {
   generate_cutscene: async (args, ctx) => {
@@ -76,7 +91,6 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
     const { useCutsceneStore } = await import('@/stores/cutsceneStore');
     const { CutscenePlayer } = await import('@/lib/cutscene/player');
     const { createCutsceneDispatcher, createPlaybackGate } = await import('@/lib/cutscene/dispatch');
-    const { useEditorStore } = await import('@/stores/editorStore');
 
     // `lookupOwn`, not a bare index: `z.string().min(1)` accepts `__proto__`, and
     // a bare read would hand back the truthy `Object.prototype`. That walks past
@@ -103,7 +117,7 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
       prev.stop();
     }
 
-    const gate = createPlaybackGate(ctx.dispatchCommand, useEditorStore);
+    const gate = createPlaybackGate(ctx.dispatchCommand, useEditorStore, isStopping);
     const player = new CutscenePlayer({
       // Not ctx.dispatchCommand directly: a dialogue keyframe emits a command the
       // engine does not know, and an engine rejection logs for a developer but
@@ -113,7 +127,7 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
         gate.close();
         activePlayer = null;
         useCutsceneStore.getState().setActiveCutscene(null);
-        ctx.dispatchCommand('stop', {});
+        stopEngine(ctx);
       },
       onStop: () => {
         // Only dispatch 'stop' when a cutscene was actually playing.
@@ -122,11 +136,11 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
         // prematurely and cancel the play command that was just dispatched.
         // Also skip if stop_cutscene already cleared activePlayer and dispatched 'stop'.
         const wasPlaying = activePlayer !== null;
+        gate.close();
         activePlayer = null;
         useCutsceneStore.getState().setActiveCutscene(null);
         if (wasPlaying) {
-          gate.close();
-          ctx.dispatchCommand('stop', {});
+          stopEngine(ctx);
         }
       },
     });
@@ -168,7 +182,7 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
     state.setActiveCutscene(null);
     state.setPlaybackState('stopped');
     state.setPlaybackTime(0);
-    ctx.dispatchCommand('stop', {});
+    stopEngine(ctx);
 
     return { success: true, result: { message: 'Cutscene stopped' } };
   },
@@ -219,7 +233,7 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
       activePlayer = null;
       player.stop();
       state.setActiveCutscene(null);
-      ctx.dispatchCommand('stop', {});
+      stopEngine(ctx);
     }
 
     state.deleteCutscene(p.data.cutsceneId);
