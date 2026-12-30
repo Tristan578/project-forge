@@ -40,11 +40,12 @@
  *   `Not yet implemented` stubs, so the rename would have swapped one silent
  *   no-op for another.
  *
- *   THE TWO 2D ONES ARE REAL NOW (#9763). `set_linear_velocity_2d` and
+ *   THE ENGINE'S ARE REAL NOW (#9763). `set_linear_velocity_2d` and
  *   `set_angular_velocity_2d` have arms, a `Velocity` component is attached to
  *   every 2D body on entering Play, and `forge.physics2d.setVelocity` /
- *   `setVelocityX` / `setVelocityY` / `setAngularVelocity` dispatch to them. The
- *   3D `set_linear_velocity` is still a stub and still has no method.
+ *   `setVelocityX` / `setVelocityY` / `setAngularVelocity` dispatch to them.
+ *   So are the 3D `set_linear_velocity` and `set_angular_velocity` (#10816), which
+ *   `forge.physics.setVelocity` and `setAngularVelocity` dispatch.
  *   `set_velocity2d` and `set_angular_velocity2d` — the names the phantom
  *   methods used — remain off this list: they were never engine commands.
  * - `camera_set_position`, `camera_look_at` — the play-mode camera is derived
@@ -63,7 +64,7 @@ export const SCRIPT_ALLOWED_COMMANDS: ReadonlySet<string> = new Set([
   'update_transform', 'spawn_entity', 'delete_entities',
   'set_visibility', 'update_material',
   // 3D physics
-  'apply_force', 'apply_impulse',
+  'apply_force', 'apply_impulse', 'set_linear_velocity', 'set_angular_velocity',
   // 2D physics. `set_linear_velocity_2d` / `set_angular_velocity_2d` are the
   // ENGINE'S spellings, and they are armed as of #9763 — see the note above
   // about the three names PF-1180 deleted for pointing at stubs.

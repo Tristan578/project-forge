@@ -42,6 +42,10 @@ pub struct CachedEntityState {
     pub name: String,
     pub entity_type: String,
     pub collider_radius: f32,
+    /// Units per second. `None` for an object without a 3D body.
+    pub velocity: Option<[f32; 3]>,
+    /// Radians per second.
+    pub angular_velocity: Option<[f32; 3]>,
 }
 
 /// What one `PLAY_TICK_DELTA` has to carry: the entities new or changed since
@@ -122,6 +126,8 @@ mod tests {
             name: "Cube".to_string(),
             entity_type: "cube".to_string(),
             collider_radius: 0.5,
+            velocity: None,
+            angular_velocity: None,
         }
     }
 
@@ -139,6 +145,16 @@ mod tests {
         let mut ids: Vec<&str> = delta.removed.iter().map(String::as_str).collect();
         ids.sort_unstable();
         ids
+    }
+
+    /// A body that is pushed has its new speed one frame before its new place.
+    #[test]
+    fn a_body_whose_speed_alone_changed_is_listed() {
+        let mut cache = PlayTickDeltaCache::default();
+        cache.advance(frame(&[("a", 1.0), ("b", 2.0)]));
+        let mut next = frame(&[("a", 1.0), ("b", 2.0)]);
+        next.get_mut("b").unwrap().velocity = Some([0.0, 3.0, 0.0]);
+        assert_eq!(changed_ids(&cache.advance(next)), ["b"]);
     }
 
     #[test]

@@ -104,7 +104,7 @@ pub(super) fn apply_input_binding_updates(
 /// reduces JS deserialization work proportionally to scene size.
 pub(super) fn emit_play_tick_system(
     mode: Res<EngineMode>,
-    query: Query<(&EntityId, &Transform, &EntityName, Option<&EntityType>)>,
+    query: Query<(&EntityId, &Transform, &EntityName, Option<&EntityType>, Option<&bevy_rapier3d::prelude::Velocity>)>,
     input_state: Res<InputState>,
     mut cache: ResMut<PlayTickCache>,
 ) {
@@ -121,7 +121,7 @@ pub(super) fn emit_play_tick_system(
 
     // Build current frame state
     let current_frame: HashMap<String, CachedEntityState> = query.iter()
-        .map(|(eid, transform, ename, etype)| {
+        .map(|(eid, transform, ename, etype, velocity)| {
             let pos = transform.translation;
             let rot = transform.rotation.to_euler(bevy::math::EulerRot::XYZ);
             let scale = transform.scale;
@@ -134,6 +134,8 @@ pub(super) fn emit_play_tick_system(
                 name: ename.0.clone(),
                 entity_type: type_str,
                 collider_radius: collider_r,
+                velocity: velocity.map(|v| v.linear.to_array()),
+                angular_velocity: velocity.map(|v| v.angular.to_array()),
             })
         })
         .collect();
@@ -141,14 +143,9 @@ pub(super) fn emit_play_tick_system(
     // Diff against the previous emitted frame and adopt this one. The diff
     // itself lives in `core/play_tick_delta.rs`, where it is tested natively.
     let delta = cache.advance(current_frame);
-    let changed: Vec<(String, [f32; 3], [f32; 3], [f32; 3], String, String, f32)> = delta
-        .changed
-        .into_iter()
-        .map(|(id, s)| (id, s.position, s.rotation, s.scale, s.name, s.entity_type, s.collider_radius))
-        .collect();
 
     // Always emit (script runtime needs input state every frame even if no entity changed)
-    events::emit_play_tick_delta(&changed, &delta.removed, &input_state);
+    events::emit_play_tick_delta(&delta.changed, &delta.removed, &input_state);
 }
 
 /// System that applies pending script updates (always-active).
@@ -228,6 +225,8 @@ mod tests {
             name: "Cube".to_string(),
             entity_type: "cube".to_string(),
             collider_radius: 0.5,
+            velocity: None,
+            angular_velocity: None,
         }
     }
 

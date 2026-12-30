@@ -173,6 +173,7 @@ pub struct PendingCommands {
     pub update_joint_requests: Vec<UpdateJointRequest>,
     pub remove_joint_requests: Vec<RemoveJointRequest>,
     pub force_applications: Vec<ForceApplication>,
+    pub velocity_sets: Vec<VelocitySet>,
     pub raycast_requests: Vec<RaycastRequest>,
     pub physics2d_updates: Vec<Physics2dUpdate>,
     pub physics2d_toggles: Vec<Physics2dToggle>,

@@ -59,6 +59,14 @@ pub struct ForceApplication {
     pub is_impulse: bool,
 }
 
+/// A new velocity for a 3D body: its speed, or its spin in radians per second.
+#[derive(Debug, Clone)]
+pub struct VelocitySet {
+    pub entity_id: String,
+    pub is_angular: bool,
+    pub velocity: [f32; 3],
+}
+
 #[derive(Debug, Clone)]
 pub struct RaycastRequest {
     pub request_id: String,
@@ -201,6 +209,10 @@ impl PendingCommands {
         self.force_applications.push(application);
     }
 
+    pub fn queue_velocity_set(&mut self, request: VelocitySet) {
+        self.velocity_sets.push(request);
+    }
+
     pub fn queue_raycast(&mut self, request: RaycastRequest) {
         self.raycast_requests.push(request);
     }
@@ -282,6 +294,10 @@ pub fn queue_remove_joint_from_bridge(request: RemoveJointRequest) -> bool {
 
 pub fn queue_force_application_from_bridge(application: ForceApplication) -> bool {
     super::with_pending(|pc| pc.queue_force_application(application)).is_some()
+}
+
+pub fn queue_velocity_set_from_bridge(request: VelocitySet) -> bool {
+    super::with_pending(|pc| pc.queue_velocity_set(request)).is_some()
 }
 
 pub fn queue_raycast_from_bridge(request: RaycastRequest) -> bool {

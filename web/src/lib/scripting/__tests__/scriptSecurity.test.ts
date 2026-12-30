@@ -660,6 +660,8 @@ describe('Script Sandbox Security: Command Whitelist', () => {
   it('allows apply_force', () => expect(SCRIPT_ALLOWED_COMMANDS.has('apply_force')).toBe(true));
   it('does NOT allow set_velocity — no engine arm', () =>
     expect(SCRIPT_ALLOWED_COMMANDS.has('set_velocity')).toBe(false));
+  it.each(['set_linear_velocity', 'set_angular_velocity'])('allows %s', (name) =>
+    expect(SCRIPT_ALLOWED_COMMANDS.has(name)).toBe(true));
   it('allows apply_impulse', () => expect(SCRIPT_ALLOWED_COMMANDS.has('apply_impulse')).toBe(true));
 
   it('allows apply_force2d', () => expect(SCRIPT_ALLOWED_COMMANDS.has('apply_force2d')).toBe(true));
@@ -737,11 +739,11 @@ describe('Script Sandbox Security: Command Whitelist', () => {
   // one got no error and no effect. Asserting they are ABSENT is what stops
   // a name being re-added without an arm — the tests below used to assert
   // the opposite, which pinned the defect in place (#9284).
-  it('whitelist has exactly 59 commands', () => {
+  it('whitelist has exactly 61 commands', () => {
     // Pins the SHIPPED set: the former local copy had silently drifted three
     // names behind it and still asserted 59. 59 after OP-04 added
-    // `set_tile_collision_shape` (#9814).
-    expect(SCRIPT_ALLOWED_COMMANDS.size).toBe(59);
+    // `set_tile_collision_shape` (#9814), 61 with the two 3D velocities (#10816).
+    expect(SCRIPT_ALLOWED_COMMANDS.size).toBe(61);
   });
 });
 

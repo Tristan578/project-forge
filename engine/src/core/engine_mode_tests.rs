@@ -1100,6 +1100,69 @@ mod restore_scene_removal_tests {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Scripts set the speed of a 3D body (#10816)
+    // ---------------------------------------------------------------------
+
+    fn set_velocity(app: &mut App, id: &str, is_angular: bool, velocity: [f32; 3]) {
+        use crate::core::pending_commands::{PendingCommands, VelocitySet};
+        app.world_mut().resource_mut::<PendingCommands>().queue_velocity_set(VelocitySet {
+            entity_id: id.into(),
+            is_angular,
+            velocity,
+        });
+    }
+
+    #[test]
+    fn a_script_sets_and_stops_the_speed_of_a_3d_body() {
+        use bevy_rapier3d::prelude::Velocity;
+        let mut app = running_app();
+        app.init_resource::<crate::core::pending_commands::PendingCommands>()
+            .add_systems(Update, crate::core::physics::apply_velocity_sets.in_set(crate::core::engine_mode::PlayCommandSet));
+        let weightless = PhysicsData { gravity_scale: 0.0, ..Default::default() };
+        for (id, x) in [("crate", 0.0), ("other", 20.0)] {
+            let entity = named(app.world_mut(), id, x, None);
+            app.world_mut().entity_mut(entity).insert((weightless.clone(), PhysicsEnabled));
+        }
+        let (moved, other) = (entity(app.world_mut(), "crate"), entity(app.world_mut(), "other"));
+        let velocity = |app: &App, entity| *app.world().get::<Velocity>(entity).expect("a 3D body has a velocity");
+        let place = |app: &App, entity| *app.world().get::<Transform>(entity).unwrap();
+
+        // Not playing: nothing is kept for later.
+        set_velocity(&mut app, "crate", false, [9.0, 0.0, 0.0]);
+        app.update();
+        switch(&mut app, EngineMode::Play);
+        app.update();
+        assert_eq!(velocity(&app, moved), Velocity::zero());
+
+        // The last speed of a frame counts, the spin is set beside it, and an unknown object is no harm.
+        set_velocity(&mut app, "crate", false, [9.0, 0.0, 0.0]);
+        set_velocity(&mut app, "crate", true, [0.0, 2.0, 0.0]);
+        set_velocity(&mut app, "crate", false, [0.0, 3.0, 0.0]);
+        set_velocity(&mut app, "gone", false, [1.0, 1.0, 1.0]);
+        for _ in 0..30 {
+            app.update();
+        }
+        let (now, there) = (velocity(&app, moved), place(&app, moved));
+        assert!(now.linear.abs_diff_eq(Vec3::Y * 3.0, 1e-3) && now.angular.abs_diff_eq(Vec3::Y * 2.0, 1e-3), "{now:?}");
+        assert!((there.translation.y - 3.0 * 0.48).abs() < 0.1 && there.translation.x.abs() < 1e-3, "{there:?}");
+        assert!((there.rotation.to_scaled_axis().y - 2.0 * 0.48).abs() < 0.1, "{there:?}");
+        assert_eq!(place(&app, other).translation.x, 20.0);
+
+        set_velocity(&mut app, "crate", false, [0.0; 3]);
+        set_velocity(&mut app, "crate", true, [0.0; 3]);
+        app.update();
+        let stopped = place(&app, moved);
+        app.update();
+        app.update();
+        assert_eq!((velocity(&app, moved), place(&app, moved)), (Velocity::zero(), stopped));
+
+        switch(&mut app, EngineMode::Edit);
+        app.update();
+        assert!(app.world().get::<Velocity>(moved).is_none());
+        assert_eq!(app.world().get::<Velocity>(other).copied(), None);
+    }
+
     /// The mode changes after the play systems, so a game takes its first step one frame
     /// after Play. A replay counts on that (`inputReplay.spec.ts`).
     #[test]
