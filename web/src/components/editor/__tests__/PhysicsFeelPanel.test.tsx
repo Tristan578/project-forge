@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act } from '@testing-library/react';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { PhysicsFeelPanel } from '../PhysicsFeelPanel';
 import { useComplexityStore } from '@/stores/complexitySlice';
@@ -135,12 +136,22 @@ describe('PhysicsFeelPanel', () => {
   it.each([
     ['beginner', true],
     ['intermediate', false],
+    ['expert', false],
   ] as const)('sends someone at the level %s to a Physics section that is there', (level, change) => {
     useComplexityStore.getState().setLevel(level);
     render(<PhysicsFeelPanel />);
     const hint = screen.getByText(/Turn on physics for an object first/);
     expect(/Complexity Level in the sidebar and choose Intermediate/.test(hint.textContent!)).toBe(change);
     expect(hint).toHaveTextContent('tick Enabled in the Physics section');
+  });
+
+  it('drops the step about the level once it is taken', () => {
+    useComplexityStore.getState().setLevel('beginner');
+    render(<PhysicsFeelPanel />);
+    const hint = screen.getByText(/Turn on physics for an object first/);
+    expect(hint).toHaveTextContent('Complexity Level');
+    act(() => useComplexityStore.getState().setLevel('intermediate'));
+    expect(hint).not.toHaveTextContent('Complexity Level');
   });
 
   it('counts one object as one, and leaves the hint out', () => {
