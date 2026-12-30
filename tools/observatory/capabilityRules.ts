@@ -128,19 +128,20 @@ export const AREA_RULES: AreaRule[] = [
 /** The first rule whose root holds the file decides, so a folder goes before the one it is in. */
 export const FOLDER_RULES: FolderRule[] = [
   {
-    // No default domain: a new folder here is a decision.
+    // No default domain: a new folder here is a decision. Some names are of folders that open
+    // pull requests bring.
     root: 'web/src/lib/',
     id: 'lib',
     domains: {
       'ai-chat-generation': ['ai', 'chat', 'game-creation', 'generate', 'generation', 'mcp', 'providers'],
       'api-data-storage': ['api', 'apiValidation', 'async', 'db', 'moderation', 'qstash', 'rateLimit', 'security', 'throttle', 'upstash', 'validation'],
       'auth-billing': ['auth', 'billing', 'costs', 'credits', 'keys', 'tokens'],
-      'play-runtime': ['audio', 'cutscene', 'engine', 'game', 'music', 'physics', 'play', 'playMode', 'playtest', 'wasm'],
+      'play-runtime': ['audio', 'cutscene', 'dialogue', 'engine', 'game', 'gameParts', 'gameSession', 'gameUi', 'music', 'physics', 'play', 'playMode', 'playtest', 'wasm'],
       'quality-telemetry': ['analysis', 'analytics', 'e2e', 'errors', 'flags', 'initLog', 'logging', 'monitoring', 'observatory', 'perf', 'status', 'testing'],
       'rendering-2d-3d': ['environment', 'materialPresets', 'shaders', 'skeleton2d', 'sprite', 'sprites', 'tilemap'],
-      'save-load-assets': ['assets', 'bridges', 'export', 'importers', 'prefabs', 'projects', 'publishing', 'sceneFile', 'scenes', 'storage', 'templates', 'thumbnail'],
+      'save-load-assets': ['assets', 'bridges', 'export', 'importers', 'prefabs', 'projectAssets', 'projects', 'publishing', 'sceneFile', 'scenes', 'storage', 'templates', 'thumbnail'],
       'scripting-workers': ['scripting'],
-      'web-shell': ['blog', 'celebrations', 'changelog', 'colorUtils', 'config', 'constants', 'dndUtils', 'docs', 'dom', 'email', 'hierarchyFilter', 'i18n', 'navigation', 'og', 'responsive', 'text', 'toast', 'transformClipboard', 'types', 'ui', 'utils'],
+      'web-shell': ['blog', 'celebrations', 'changelog', 'colorUtils', 'config', 'constants', 'dndUtils', 'docs', 'dom', 'email', 'hierarchyFilter', 'i18n', 'navigation', 'og', 'onboarding', 'responsive', 'text', 'toast', 'transformClipboard', 'types', 'ui', 'utils'],
     },
   },
   {
@@ -247,6 +248,12 @@ export const PLANNED_CAPABILITIES: PlannedCapability[] = [
       'Per-capability telemetry-coverage denominator, tracked separately from the inventory denominator (issue #9752).',
   },
 ];
+
+/**
+ * Names without a counterpart that are right as they are, with the reason. For a new one that
+ * the gate in CI (`drift.ts`) should let through; the names that are on main need no entry.
+ */
+export const LINK_EXCEPTIONS: Record<string, string> = {};
 
 /** Human-facing coverage summary embedded in unmapped-report.md. */
 export const COVERAGE_SCOPE: CoverageScope = {

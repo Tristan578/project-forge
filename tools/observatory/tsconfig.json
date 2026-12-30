@@ -23,6 +23,7 @@
     "edges.ts",
     "operations.ts",
     "fetchOperations.ts",
+    "drift.ts",
     "__tests__/**/*.ts",
     "vitest.config.ts"
   ]

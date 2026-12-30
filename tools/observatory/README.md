@@ -36,8 +36,8 @@ npm run typecheck
 The scanner writes `inventory.json` and `unmapped-report.md` in this directory.
 Both are ignored by this package's committed `.gitignore`. Set
 `OBSERVATORY_OUT_DIR` to an existing directory to redirect them. A Git, input-file,
-or output-write error exits unsuccessfully. Reported inventory gaps are data;
-the CLI does not yet enforce a repository-wide drift policy.
+or output-write error exits unsuccessfully. The gaps it reports are data. What a
+change may not do is checked by the gate below.
 
 From the repository root, CI runs:
 
@@ -47,8 +47,35 @@ npx vitest run --config tools/observatory/vitest.config.ts
 ```
 
 The Observatory Tests job runs for scanner, CI, or dependency changes and is
-required by CI Success. Unit and CLI tests are enforced separately from the
-deferred inventory-drift policy.
+required by CI Success.
+
+## The gate
+
+The job *Inventory Drift* runs on every change and is required too:
+
+```sh
+node tools/observatory/drift.ts origin/main
+```
+
+It needs no installation, only the Node version of the repository. It lists the
+routes, commands and events that come and go, and fails when the change
+
+| Message | What to do |
+| --- | --- |
+| No capability | Add the name of the new folder or group of routes to a domain in `FOLDER_RULES`, or write a rule or an exclusion with a reason. |
+| Command without a handler, Call without a route, Listener without an event | The change removed or renamed a name that is still used, or uses one that nobody offers. Correct the name, or add the other side. |
+| Event without a listener | Handle the new event, or do not send it. |
+| Unknown operation | Correct the ID. |
+| Operation without its last test, Operation taken away | Keep a test that names it, or restore it. If it has another name now, add that to `aliases.json`. |
+| Broken alias, Missing primary owner, ... | Correct the entry in `capabilityRules.ts` or `aliases.json`. |
+
+If a name is right as it is, for example because a later change brings the other
+side, add it to `LINK_EXCEPTIONS` with the reason.
+
+The gate compares with the commit that the change starts from, and not with a list in
+the repository. So what main lacks already, a name without a counterpart or a file
+without a capability by the rules that main has, does not stop anybody, there is no file
+to regenerate, and two pull requests cannot collide in it.
 
 ## Rules
 
@@ -145,6 +172,6 @@ After a change to the rules, run the tests and inspect both artifacts.
 
 ## Remaining work
 
-Enforcement of the inventory in CI, and the named sub-operations of each operation with
-their schemas and fixtures, remain part of #9752. Most capabilities are extracted from the
+The named sub-operations of each operation, with their schemas and fixtures, remain
+part of #9752. Most capabilities are extracted from the
 folders and are waiting for a review.
