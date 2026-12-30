@@ -5,10 +5,10 @@
  * handling retries, abort signals, and approval gates. Mutates the plan in
  * place and returns it.
  *
- * No external imports beyond types, and one dependency-free value:
+ * No external imports beyond types, and two dependency-free values:
  * `EngineDispatchThrewError`, so the generic catch can tell an engine throw
  * (never retried) from any other exception without reaching the store or the
- * engine.
+ * engine, and `endRunningGame`, which gets the store from the context.
  */
 
 import type {
@@ -21,6 +21,7 @@ import type {
   ApprovalGate,
 } from './types';
 import { EngineDispatchThrewError } from '@/lib/scenes/engineDispatchThrew';
+import { endRunningGame } from './executors/shared';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -35,6 +36,9 @@ export interface PipelineCallbacks {
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/** Steps that change nothing in the scene, so a game that runs may go on: the plan is shown, and assets cannot be made yet. */
+const MAKES_NOTHING: ReadonlySet<ExecutorName> = new Set(['plan_present', 'asset_generate']);
 
 function setPlanStatus(plan: OrchestratorPlan, status: OrchestratorPlan['status'], callbacks?: PipelineCallbacks): void {
   plan.status = status;
@@ -436,7 +440,9 @@ export async function runPipeline(
       }
 
       try {
-        lastResult = await executor.execute(step.input, effectiveContext);
+        // Play can be pressed at any time of a build, above all while a gate waits for an answer (#10830).
+        const stillRuns = MAKES_NOTHING.has(step.executor) ? null : await endRunningGame(effectiveContext);
+        lastResult = stillRuns ?? await executor.execute(step.input, effectiveContext);
       } catch (err) {
         lastResult = {
           success: false,

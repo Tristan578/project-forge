@@ -398,6 +398,33 @@ describe('runPipeline', () => {
     expect(result.steps[1].status).toBe('completed');
   });
 
+  describe('Play pressed while a gate waits (#10830)', () => {
+    /** A plan, then a scene and its physics. The game starts at `gateAfter`. */
+    async function build(gateAfter: string, decision: 'approved' | 'rejected') {
+      const log: string[] = [];
+      const store = { engineMode: 'edit', stop: () => { log.push('stop'); queueMicrotask(() => { store.engineMode = 'edit'; }); } };
+      const ctx = { ...makeContext(new AbortController().signal), getStore: () => ({ ...store }) as never };
+      const named = (name: ExecutorName): [ExecutorName, ExecutorDefinition] => [
+        name, { ...successExecutor, name, execute: async () => { log.push(`${name} in ${store.engineMode}`); return { success: true }; } },
+      ];
+      await runPipeline(makePlan({
+        steps: [makeStep('plan', 'scene_create', { executor: 'plan_present' }), makeStep('scene'), makeStep('physics', 'physics_profile')],
+        approvalGates: [makeGate('gate', gateAfter)],
+      }), new Map([named('plan_present'), named('scene_create'), named('physics_profile')]), ctx, {
+        onGateReached: async () => { store.engineMode = 'play'; return decision; },
+      });
+      return log;
+    }
+
+    it('ends the game before the next thing is made, so that Stop does not take it away', async () => {
+      expect(await build('scene', 'approved')).toEqual(['plan_present in edit', 'scene_create in edit', 'stop', 'physics_profile in edit']);
+    });
+
+    it('lets the game go on when the plan is rejected', async () => {
+      expect(await build('plan', 'rejected')).toEqual(['plan_present in edit']);
+    });
+  });
+
   it('marks plan as cancelled when gate is rejected', async () => {
     const gate = makeGate('gate-1', 'step_0');
     const plan = makePlan({
