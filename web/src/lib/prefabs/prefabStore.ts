@@ -1,4 +1,4 @@
-/** Persist prefab definitions and editor link metadata; engine integration is tracked in #9811. */
+/** Persist prefab definitions and editor link metadata. `prefabScene.ts` makes the objects. */
 import type { MaterialData, LightData, PhysicsData, ScriptData, AudioData, ParticleData } from '@/stores/editorStore';
 import {
   createInstance,
@@ -573,8 +573,6 @@ export function createPrefabInstance(
 ): PrefabInstanceOpResult<PrefabInstance> {
   const source = getPrefab(prefabId);
   if (!source) return { ok: false, error: `Prefab not found: ${prefabId}` };
-  // Bound persisted metadata even though user-facing mutation entry points
-  // remain unavailable until engine integration is implemented.
   if (!isOverrideMapWithinSizeLimit(overrides)) {
     return { ok: false, error: `Overrides exceed the ${MAX_OVERRIDE_MAP_BYTES}-byte size limit` };
   }

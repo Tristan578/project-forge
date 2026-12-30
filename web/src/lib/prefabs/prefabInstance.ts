@@ -1,7 +1,7 @@
 /**
  * Pure data model for saved prefab links, override resolution, and nesting
- * graph validation. Resolution computes snapshots only; it does not create or
- * update engine entities. Linked placement and propagation remain on #9811.
+ * graph validation. Resolution computes snapshots only; `prefabScene.ts` makes and
+ * updates the objects.
  */
 
 import type { Prefab, PrefabSnapshot } from './prefabStore';

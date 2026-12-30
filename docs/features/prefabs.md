@@ -53,8 +53,18 @@ A prefab snapshot captures:
 
 The entity's position in the prefab snapshot is used as the default spawn position when placing. You can move the placed instance afterward like any normal entity.
 
+## Linked Instances
+
+A linked instance keeps following its prefab. The assistant places one with `create_prefab_instance`.
+
+- **Update**: `apply_prefab_to_instances` makes every linked instance in the scene like the prefab again. With `fromEntityId`, the prefab first becomes like that object.
+- **Overrides stay**: whatever you change on an instance (its material, script, size and so on) is yours and is not touched by an update. Each instance also keeps its own position.
+- **Nesting**: `nest_prefab` puts a prefab into another one. Every instance of the parent has one inside. A prefab that would contain itself, at any depth, is refused.
+- **Undo**: placing an instance, or updating all of them, is one step. Undo does not change the saved prefab back.
+- **Saving**: links and overrides are saved with the scene.
+
 ## Tips
 
 - Organize custom prefabs with descriptive category names (for example, "Enemies", "Platforms", "UI Props") so you can find them quickly as your library grows.
-- Prefabs are not linked — editing a placed instance does not update the prefab, and updating the prefab does not change already-placed instances. Think of them as stamps, not live references.
+- A copy placed with a click is not linked: think of it as a stamp. For one that follows its prefab, place a linked instance.
 - Export your prefab library to JSON and import it into new projects to carry your reusable building blocks across games.

@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { ToolHandler } from './types';
 import { askAbout } from './objectTools';
-import { ownEntry, zEntityId, zF32, zVec2, zVec3, parseArgs } from './types';
+import { ownEntry, toRadians, zEntityId, zF32, zVec2, zVec3, parseArgs } from './types';
 import type { GameCameraData, EntityType } from '@/stores/editorStore';
 import { MATERIAL_PRESETS, getPresetsByCategory, saveCustomMaterial, deleteCustomMaterial, loadCustomMaterials } from '@/lib/materialPresets';
 import {
@@ -25,7 +25,6 @@ import {
 } from '@/lib/game/gameCameraPayload';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import { SPAWNABLE_ENTITY_TYPES } from '@/stores/slices/sceneGraphSlice';
-import { LINKED_PREFAB_UNAVAILABLE_REASON } from '@/lib/prefabs/prefabAvailability';
 
 // Derived, not hand-listed: the hand-written list had silently fallen one type
 // behind the engine (it omitted `dialogue_trigger`), so the AI was told that type
@@ -38,6 +37,20 @@ const zPropertiesBag = z.record(z.string(), z.unknown()).optional();
 
 /** `[min, max]`; the engine refuses a camera whose range is the wrong way round. */
 const zRange = zVec2.refine(([min, max]) => min <= max, { message: 'the first number must not be greater than the second' });
+
+/**
+ * What a linked instance has of its own. The engine checks the values and refuses all of it
+ * when one is wrong. No script: that takes the approval of `set_script`, on the placed object.
+ */
+const zPrefabOverrides = z.strictObject({
+  name: z.string().min(1).optional(),
+  transform: z.strictObject({ position: zVec3.optional(), rotation: zVec3.transform(toRadians).optional(), scale: zVec3.optional() }).optional(),
+  material: z.record(z.string(), z.unknown()).optional(),
+  light: z.record(z.string(), z.unknown()).optional(),
+  physics: z.record(z.string(), z.unknown()).optional(),
+  audio: z.record(z.string(), z.unknown()).optional(),
+  particle: z.record(z.string(), z.unknown()).optional(),
+}).optional();
 
 // Game camera mode enum
 const zGameCameraMode = z.enum(['thirdPersonFollow', 'firstPerson', 'sideScroller', 'topDown', 'fixed', 'orbital']);
@@ -337,53 +350,49 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     return prefab ? { success: true, result: prefab } : { success: false, error: 'Prefab not found' };
   },
 
-  // Keep compatibility with saved tool calls, but never report a registry-only
-  // mutation as successful scene editing. Engine integration remains on #9811.
-  create_prefab_instance: async (args, _ctx) => {
-    const p = parseArgs(z.object({
-      prefabId: z.string().min(1),
-      overrides: z.record(z.string(), z.unknown()).optional(),
-      entityId: z.string().min(1).optional(),
-    }), args);
+  // The Prefabs panel calls the same four functions.
+  create_prefab_instance: async (args, ctx) => {
+    const { placePrefabInstance } = await import('@/lib/prefabs/prefabScene');
+    const p = parseArgs(z.object({ prefabId: z.string().min(1), position: zVec3.optional(), overrides: zPrefabOverrides }), args);
     if (p.error) return p.error;
-    return { success: false, error: LINKED_PREFAB_UNAVAILABLE_REASON, result: { code: 'unavailable' } };
+    const { prefabId, position, overrides } = p.data;
+    const placed = await placePrefabInstance(ctx, prefabId, { position, overrides: omitUndefinedValues(overrides ?? {}) });
+    if (!placed.ok) return { success: false, error: placed.error };
+    const { entityId, instanceId } = placed.value;
+    return { success: true, result: { entityId, instanceId, message: 'Placed a linked instance. It follows the prefab, except where it is changed.' } };
   },
 
   nest_prefab: async (args, _ctx) => {
-    const p = parseArgs(z.object({
-      parentPrefabId: z.string().min(1),
-      childPrefabId: z.string().min(1),
-      overrides: z.record(z.string(), z.unknown()).optional(),
-    }), args);
+    const { addNestedPrefab } = await import('@/lib/prefabs/prefabStore');
+    const p = parseArgs(z.object({ parentPrefabId: z.string().min(1), childPrefabId: z.string().min(1), overrides: zPrefabOverrides }), args);
     if (p.error) return p.error;
-    return { success: false, error: LINKED_PREFAB_UNAVAILABLE_REASON, result: { code: 'unavailable' } };
+    const { parentPrefabId, childPrefabId, overrides } = p.data;
+    const nested = addNestedPrefab(parentPrefabId, childPrefabId, omitUndefinedValues(overrides ?? {}));
+    if (!nested.ok) return { success: false, error: nested.error, ...(nested.cycle && { result: { cycle: nested.cycle } }) };
+    return { success: true, result: { prefabId: nested.value.id, message: 'Nested. Instances that are in the scene get it with apply_prefab_to_instances.' } };
   },
 
-  apply_prefab_to_instances: async (args, _ctx) => {
-    const p = parseArgs(z.object({ prefabId: z.string().min(1) }), args);
+  apply_prefab_to_instances: async (args, ctx) => {
+    const { applyPrefab } = await import('@/lib/prefabs/prefabScene');
+    const p = parseArgs(z.object({ prefabId: z.string().min(1), fromEntityId: zEntityId.optional() }), args);
     if (p.error) return p.error;
-    return { success: false, error: LINKED_PREFAB_UNAVAILABLE_REASON, result: { code: 'unavailable' } };
+    const applied = await applyPrefab(ctx, p.data.prefabId, p.data.fromEntityId);
+    return applied.ok ? { success: true, result: applied.value } : { success: false, error: applied.error };
   },
 
-  list_prefab_instances: async (args, _ctx) => {
-    const { getPrefab, getPrefabInstances } = await import('@/lib/prefabs/prefabStore');
-    const { getOverriddenFields } = await import('@/lib/prefabs/prefabInstance');
+  list_prefab_instances: async (args, ctx) => {
+    const { getPrefab } = await import('@/lib/prefabs/prefabStore');
+    const { placedInstances } = await import('@/lib/prefabs/prefabScene');
     const p = parseArgs(z.object({ prefabId: z.string().min(1) }), args);
     if (p.error) return p.error;
-    // Resolve first — every other new prefab operation rejects a missing
-    // source, and without this a deleted/unknown id filters the registry to
-    // nothing and reads exactly like a real prefab with zero instances.
+    // A missing source is no prefab without instances.
     const source = getPrefab(p.data.prefabId);
     if (!source) return { success: false, error: `Prefab not found: ${p.data.prefabId}` };
-    // Canonical `source.id` — `p.data.prefabId` may be a NAME, and every
-    // stored `PrefabInstance.prefabId` is a canonical id.
-    const instances = getPrefabInstances(source.id).map((i) => ({
-      instanceId: i.instanceId,
-      prefabId: i.prefabId,
-      entityId: i.entityId,
-      overriddenFields: getOverriddenFields(i),
-    }));
-    return { success: true, result: { instances, scope: 'editor_metadata', message: 'Saved link metadata only; these records do not verify scene placement or propagation.' } };
+    const placed = await placedInstances(ctx, source.id);
+    if (!placed) return { success: false, error: 'The engine did not answer. Try again when the editor has loaded and its tab is visible.' };
+    return { success: true, result: { instances: placed.map(({ link, now, overridden }) => ({
+      instanceId: link.instanceId, prefabId: link.prefabId, entityId: link.entityId, name: now.name, overriddenFields: overridden,
+    })) } };
   },
 
   export_game: async (args, ctx) => {
