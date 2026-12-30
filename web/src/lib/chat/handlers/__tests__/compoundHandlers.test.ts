@@ -701,7 +701,7 @@ describe('create_scene_from_description', () => {
     it('parents the terrain ground using the id spawnTerrain returns', async () => {
       const { result, store } = await invoke('create_level_layout', {
         levelName: 'TerrainLevel',
-        ground: { useTerrain: true, terrainConfig: { size: 64 } },
+        ground: { useTerrain: true, terrainConfig: { size: 64 }, material: { baseColor: [0.9, 0.8, 0.5, 1] } },
       }, {
         spawnEntity: vi.fn(() => 'root-1'),
         spawnTerrain: vi.fn(() => 'terrain-1'),
@@ -716,6 +716,7 @@ describe('create_scene_from_description', () => {
 
       expect(store.spawnTerrain).toHaveBeenCalledWith({ size: 64 });
       expect(store.reparentEntity).toHaveBeenCalledWith('terrain-1', 'root-1');
+      expect(store.updateMaterial).toHaveBeenCalledWith('terrain-1', expect.objectContaining({ baseColor: [0.9, 0.8, 0.5, 1] }));
 
       const data = result.result as {
         success: boolean;

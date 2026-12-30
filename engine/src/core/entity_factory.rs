@@ -201,15 +201,6 @@ pub fn apply_spawn_requests(
 // Terrain — the consumers for `PendingCommands::terrain_*`
 // ---------------------------------------------------------------------------
 
-/// Build the material every terrain entity shares, matching the `EntityType::Terrain`
-/// arm of `spawn_from_snapshot` so a spawn/undo/redo round-trip is lossless.
-fn terrain_material() -> StandardMaterial {
-    StandardMaterial {
-        base_color: Color::srgb(0.5, 0.5, 0.5),
-        ..default()
-    }
-}
-
 /// Swap `Mesh3d`'s handle for a freshly built mesh and drop the superseded one.
 ///
 /// The superseded handle is deliberately NOT passed to `Assets::remove`.
@@ -286,8 +277,9 @@ pub fn apply_terrain_spawn_requests(
             terrain_data.clone(),
             mesh_data.clone(),
             TerrainEnabled,
+            terrain::default_material(),
             Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(terrain_material())),
+            MeshMaterial3d(materials.add(terrain::UNCHOSEN)),
             transform,
             // `Transform` requires `GlobalTransform`, but the required-component
             // default is the IDENTITY, and `TransformPlugin` does not correct it
@@ -316,6 +308,7 @@ pub fn apply_terrain_spawn_requests(
                 scale: [1.0, 1.0, 1.0],
             },
         );
+        snapshot.material_data = Some(terrain::default_material());
         snapshot.terrain_data = Some(terrain_data);
         snapshot.terrain_mesh_data = Some(mesh_data);
         history.push(UndoableAction::Spawn { snapshot });
@@ -1285,26 +1278,19 @@ pub fn spawn_from_snapshot(
             if let Some(ref mesh_data) = snapshot.terrain_mesh_data {
                 let terrain_data = snapshot.terrain_data.clone().unwrap_or_default();
                 let mesh = terrain::rebuild_terrain_mesh(mesh_data);
-                let mut entity_commands = commands.spawn((
+                commands.spawn((
                     snapshot.entity_type,
                     entity_id,
                     EntityName::new(&snapshot.name),
                     EntityVisible(snapshot.visible),
+                    snapshot.material_data.clone().unwrap_or_else(terrain::default_material),
                     terrain_data,
                     mesh_data.clone(),  // TerrainMeshData component
                     TerrainEnabled,
                     Mesh3d(meshes.add(mesh)),
-                    MeshMaterial3d(materials.add(StandardMaterial {
-                        base_color: Color::srgb(0.5, 0.5, 0.5),
-                        ..default()
-                    })),
+                    MeshMaterial3d(materials.add(terrain::UNCHOSEN)),
                     transform,
-                ));
-                // Apply material data if present
-                if let Some(mat) = &snapshot.material_data {
-                    entity_commands.insert(mat.clone());
-                }
-                entity_commands.id()
+                )).id()
             } else {
                 // Fallback: spawn as a plane if mesh data is missing
                 commands.spawn((
