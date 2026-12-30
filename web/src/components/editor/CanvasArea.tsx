@@ -9,6 +9,7 @@ import { getWasmModule } from '@/hooks/useEngine';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
+import { FirstSpriteHint } from './FirstSpriteHint';
 import { InitOverlay } from './InitOverlay';
 import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
@@ -169,6 +170,8 @@ export function CanvasArea() {
 
       {/* GPU render errors (#8887): skipped, or the viewport stopped drawing */}
       <RenderErrorNotice />
+
+      {isReady && engineMode === 'edit' && <FirstSpriteHint />}
 
       {/* Camera preset buttons */}
       {isReady && (
