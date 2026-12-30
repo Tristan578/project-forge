@@ -7,10 +7,10 @@ import { useEditorStore } from '@/stores/editorStore';
 import { MAX_BUTTONS, MIN_TOUCH_OPACITY, TOUCH_SIZE_LIMITS, type MobileTouchConfig } from '@/lib/play/touchLayout';
 
 const ROW = 'flex items-center gap-2';
-const LABEL = 'w-20 shrink-0 text-xs text-zinc-400';
+const LABEL = 'w-20 shrink-0 text-xs text-[var(--sf-text-secondary)]';
 const CHECKBOX = 'h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 text-blue-500 focus:ring-1 focus:ring-blue-500 focus:ring-offset-0';
 const SELECT = 'min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500';
-const VALUE = 'w-12 text-right text-xs tabular-nums text-zinc-400';
+const VALUE = 'w-12 text-right text-xs tabular-nums text-[var(--sf-text-secondary)]';
 
 /** @returns The group for the Scene Settings panel. */
 export function MobileControlsSection() {
@@ -25,8 +25,8 @@ export function MobileControlsSection() {
   const names = [...new Set([...bound, ...(buttons ?? [])])];
 
   return (
-    <div role="group" aria-labelledby={`${id}-heading`} className="border-t border-zinc-800 pt-4">
-      <h3 id={`${id}-heading`} className="mb-3 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-zinc-400">
+    <div role="group" aria-labelledby={`${id}-heading`} className="border-t border-[var(--sf-border)] pt-4">
+      <h3 id={`${id}-heading`} className="mb-3 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[var(--sf-text-secondary)]">
         <Smartphone size={12} />
         Mobile Controls
       </h3>
@@ -37,7 +37,7 @@ export function MobileControlsSection() {
         </div>
         {config.enabled && (
           <>
-            <p className="text-xs text-zinc-400">Players with a touch screen get a stick and buttons in the published or exported game.</p>
+            <p className="text-xs text-[var(--sf-text-secondary)]">Players with a touch screen get a stick and buttons in the published or exported game.</p>
             <div className={ROW}>
               <label htmlFor={`${id}-stick`} className={LABEL}>Stick</label>
               <select id={`${id}-stick`} value={config.stick} onChange={(e) => update({ stick: e.target.value as MobileTouchConfig['stick'] })} className={SELECT}>
@@ -66,11 +66,11 @@ export function MobileControlsSection() {
               </select>
             </div>
             {buttons !== null && (
-              <fieldset className="space-y-1 rounded bg-zinc-800/50 p-2">
+              <fieldset className="space-y-1 rounded bg-[var(--sf-bg-elevated)] p-2">
                 <legend className="sr-only">Actions with a button</legend>
-                <p className="text-xs text-zinc-400">Up to {MAX_BUTTONS}. The one you tick first is nearest to the corner.</p>
+                <p className="text-xs text-[var(--sf-text-secondary)]">Up to {MAX_BUTTONS}. The one you tick first is nearest to the corner.</p>
                 {names.map((name) => (
-                  <label key={name} className="flex items-center gap-2 text-xs text-zinc-300">
+                  <label key={name} className="flex items-center gap-2 text-xs text-[var(--sf-text-secondary)]">
                     <input type="checkbox" checked={buttons.includes(name)} disabled={!buttons.includes(name) && buttons.length >= MAX_BUTTONS} className={CHECKBOX}
                       onChange={(e) => update({ buttons: e.target.checked ? [...buttons, name] : buttons.filter((each) => each !== name) })} />
                     <span className="min-w-0 flex-1 break-words">{name}</span>
@@ -82,7 +82,7 @@ export function MobileControlsSection() {
             <div className={ROW}>
               <label htmlFor={`${id}-quality`} className={LABEL}>Auto Low</label>
               <input id={`${id}-quality`} type="checkbox" checked={config.autoReduceQuality} onChange={(e) => update({ autoReduceQuality: e.target.checked })} className={CHECKBOX} />
-              <span className="text-xs text-zinc-400">Reduce quality on mobile</span>
+              <span className="text-xs text-[var(--sf-text-secondary)]">Reduce quality on mobile</span>
             </div>
           </>
         )}
