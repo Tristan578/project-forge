@@ -3244,22 +3244,21 @@ Scope: `scene:write` | Token cost: 0
 
 ### `set_adaptive_music`
 
-Configure adaptive music track with stems (pad, bass, melody, drums) for dynamic layering
+Set up music that a game can change: layers (stems: pad, bass, melody, drums) that follow the intensity, or segments (like calm and combat), each with layers of its own, that transition_music_segment changes between
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `stems` | object[] | Yes | The layers of the track |
+| `stems` | object[] | No | The layers, for music without segments. Give stems or segments |
+| `segments` | object[] | No | The parts of the music. The first one plays first |
 | `trackId` | string | No | Name of the track, to have more than one (default: 'default') |
 | `bus` | string | No | Audio bus to play on (default: music) |
-| `initialIntensity` | number | No | Intensity to start with (default: 0) |
+| `initialIntensity` | number | No | Intensity to start with (default: 0, or 1 with segments) |
 
 **Example:**
 ```json
 {
   "command": "set_adaptive_music",
-  "params": {
-    "stems": []
-  }
+  "params": {}
 }
 ```
 
@@ -3269,11 +3268,13 @@ Scope: `scene:write` | Token cost: 0
 
 ### `transition_music_segment`
 
-Set the name of the current music segment, which scripts and the music panel show. It does not change what plays: use set_music_intensity for that
+Change the music to another of the segments that set_adaptive_music defined, with a crossfade. The new segment plays from its start
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `segment` | string | Yes | Name of the music segment to transition to |
+| `segment` | string | Yes | Name of the segment to change to |
+| `trackId` | string | No | Adaptive music track (default: 'default') |
+| `crossfadeDurationMs` | number | No | Length of the crossfade in milliseconds (default: 1000) |
 
 **Example:**
 ```json

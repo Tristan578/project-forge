@@ -3313,7 +3313,7 @@
     },
     {
       "name": "set_adaptive_music",
-      "description": "Configure adaptive music track with stems (pad, bass, melody, drums) for dynamic layering",
+      "description": "Set up music that a game can change: layers (stems: pad, bass, melody, drums) that follow the intensity, or segments (like calm and combat), each with layers of its own, that transition_music_segment changes between",
       "category": "audio",
       "parameters": {
         "type": "object",
@@ -3321,7 +3321,7 @@
           "stems": {
             "type": "array",
             "minItems": 1,
-            "description": "The layers of the track",
+            "description": "The layers, for music without segments. Give stems or segments",
             "items": {
               "type": "object",
               "properties": {
@@ -3353,6 +3353,59 @@
               ]
             }
           },
+          "segments": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The parts of the music. The first one plays first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Name of the segment, for transition_music_segment"
+                },
+                "stems": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "The layers of the segment. One is enough",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "Layer name. pad, bass, melody and drums get a fitting intensity range by default"
+                      },
+                      "assetId": {
+                        "type": "string",
+                        "description": "Audio asset of this layer"
+                      },
+                      "baseVolume": {
+                        "type": "number",
+                        "description": "Volume of the layer (default: 1)"
+                      },
+                      "intensityRange": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "description": "[from, to] intensity (0-1) in which the layer plays"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "assetId"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "stems"
+              ]
+            }
+          },
           "trackId": {
             "type": "string",
             "description": "Name of the track, to have more than one (default: 'default')"
@@ -3365,12 +3418,9 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1,
-            "description": "Intensity to start with (default: 0)"
+            "description": "Intensity to start with (default: 0, or 1 with segments)"
           }
-        },
-        "required": [
-          "stems"
-        ]
+        }
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
@@ -3379,14 +3429,24 @@
     },
     {
       "name": "transition_music_segment",
-      "description": "Set the name of the current music segment, which scripts and the music panel show. It does not change what plays: use set_music_intensity for that",
+      "description": "Change the music to another of the segments that set_adaptive_music defined, with a crossfade. The new segment plays from its start",
       "category": "audio",
       "parameters": {
         "type": "object",
         "properties": {
           "segment": {
             "type": "string",
-            "description": "Name of the music segment to transition to"
+            "description": "Name of the segment to change to"
+          },
+          "trackId": {
+            "type": "string",
+            "description": "Adaptive music track (default: 'default')"
+          },
+          "crossfadeDurationMs": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Length of the crossfade in milliseconds (default: 1000)"
           }
         },
         "required": [

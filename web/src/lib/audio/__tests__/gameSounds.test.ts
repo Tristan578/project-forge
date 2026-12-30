@@ -11,15 +11,24 @@ import { audioManager } from '../audioManager';
 import { resetEntityAudioGraph, resetEntityAudioGraphForScene } from '../entityAudioGraph';
 import { pauseGameSounds, restartGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
 
-interface Sound { clip: string; gain: () => number }
+interface Sound { clip: string; gain: () => number; fadeEnd: () => number }
 let sounding: Set<Sound>;
 let contextState: 'running' | 'suspended';
+/** Of the audio context, in seconds. */
+let clock = 0;
+let scheduledStops: { when: number; source: Source }[] = [];
+const wait = (seconds: number) => {
+  clock += seconds;
+  for (const { when, source } of scheduledStops) if (when <= clock) { source.stop(); source.onended?.(); }
+  scheduledStops = scheduledStops.filter(({ when }) => when > clock);
+};
 
 class Param {
   value = 1;
   cancelScheduledValues() {}
   setValueAtTime(value: number) { this.value = value; }
-  linearRampToValueAtTime(value: number) { this.value = value; }
+  end = 0;
+  linearRampToValueAtTime(value: number, end: number) { this.value = value; this.end = end; }
 }
 class Node {
   gain = new Param();
@@ -35,13 +44,16 @@ class Source extends Node {
   private output: Node | null = null;
   override connect<T>(target: T): T { this.output = target as Node; return target; }
   start() {
-    this.sound = { clip: this.buffer!.clip, gain: () => this.output!.gain.value };
+    this.sound = { clip: this.buffer!.clip, gain: () => this.output!.gain.value, fadeEnd: () => this.output!.gain.end };
     sounding.add(this.sound);
   }
-  stop() { if (this.sound) sounding.delete(this.sound); }
+  stop(when = 0) {
+    if (when > clock) scheduledStops.push({ when, source: this });
+    else if (this.sound) sounding.delete(this.sound);
+  }
 }
 class Context {
-  currentTime = 0;
+  get currentTime() { return clock; }
   destination = new Node();
   get state() { return contextState; }
   createGain() { return new Node(); }
@@ -69,6 +81,8 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 beforeEach(() => {
   vi.useFakeTimers();
+  clock = 0;
+  scheduledStops = [];
   useEditorStore.setState({
     sceneGraph: { nodes: { music: node('music'), door: node('door'), quiet: node('quiet') }, rootIds: ['music', 'door', 'quiet'] },
     entityAudio: { music: audio('song', true), door: audio('creak', false), quiet: audio(null, true), deleted: audio('song', true) },
@@ -231,4 +245,73 @@ it('leaves a preview alone while no game runs', () => {
   stopGameSounds();
   expect(audible()).toEqual(['creak']);
   expect(contextState).toBe('running');
+});
+
+const segments = [
+  { name: 'calm', stems: [{ name: 'pad', assetId: 'pad' }, { name: 'more', assetId: 'song' }] },
+  { name: 'combat', stems: [{ name: 'pad', assetId: 'drums', baseVolume: 0.5 }] },
+  { name: 'victory', stems: [{ name: 'horns', assetId: 'bang' }] },
+  { name: 'silent', stems: [{ name: 'pad', assetId: 'not-loaded' }] },
+];
+const setUpSegments = () => {
+  audioManager.setAdaptiveMusic('own', segments[0].stems, { initialIntensity: 1, segments, segment: 'calm' });
+  useEditorStore.setState({ currentMusicSegment: 'calm' });
+};
+
+it('changes the music to another segment, with the given crossfade', () => {
+  setUpSegments();
+  expect(audible()).toEqual(['pad', 'song']);
+
+  expect(audioManager.transitionMusic('own', 'combat', 2000)).toBeNull();
+  expect([...sounding].map(({ clip, gain, fadeEnd }) => [clip, gain(), fadeEnd()])).toEqual([
+    ['pad', 0, 2], ['song', 0, 2], ['drums', 0.5, 2],
+  ]);
+  wait(1.9);
+  expect(audible()).toEqual(['drums', 'pad', 'song']);
+  wait(0.1);
+  expect(audible()).toEqual(['drums']);
+
+  // The next one can be asked for while the last fade goes on.
+  audioManager.transitionMusic('own', 'calm', 500);
+  audioManager.transitionMusic('own', 'victory', 500);
+  wait(0.5);
+  expect(audible()).toEqual(['bang']);
+  audioManager.transitionMusic('own', 'calm', 0);
+  expect(audible()).toEqual(['pad', 'song']);
+});
+
+it('leaves the music alone, and says why, when it cannot change it', () => {
+  audioManager.setAdaptiveMusic('own', [{ name: 'pad', assetId: 'pad' }]);
+  expect(audioManager.transitionMusic('own', 'combat')).toBe('The music has no segments yet.');
+  setUpSegments();
+  expect(audioManager.transitionMusic('own', 'boss')).toBe('The music has no segment "boss", only: calm, combat, victory, silent.');
+  expect(audioManager.transitionMusic('own', 'silent')).toBe('No sound of the segment "silent" is loaded.');
+  // It is there already, so it must not start again.
+  const playing = [...sounding];
+  expect(audioManager.transitionMusic('own', 'calm')).toBeNull();
+  expect([...sounding]).toEqual(playing);
+  expect(audible()).toEqual(['pad', 'song']);
+});
+
+it('starts each game in the segment of its author, also when Stop comes during a crossfade', () => {
+  setUpSegments();
+  startGameSounds();
+  audioManager.transitionMusic('own', 'combat', 5000);
+  useEditorStore.getState().setCurrentMusicSegment('combat');
+  stopGameSounds();
+  expect(audible()).toEqual([]);
+  expect(useEditorStore.getState().currentMusicSegment).toBe('calm');
+  startGameSounds();
+  expect(audible()).toEqual(['pad', 'song', 'song']);
+  wait(5);
+  expect(audible()).toEqual(['pad', 'song', 'song']);
+  expect(audioManager.transitionMusic('own', 'victory', 0)).toBeNull();
+  expect(audible()).toEqual(['bang', 'song']);
+});
+
+it('ends the crossfade with the music that it is of', () => {
+  setUpSegments();
+  audioManager.transitionMusic('own', 'combat', 5000);
+  audioManager.stopAdaptiveMusic('own');
+  expect(audible()).toEqual([]);
 });

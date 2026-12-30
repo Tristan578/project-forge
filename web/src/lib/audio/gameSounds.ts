@@ -10,8 +10,9 @@ import { audioManager } from './audioManager';
 let running = false;
 /** The music as its author set it up, by track. What a script sets up goes with the game. */
 let ownTracks: ReadonlyMap<string, Parameters<typeof audioManager.setAdaptiveMusic>> = new Map();
-/** The intensity that the inspector shows. */
+/** The intensity and the segment that the inspector shows. */
 let ownIntensity = 0;
+let ownSegment = '';
 
 type Sounds = Readonly<Record<string, AudioData>>;
 
@@ -29,9 +30,10 @@ function begin(sounds: Sounds): void {
 }
 
 function end(sounds: Sounds): void {
-  // A script can have changed the stems and the intensity. Setting music up starts it, so this comes first.
+  // A script can have changed the stems, the segment and the intensity. Setting music up starts it, so this comes first.
   for (const setup of ownTracks.values()) audioManager.setAdaptiveMusic(...setup);
   useEditorStore.getState().setAdaptiveMusicIntensity(ownIntensity);
+  useEditorStore.getState().setCurrentMusicSegment(ownSegment);
   audioManager.stopAll();
   for (const trackId of audioManager.getAdaptiveTracks()) {
     if (!ownTracks.has(trackId)) audioManager.stopAdaptiveMusic(trackId);
@@ -51,7 +53,7 @@ export function startGameSounds(): void {
   }
   running = true;
   ownTracks = new Map(audioManager.getAdaptiveTracks().map((trackId) => [trackId, audioManager.getAdaptiveMusic(trackId)!]));
-  ownIntensity = useEditorStore.getState().adaptiveMusicIntensity;
+  ({ adaptiveMusicIntensity: ownIntensity, currentMusicSegment: ownSegment } = useEditorStore.getState());
   begin(soundsOfOpenScene());
 }
 

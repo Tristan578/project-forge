@@ -301,7 +301,7 @@ export const audioEntityHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { message: `Reverb zone removed from ${p.data.entityId}` } };
   },
 
-  set_music_stems: async (args, _ctx) => {
+  set_music_stems: async (args, { store }) => {
     try {
       const p = parseArgs(
         z.object({
@@ -322,6 +322,7 @@ export const audioEntityHandlers: Record<string, ToolHandler> = {
       const { audioManager } = await import('@/lib/audio/audioManager');
       const id = p.data.trackId ?? 'default';
       audioManager.setAdaptiveMusic(id, p.data.stems);
+      if (id === 'default') store.setCurrentMusicSegment('');
 
       return { success: true, result: { message: `Set ${p.data.stems.length} music stems for track "${id}"` } };
     } catch (err) {

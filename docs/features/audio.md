@@ -1,6 +1,6 @@
 ---
 lastVerified: 2026-03-15
-relatedCommands: [set_audio, play_audio, stop_audio, pause_audio, update_audio_bus, create_audio_bus, delete_audio_bus, set_bus_effects, audio_add_layer, audio_crossfade, remove_audio]
+relatedCommands: [set_audio, play_audio, stop_audio, pause_audio, update_audio_bus, create_audio_bus, delete_audio_bus, set_bus_effects, audio_add_layer, audio_crossfade, remove_audio, set_adaptive_music, transition_music_segment]
 relatedFiles: [web/src/stores/slices/audioSlice.ts, engine/src/core/commands/audio.rs, engine/src/bridge/audio.rs, engine/src/core/audio.rs, web/src/lib/audio/audioManager.ts]
 ---
 
@@ -81,6 +81,17 @@ Each bus can have effects: reverb, lowpass, highpass, compressor and delay.
   ]
 }}
 ```
+
+## Music Segments
+A segment is a part of your music, like *calm* or *combat*, with one or more sounds of its own. Set the segments up once, then change between them with a crossfade. The first segment plays first:
+```json
+{"command": "set_adaptive_music", "params": {"segments": [
+  {"name": "calm", "stems": [{"name": "music", "assetId": "audio_calm"}]},
+  {"name": "combat", "stems": [{"name": "music", "assetId": "audio_combat"}]}
+]}}
+{"command": "transition_music_segment", "params": {"segment": "combat", "crossfadeDurationMs": 2000}}
+```
+The new segment plays from its start. Stop puts back the segment that was playing before Play. Like all sound, this does not play in published games yet.
 
 ## Audio Layering
 Layer multiple audio sources on a single entity:
