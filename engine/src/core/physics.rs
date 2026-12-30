@@ -24,6 +24,10 @@ pub enum ColliderShape {
     Ball,
     Cylinder,
     Capsule,
+    /// The smallest shape without hollows around the meshes of the object.
+    Hull,
+    /// Every triangle of the meshes, so that a player can walk into a house.
+    Exact,
     #[default]
     Auto,
 }
@@ -310,7 +314,7 @@ pub const PLANE_COLLIDER_DEPTH: f32 = 0.2;
 const PLANE_HALF_SIZE: f32 = 1.0;
 
 /// Half the size of an object's mesh in each direction, before scaling. The meshes are made
-/// in `entity_factory`. A model and a built mesh have no fixed size, and count as a cube.
+/// in `entity_factory`. A model and a built mesh have no fixed size: see `mesh_collider`.
 fn mesh_half_size(entity_type: Option<EntityType>) -> Vec3 {
     match entity_type {
         // `Capsule3d::new(0.25, 1.0)`: the round ends come on top of the length.
@@ -331,20 +335,28 @@ fn mesh_half_size(entity_type: Option<EntityType>) -> Vec3 {
 /// flat Plane, the box lies under its visible surface. `world_scale_y` is only for that box.
 pub fn make_collider(shape: &ColliderShape, entity_type: Option<EntityType>, world_scale_y: f32) -> Collider {
     let half = mesh_half_size(entity_type);
-    let radius = half.x.max(half.z);
     match (shape, entity_type) {
         (ColliderShape::Cuboid | ColliderShape::Auto, Some(EntityType::Plane)) => plane_collider(world_scale_y),
-        (ColliderShape::Ball, _) | (ColliderShape::Auto, Some(EntityType::Sphere)) => Collider::ball(half.max_element()),
-        (ColliderShape::Cylinder, _) | (ColliderShape::Auto, Some(EntityType::Cylinder)) => {
-            Collider::cylinder(half.y, radius)
-        }
-        (ColliderShape::Capsule, _) | (ColliderShape::Auto, Some(EntityType::Capsule)) => {
+        (ColliderShape::Auto, Some(EntityType::Sphere)) => collider_of_size(&ColliderShape::Ball, half),
+        (ColliderShape::Auto, Some(EntityType::Cylinder)) => collider_of_size(&ColliderShape::Cylinder, half),
+        (ColliderShape::Auto, Some(EntityType::Capsule)) => collider_of_size(&ColliderShape::Capsule, half),
+        (ColliderShape::Auto, Some(EntityType::Cone)) => Collider::cone(half.y, half.x.max(half.z)),
+        _ => collider_of_size(shape, half),
+    }
+}
+
+/// A simple shape around something of this half size, a box where the shape is none of them.
+pub(crate) fn collider_of_size(shape: &ColliderShape, half: Vec3) -> Collider {
+    let radius = half.x.max(half.z);
+    match shape {
+        ColliderShape::Ball => Collider::ball(half.max_element()),
+        ColliderShape::Cylinder => Collider::cylinder(half.y, radius),
+        ColliderShape::Capsule => {
             // At most half as wide as high, or nothing is left between the round ends.
             let radius = radius.min(half.y * 0.5);
             Collider::capsule_y(half.y - radius, radius)
         }
-        (ColliderShape::Auto, Some(EntityType::Cone)) => Collider::cone(half.y, radius),
-        (ColliderShape::Cuboid | ColliderShape::Auto, _) => Collider::cuboid(half.x, half.y, half.z),
+        _ => Collider::cuboid(half.x, half.y, half.z),
     }
 }
 
@@ -385,6 +397,7 @@ pub(crate) fn manage_physics_lifecycle(
     mut commands: Commands,
     to_attach: PhysicsAttachQuery,
     transforms: TransformHelper,
+    meshes: super::mesh_collider::ObjectMeshes,
     to_detach: Query<Entity, With<RigidBody>>,
     mut rapier_config: Query<&mut RapierConfiguration>,
     mut prev_mode: Local<Option<EngineMode>>,
@@ -413,7 +426,19 @@ pub(crate) fn manage_physics_lifecycle(
             let world_scale_y = transforms
                 .compute_global_transform(entity)
                 .map_or(1.0, |global| global.to_scale_rotation_translation().0.y);
-            let collider = make_collider(&physics_data.collider_shape, entity_type.copied(), world_scale_y);
+            let shape = &physics_data.collider_shape;
+            let is_model = matches!(entity_type, Some(EntityType::GltfModel | EntityType::GltfMesh));
+            let has_no_fixed_size = is_model
+                || matches!(entity_type, Some(EntityType::CsgResult | EntityType::ProceduralMesh))
+                || matches!(shape, ColliderShape::Hull | ColliderShape::Exact);
+            let from_mesh = has_no_fixed_size
+                .then(|| meshes.collider(entity, shape, physics_data.body_type == RigidBodyKind::Dynamic))
+                .flatten();
+            if from_mesh.is_none() && is_model && meshes.is_loading(entity) {
+                continue;
+            }
+            let collider =
+                from_mesh.unwrap_or_else(|| make_collider(shape, entity_type.copied(), world_scale_y));
             let rigid_body = to_rapier_body(&physics_data.body_type);
             let locked_axes = build_locked_axes(physics_data);
 
@@ -970,6 +995,8 @@ mod tests {
             ("ball", ColliderShape::Ball),
             ("cylinder", ColliderShape::Cylinder),
             ("capsule", ColliderShape::Capsule),
+            ("hull", ColliderShape::Hull),
+            ("exact", ColliderShape::Exact),
             ("auto", ColliderShape::Auto),
         ] {
             let patch: PhysicsPatch = serde_json::from_value(json!({ "colliderShape": wire }))

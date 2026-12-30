@@ -412,7 +412,7 @@ export interface EnvironmentData {
 // Physics data matching Rust's PhysicsData struct
 export interface PhysicsData {
   bodyType: 'dynamic' | 'fixed' | 'kinematic_position' | 'kinematic_velocity';
-  colliderShape: 'cuboid' | 'ball' | 'cylinder' | 'capsule' | 'auto';
+  colliderShape: 'cuboid' | 'ball' | 'cylinder' | 'capsule' | 'hull' | 'exact' | 'auto';
   restitution: number;
   friction: number;
   density: number;

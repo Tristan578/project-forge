@@ -74,6 +74,7 @@ describe('PhysicsInspector', () => {
     expect(screen.getByText('Collider')).toBeInTheDocument();
     expect(screen.getByText('Restitution')).toBeInTheDocument();
     expect(screen.getByText('Friction')).toBeInTheDocument();
+    for (const shape of ['Hull', /^Exact/]) expect(screen.getByRole('option', { name: shape })).toBeInTheDocument();
   });
 
   it('hides detailed settings when physics is disabled', () => {

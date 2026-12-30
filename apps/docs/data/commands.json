@@ -1946,9 +1946,11 @@
               "cuboid",
               "ball",
               "cylinder",
-              "capsule"
+              "capsule",
+              "hull",
+              "exact"
             ],
-            "description": "Collider shape"
+            "description": "Collider shape, as large as the object. auto: the shape of a primitive, and the hull of a model. hull: the smallest shape without hollows around the meshes. exact: every triangle, for a building that a player walks into; an object that falls gets its hull instead."
           },
           "restitution": {
             "type": "number",
@@ -7920,6 +7922,8 @@
                         "ball",
                         "cylinder",
                         "capsule",
+                        "hull",
+                        "exact",
                         "auto"
                       ]
                     },

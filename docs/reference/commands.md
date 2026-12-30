@@ -2093,7 +2093,7 @@ Set physics properties on an entity (body type, collider, restitution, friction,
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Entity ID to configure |
 | `bodyType` | `"dynamic"` \| `"fixed"` \| `"kinematic_position"` \| `"kinematic_velocity"` | No | Rigid body type |
-| `colliderShape` | `"auto"` \| `"cuboid"` \| `"ball"` \| `"cylinder"` \| `"capsule"` | No | Collider shape |
+| `colliderShape` | `"auto"` \| `"cuboid"` \| `"ball"` \| `"cylinder"` \| `"capsule"` \| `"hull"` \| `"exact"` | No | Collider shape, as large as the object. auto: the shape of a primitive, and the hull of a model. hull: the smallest shape without hollows around the meshes. exact: every triangle, for a building that a player walks into; an object that falls gets its hull instead. |
 | `restitution` | number | No | Bounciness (0-1) |
 | `friction` | number | No | Surface friction (0-1) |
 | `density` | number | No | Mass density |

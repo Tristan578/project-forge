@@ -40,6 +40,8 @@ const COLLIDER_SHAPE_OPTIONS = [
   { value: 'ball', label: 'Ball' },
   { value: 'cylinder', label: 'Cylinder' },
   { value: 'capsule', label: 'Capsule' },
+  { value: 'hull', label: 'Hull' },
+  { value: 'exact', label: 'Exact (for objects that do not fall)' },
 ];
 
 export function PhysicsInspector() {

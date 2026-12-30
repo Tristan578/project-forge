@@ -78,6 +78,7 @@ paths:
 | `history.rs` | `UndoableAction` (29 variants), `HistoryStack`, `EntitySnapshot` |
 | `entity_id.rs` | `EntityId`, `EntityName`, `EntityVisible` |
 | `gizmo.rs` | Transform gizmo. `GizmoTarget` + `group_targets=true` |
+| `mesh_collider.rs` | Colliders as large as an imported model or a built mesh: hull, exact, or a simple shape |
 | `camera.rs` | `bevy_panorbit_camera`. `yaw`/`pitch`/`radius` |
 | `material.rs` | `MaterialData` synced to `StandardMaterial` via `MeshMaterial3d` |
 | `lighting.rs` | `LightData` (Point/Directional/Spot) |

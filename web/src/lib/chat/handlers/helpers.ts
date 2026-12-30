@@ -155,7 +155,7 @@ const zPartialLight = z.object({
 
 const zPartialPhysics = z.object({
   bodyType: zOpt(z.enum(['dynamic', 'fixed', 'kinematic_position', 'kinematic_velocity'])),
-  colliderShape: zOpt(z.enum(['cuboid', 'ball', 'cylinder', 'capsule', 'auto'])),
+  colliderShape: zOpt(z.enum(['cuboid', 'ball', 'cylinder', 'capsule', 'hull', 'exact', 'auto'])),
   // Restitution above 1 returns more energy than the impact carried, so a
   // bouncing body accelerates until the solver gives up.
   restitution: zNum(0, 1),

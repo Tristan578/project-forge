@@ -88,7 +88,7 @@ export function resolveEntityShape(
 
 /**
  * `ColliderShape` in engine/src/core/physics.rs is `snake_case`-serialized and
- * has exactly five variants: `cuboid`, `ball`, `cylinder`, `capsule`, `auto`.
+ * has seven variants: `cuboid`, `ball`, `cylinder`, `capsule`, `hull`, `exact`, `auto`.
  * `make_collider` builds `Auto` as a cuboid, so `auto` is never chosen here —
  * naming the shape explicitly is what makes a wrong pairing visible in a diff.
  *
