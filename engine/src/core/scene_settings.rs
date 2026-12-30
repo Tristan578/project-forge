@@ -4,6 +4,8 @@
 //! each command: at the end of a frame it compares the settings with the ones that it saw
 //! last, and a difference is a step. So a new command for them is undoable from the start.
 
+use std::cell::Cell;
+
 use bevy::ecs::system::SystemParam;
 use bevy::light::Skybox;
 use bevy::prelude::*;
@@ -118,9 +120,26 @@ impl SceneSettings {
     }
 }
 
+thread_local! {
+    static HELD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A slider changes a setting on every frame while it is dragged. The browser says so, and
+/// the change becomes a step when it is let go.
+pub fn hold_scene_settings(held: bool) {
+    HELD.set(held);
+}
+
+/// Run condition of [`record_setting_changes`]. A system that is skipped still finds, when it
+/// runs again, what has changed since it ran last.
+pub fn no_setting_is_held() -> bool {
+    !HELD.get()
+}
+
 /// Make a step of what this frame has changed.
 ///
-/// Runs in `Last`, before the group of the frame ends, and before each undo and redo.
+/// Runs in `Last`, before the group of the frame ends, and before each undo and redo, also
+/// while a slider is dragged.
 pub fn record_setting_changes(live: LiveSettings, mut history: ResMut<HistoryStack>) {
     if !live.is_changed() && history.known_settings.is_some() {
         return;
@@ -161,7 +180,7 @@ mod tests {
             .insert_resource(InputMap::default())
             .add_systems(First, (follow_engine_mode, open_history_group).chain())
             .add_systems(Update, (apply_ambient_light_updates, apply_undo_requests, apply_redo_requests).chain())
-            .add_systems(Last, (record_setting_changes, close_history_group).chain());
+            .add_systems(Last, (record_setting_changes.run_if(no_setting_is_held), close_history_group).chain());
         app.world_mut().spawn(EditorCamera);
         app.update();
         app
@@ -327,6 +346,46 @@ mod tests {
         light(&mut app, None, Some(400.0));
         app.update();
         light(&mut app, None, Some(500.0));
+        undo(&mut app);
+        assert_eq!(brightness(&app), 400.0);
+    }
+
+    #[test]
+    fn one_drag_of_a_slider_is_one_step() {
+        let mut app = app();
+        light(&mut app, None, Some(400.0));
+        app.update();
+        hold_scene_settings(true);
+        for value in [410.0, 420.0, 430.0] {
+            light(&mut app, None, Some(value));
+            app.update();
+        }
+        // Held still, and let go in a frame without a change.
+        app.update();
+        hold_scene_settings(false);
+        app.update();
+        undo(&mut app);
+        assert_eq!(brightness(&app), 400.0);
+        redo(&mut app);
+        assert_eq!(brightness(&app), 430.0);
+
+        // The next drag of the same slider is a step of its own.
+        hold_scene_settings(true);
+        light(&mut app, None, Some(440.0));
+        hold_scene_settings(false);
+        app.update();
+        undo(&mut app);
+        assert_eq!(brightness(&app), 430.0);
+    }
+
+    #[test]
+    fn an_undo_during_a_drag_takes_back_the_drag_so_far() {
+        let mut app = app();
+        light(&mut app, None, Some(400.0));
+        app.update();
+        hold_scene_settings(true);
+        light(&mut app, None, Some(500.0));
+        app.update();
         undo(&mut app);
         assert_eq!(brightness(&app), 400.0);
     }

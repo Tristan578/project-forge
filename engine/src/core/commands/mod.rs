@@ -89,6 +89,7 @@ fn route_domain(command: &str) -> u8 {
         | "get_shader" | "list_shaders" | "update_light" | "update_ambient_light"
         | "update_environment" | "update_post_processing" | "get_post_processing"
         | "set_skybox" | "remove_skybox" | "update_skybox" | "set_custom_skybox"
+        | "hold_scene_settings"
         | "set_custom_wgsl_source" | "validate_wgsl" | "register_custom_shader"
         | "apply_custom_shader" | "remove_custom_shader_slot" => 1,
 
