@@ -22,7 +22,7 @@ use crate::core::engine_mode::{EngineMode, SceneSnapshot};
 use crate::core::{
     asset_manager::AssetRegistry,
     audio::AudioBusConfig,
-    custom_wgsl::CustomWgslSource,
+    custom_wgsl::{shader_of_opened_scene, CustomWgslSource},
     entity_factory,
     entity_id::EntityId,
     environment::EnvironmentSettings,
@@ -341,13 +341,6 @@ pub(super) fn apply_scene_export(
     }
 }
 
-fn swap_to(source: &CustomWgslSource) -> crate::core::pending_commands::CustomWgslSourceUpdate {
-    crate::core::pending_commands::CustomWgslSourceUpdate {
-        user_code: source.user_code.clone(),
-        name: source.name.clone(),
-    }
-}
-
 /// System that processes scene load requests.
 ///
 /// Compiled and registered in EVERY build, including `runtime`: the exporters
@@ -550,7 +543,9 @@ pub(super) fn apply_scene_load(
     // 9.7. The custom shader of the scene, or none. The queue also swaps the shader itself,
     // which otherwise stayed that of the scene before.
     *custom_wgsl_source = scene_file.custom_wgsl_source.unwrap_or_default();
-    pending.custom_wgsl_source_updates.push(swap_to(&custom_wgsl_source));
+    for update in shader_of_opened_scene(&custom_wgsl_source) {
+        pending.custom_wgsl_source_updates.push(update);
+    }
 
     // 10. Emit events
     events::emit_scene_loaded(&scene_name.0);
@@ -626,7 +621,9 @@ pub(super) fn apply_new_scene(
     // `emit_quality_on_change` re-reports the reset to the editor mirror.
     *quality = QualitySettings::default();
     // This writes the resource too.
-    pending.custom_wgsl_source_updates.push(swap_to(&CustomWgslSource::default()));
+    for update in shader_of_opened_scene(&CustomWgslSource::default()) {
+        pending.custom_wgsl_source_updates.push(update);
+    }
     scene_name.0 = "Untitled".to_string();
 
     // 5. Emit events
