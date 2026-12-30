@@ -97,6 +97,15 @@ describe('chatStore — server-side tool approval (PF-8860)', () => {
   // -------------------------------------------------------------------------
   // Pause
   // -------------------------------------------------------------------------
+  // The Undo beside a call is the editor's, and would take back some change to the scene (#10182).
+  it.each([['brief_remove_system', false], ['delete_entities', true]])('offers Undo for %s: %s', async (toolName, undoable) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(mockSSEResponse(gatedTurn({ toolName })));
+    const { useChatStore: store } = await import('../chatStore');
+    store.setState(INITIAL);
+    await store.getState().sendMessage('go');
+    expect(store.getState().messages[1].toolCalls).toEqual([expect.objectContaining({ name: toolName, undoable })]);
+  });
+
   it('marks a gated call approval-required and does NOT execute it', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(mockSSEResponse(gatedTurn()));
 

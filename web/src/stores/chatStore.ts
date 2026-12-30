@@ -148,6 +148,9 @@ export interface ChatMessage {
 
 export type ChatModel = typeof AI_MODEL_PRIMARY | typeof AI_MODEL_FAST | typeof AI_MODEL_PREMIUM;
 
+/** The Undo beside a tool call is the editor's. The brief has its own history, in its panel (#10182). */
+const isUndoable = (tool: string) => !tool.startsWith('brief_');
+
 export type RightPanelTab = 'inspector' | 'chat' | 'script' | 'ui' | 'modify' | 'gdd' | 'review' | 'behavior';
 
 export interface Conversation {
@@ -345,7 +348,7 @@ async function streamOneTurn(
     // Ensure the call is on the message (`tool-input-start` may have created it).
     onUpdate((msg) => {
       if ((msg.toolCalls ?? []).some((t) => t.id === id)) return msg;
-      const tc: ToolCallStatus = { id, name, input: parsedInput, status: 'pending', undoable: true };
+      const tc: ToolCallStatus = { id, name, input: parsedInput, status: 'pending', undoable: isUndoable(name) };
       return { ...msg, toolCalls: [...(msg.toolCalls ?? []), tc] };
     });
 
@@ -434,7 +437,7 @@ async function streamOneTurn(
                   name,
                   input,
                   status: 'approval-required' as const,
-                  undoable: true,
+                  undoable: isUndoable(name),
                   approvalId,
                   approvalSignature: signature,
                   approvalPin,
@@ -533,7 +536,7 @@ async function streamOneTurn(
             name: str(event.toolName),
             input: {},
             status: 'pending',
-            undoable: true,
+            undoable: isUndoable(str(event.toolName)),
           };
           onUpdate((msg) => {
             if ((msg.toolCalls ?? []).some((t) => t.id === id)) return msg;

@@ -5,6 +5,8 @@ import { Check, X, Loader2, ChevronDown, ChevronRight, Undo2, RotateCcw, Eye, XC
 import { InlineAlert } from '@spawnforge/ui';
 import type { ToolCallStatus } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
+import { briefPartName } from '@/lib/game-creation/briefOps';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { describeToolAction } from '@/lib/chat/approvalSummary';
 import { scriptsOf } from '@/lib/chat/approvalPin';
 import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentCorrections';
@@ -348,6 +350,21 @@ const TOOL_LABELS: Record<string, string> = {
   stop_cutscene: 'Stop Cutscene',
   list_cutscenes: 'List Cutscenes',
   delete_cutscene: 'Delete Cutscene',
+  // Game brief
+  brief_get: 'Read Brief',
+  brief_create: 'Create Brief',
+  brief_delete: 'Delete Brief',
+  brief_set_fields: 'Edit Brief',
+  brief_upsert_system: 'Edit System',
+  brief_remove_system: 'Remove System',
+  brief_upsert_scene: 'Edit Scene',
+  brief_remove_scene: 'Remove Scene',
+  brief_upsert_entity: 'Edit Entity',
+  brief_remove_entity: 'Remove Entity',
+  brief_upsert_asset: 'Edit Asset',
+  brief_remove_asset: 'Remove Asset',
+  brief_set_constraints: 'Edit Constraints',
+  brief_resolve_decision: 'Settle Question',
 };
 
 function summarizeInput(name: string, input: Record<string, unknown>): string {
@@ -394,7 +411,7 @@ export function ToolCallCard({
   // Names, not ids — see `describeToolAction`. Read straight off the scene
   // graph the editor is already subscribed to, so a renamed entity is
   // described by its current name.
-  const lookupEntityName = (entityId: string) => sceneNodes[entityId]?.name;
+  const lookupEntityName = (id: string) => sceneNodes[id]?.name ?? briefPartName(useBriefStore.getState().brief, id);
   const pin = toolCall.approvalPin;
   const action = describeToolAction(
     toolCall.name,

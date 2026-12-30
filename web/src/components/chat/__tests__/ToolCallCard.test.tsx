@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@/test/utils/componentTestUtils';
 import { ToolCallCard } from '../ToolCallCard';
 import { TOOL_CALL_STATUSES, type ToolCallStatus, type ToolCallStatusName } from '@/stores/chatStore';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
+import briefFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
 
 vi.mock('lucide-react', () => ({
   Check: (props: Record<string, unknown>) => <span data-testid="check-icon" {...props} />,
@@ -53,6 +55,23 @@ describe('ToolCallCard', () => {
     );
     expect(screen.getByText('Spawn Entity')).toBeDefined();
     expect(screen.getByText('cube "MyCube"')).toBeDefined();
+  });
+
+  it('asks about a part of the game brief by its name (#10182)', () => {
+    useBriefStore.getState().hydrate(briefFixture);
+    const ask = (name: string, id: string) => {
+      const { unmount } = render(<ToolCallCard toolCall={{ id: 'tc', name, input: { id }, status: 'approval-required', undoable: false }} />);
+      expect(screen.queryByText(id)).toBeNull();
+      const text = screen.getByTestId('approval-action').textContent;
+      unmount();
+      return text;
+    };
+    expect(ask('brief_remove_system', 'sys-movement')).toBe('Remove the system "walk" from the game brief');
+    expect(ask('brief_remove_scene', 'scene-yard')).toBe('Remove the scene "Yard" from the game brief');
+    expect(ask('brief_remove_entity', 'ent-lantern')).toBe('Remove the entity "Lantern" from the game brief');
+    expect(ask('brief_remove_asset', 'asset-lantern')).toBe('Remove the asset "A small iron lantern with a single glass pane" from the game brief');
+    expect(ask('brief_remove_asset', 'gone')).toBe('Remove the asset from the game brief');
+    useBriefStore.getState().hydrate(undefined);
   });
 
   it('renders a pending tool call with loading indicator', () => {

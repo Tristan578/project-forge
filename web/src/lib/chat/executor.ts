@@ -38,6 +38,7 @@ import { worldHandlers } from './handlers/worldHandlers';
 import { localizationHandlers } from './handlers/localizationHandlers';
 import { economyHandlers } from './handlers/economyHandlers';
 import { cutsceneHandlers } from './handlers/cutsceneHandlers';
+import { briefHandlers } from './handlers/briefHandlers';
 import { missingObjects } from './handlers/objectTools';
 
 /**
@@ -81,6 +82,7 @@ export const HANDLER_DOMAIN_SOURCES: ReadonlyArray<{
   { name: 'localizationHandlers', handlers: localizationHandlers },
   { name: 'economyHandlers', handlers: economyHandlers },
   { name: 'cutsceneHandlers', handlers: cutsceneHandlers },
+  { name: 'briefHandlers', handlers: briefHandlers },
 ];
 
 /**
@@ -118,6 +120,7 @@ export const handlerRegistry: Record<string, (args: Record<string, unknown>, ctx
   ...localizationHandlers,
   ...economyHandlers,
   ...cutsceneHandlers,
+  ...briefHandlers,
 };
 
 /**

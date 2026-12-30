@@ -69,6 +69,7 @@ import { worldHandlers } from '../handlers/worldHandlers';
 import { localizationHandlers } from '../handlers/localizationHandlers';
 import { economyHandlers } from '../handlers/economyHandlers';
 import { cutsceneHandlers } from '../handlers/cutsceneHandlers';
+import { briefHandlers } from '../handlers/briefHandlers';
 
 // ── Lookup from domain name → source handler map (used by shadow check) ────
 const DOMAIN_SOURCES: Record<string, Record<string, unknown>> = {
@@ -102,6 +103,7 @@ const DOMAIN_SOURCES: Record<string, Record<string, unknown>> = {
   localizationHandlers,
   economyHandlers,
   cutsceneHandlers,
+  briefHandlers,
 };
 
 // ── Dispatcher spy: captures every WASM engine command emitted by handlers.
@@ -167,13 +169,14 @@ afterEach(() => {
 // ────────────────────────────────────────────────────────────────────────
 
 describe('executor: registry structural invariants (PF-8341)', () => {
-  it('exposes exactly 30 handler domain sources', () => {
+  it('exposes exactly 31 handler domain sources', () => {
     // Introspects the ACTUAL exported list from executor.ts — not a hardcoded
     // copy. If someone adds or removes a domain, this fails immediately.
     // 29 -> 30: playtestHandlers (runtime input replay, #10007).
-    expect(HANDLER_DOMAIN_SOURCES).toHaveLength(30);
+    // 30 -> 31: briefHandlers (the game brief, #10182).
+    expect(HANDLER_DOMAIN_SOURCES).toHaveLength(31);
     const uniqueDomainNames = new Set(HANDLER_DOMAIN_SOURCES.map((d) => d.name));
-    expect(uniqueDomainNames.size).toBe(30);
+    expect(uniqueDomainNames.size).toBe(31);
   });
 
   it('every key in the merged handlerRegistry traces back to a source domain', () => {
@@ -283,6 +286,7 @@ const READ_ONLY_REPRESENTATIVES: ReadonlyArray<{
   { domain: 'audioEntityHandlers',       tool: 'get_audio_buses',         args: {} },
   { domain: 'cutsceneHandlers',          tool: 'list_cutscenes',          args: {} },
   { domain: 'compoundHandlers',          tool: 'describe_scene',          args: {} },
+  { domain: 'briefHandlers',             tool: 'brief_get',               args: {} },
 ];
 
 /**
@@ -322,13 +326,13 @@ const MUTATING_REPRESENTATIVES: ReadonlyArray<{
   { domain: 'economyHandlers',           tool: 'design_economy',          args: { genre: 'rpg' } },
 ];
 
-describe('executor: representative-tool coverage covers all 30 domains (PF-8341)', () => {
-  it('read-only + mutating tables sum to 30 unique domains', () => {
+describe('executor: representative-tool coverage covers all 31 domains (PF-8341)', () => {
+  it('read-only + mutating tables sum to 31 unique domains', () => {
     const allDomains = new Set<string>([
       ...READ_ONLY_REPRESENTATIVES.map((r) => r.domain),
       ...MUTATING_REPRESENTATIVES.map((r) => r.domain),
     ]);
-    expect(allDomains.size).toBe(30);
+    expect(allDomains.size).toBe(31);
     expect(allDomains.size).toBe(HANDLER_DOMAIN_SOURCES.length);
   });
 

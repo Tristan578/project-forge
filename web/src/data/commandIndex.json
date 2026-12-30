@@ -211,6 +211,76 @@
       "requiredScope": "scene:write"
     },
     {
+      "name": "brief_create",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_delete",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_get",
+      "category": "query",
+      "requiredScope": "scene:read"
+    },
+    {
+      "name": "brief_remove_asset",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_remove_entity",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_remove_scene",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_remove_system",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_resolve_decision",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_set_constraints",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_set_fields",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_upsert_asset",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_upsert_entity",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_upsert_scene",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
+      "name": "brief_upsert_system",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
       "name": "build_world",
       "category": "world_building",
       "requiredScope": "ai:generate"

@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import manifest from '@/data/commands.json';
 import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
 import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
+import briefFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
 import { executeToolCall } from '../../executor';
 
 // It throws outside a browser, and with it every command.
@@ -70,6 +72,7 @@ const EXPECTED_REFUSAL = new RegExp([
   'AudioContext is not defined', 'window is not defined', 'Failed to parse URL', '(Unp|P)ublish failed', // no browser and no server
   'Unknown (palette|device profile)', '[Uu]nsupported (source )?locale', 'not valid JSON', 'malformed', 'Failed to import', // 'text' is no such value
   'runtime-only', 'exactly one of trace', 'neither PNG nor JPEG', 'prefab data is invalid', 'file could not be read', 'failed validation', 'could not be captured', 'restore failed', 'waiting for the engine',
+  'has a game brief already',
 ].join('|'));
 const FAILS_ANYWAY: Record<string, string> = { set_visual_script: 'crashes on a graph without nodes; #10678' };
 
@@ -99,6 +102,7 @@ function start(): void {
     sent.push([command, payload]);
     return { success: true };
   });
+  useBriefStore.getState().hydrate(briefFixture);
   const ofA = { a: component };
   useEditorStore.setState({
     primaryId: 'a',
