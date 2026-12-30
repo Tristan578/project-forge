@@ -33,8 +33,14 @@ import { COMPLETION_MODES, COMPLETION_MODE_INFO } from '@/lib/playMode/completio
 // `zBriefOutput` is not expressible in JSON Schema — the provider would
 // silently drop it. The split is deliberate: the provider enforces the
 // shape, the re-validation below enforces the invariants.
-import { briefCodeOf, zBriefContent, zBriefOutput } from './briefSchema';
-import type { BriefOutput } from './briefSchema';
+import {
+  BUILD_BLOCKING_BRIEF_ISSUE_CODES,
+  briefCodeOf,
+  checkBriefInvariants,
+  zBriefContent,
+  zBriefOutput,
+} from './briefSchema';
+import type { BriefIssueCode, BriefOutput } from './briefSchema';
 
 // ---------------------------------------------------------------------------
 // Prompt vocabulary
@@ -47,6 +53,8 @@ const SYSTEM_CATEGORIES: SystemCategory[] = [
 ];
 
 export type DecompositionOutput = BriefOutput;
+
+const BUILD_BLOCKING_CODES: readonly BriefIssueCode[] = BUILD_BLOCKING_BRIEF_ISSUE_CODES;
 
 // ---------------------------------------------------------------------------
 // LLM prompt template
@@ -244,7 +252,7 @@ export async function decomposeIntoSystems(
       // downstream LLM prompts.
     }
 
-    return {
+    const gdd: OrchestratorGDD = {
       id: crypto.randomUUID(),
       // [FIX: Sentry] Never fall back to raw unsanitized LLM output.
       // If title is unsafe (injection content), use a generic fallback.
@@ -321,6 +329,18 @@ export async function decomposeIntoSystems(
       // `undefined` would read as a stated mode to anything checking `in`.
       ...(data.completionMode !== undefined ? { completionMode: data.completionMode } : {}),
     };
+
+    // The gate above saw the model's own names; sanitizing can shorten two
+    // different scene names to the same one, or replace both by `Scene`. So the
+    // same build-blocking rules run again on the design that is returned (#10365).
+    const blocking = checkBriefInvariants(gdd).filter(i => BUILD_BLOCKING_CODES.includes(i.code));
+    if (blocking.length > 0) {
+      const issues = blocking.map(i => `${i.path.join('.')}: ${i.message} [${i.code}]`).join('; ');
+      lastError = new Error(`Attempt ${attempt + 1}: Validation after sanitizing failed: ${issues}`);
+      continue;
+    }
+
+    return gdd;
   }
 
   throw lastError ?? new Error('decomposeIntoSystems failed after all retries');

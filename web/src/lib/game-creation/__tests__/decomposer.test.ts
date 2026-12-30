@@ -808,6 +808,23 @@ describe('decomposeIntoSystems — shared brief contract', () => {
     });
   });
 
+  it('retries two scenes whose unsafe names both become "Scene" (#10365)', async () => {
+    const [scene] = makeValidDecomposition().scenes as Array<Record<string, unknown>>;
+    sanitizePrompt.mockImplementation((text: string) =>
+      text.startsWith('unsafe') ? { safe: false, filtered: '' } : { safe: true, filtered: text },
+    );
+    generateDecomposition.mockResolvedValue(
+      makeValidDecomposition({
+        scenes: [{ ...scene, name: 'unsafe one' }, { ...scene, name: 'unsafe two' }],
+      }),
+    );
+
+    await expect(decomposeIntoSystems('make a game', '2d')).rejects.toThrow(
+      /scenes\.1\.name: .*\[DUPLICATE_SCENE_NAME\]/,
+    );
+    expect(generateDecomposition).toHaveBeenCalledTimes(3);
+  });
+
   it('names the movement invariant by the code validateBrief uses', async () => {
     const noPlayer = makeValidDecomposition();
     (noPlayer.scenes as Array<{ entities: unknown[] }>)[0].entities = [];
