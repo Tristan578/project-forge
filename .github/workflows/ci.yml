@@ -60,6 +60,7 @@ jobs:
       # Read by scripts/resolve-ci-diff-range.sh: on which commit of main CI last passed.
       actions: read
     outputs:
+      base-sha: ${{ steps.refs.outputs.base-sha }}
       needs-web: ${{ steps.changes.outputs.web }}
       needs-web-build-inputs: ${{ steps.changes.outputs.web-build-inputs }}
       needs-engine: ${{ steps.changes.outputs.engine }}
@@ -364,7 +365,7 @@ jobs:
 
   # ---- CI-only checks ----
 
-  # Unit/type validation only; inventory-drift enforcement remains separate.
+  # Tests of the inventory itself. What a change does to it is `inventory-drift` below.
   observatory-tests:
     name: Observatory Tests
     needs: [ci-gate]
@@ -399,6 +400,32 @@ jobs:
 
       - name: Test Observatory
         run: npx vitest run --config tools/observatory/vitest.config.ts
+
+  # Every file of the repository belongs to a capability, and every route, command and
+  # event that one side uses is there on the other (#9752). It compares with the commit
+  # that the change starts from, so it fails only for what the change itself brings, and
+  # its message says what to do. No `npm ci`: it needs git and Node alone, so it can run
+  # on every change.
+  inventory-drift:
+    name: Inventory Drift
+    needs: [ci-gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Compare the inventory with where the change starts
+        env:
+          BASE_SHA: ${{ needs.ci-gate.outputs.base-sha }}
+        run: node tools/observatory/drift.ts "$BASE_SHA"
 
   command-parity:
     name: MCP Command Parity
@@ -3101,6 +3128,7 @@ jobs:
       # that reports rather than one that gates.
       - board-verdict-tests
       - portable-paths
+      - inventory-drift
       - test-e2e-ui
       - test-e2e-api
       - test-e2e-auth

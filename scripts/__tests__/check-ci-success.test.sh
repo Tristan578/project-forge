@@ -144,7 +144,8 @@ mk() {
       # otherwise `check_unconditional` would fire on every fixture and the
       # whole suite would fail for a reason unrelated to what it is testing.
       "board-verdict-tests":  { result: $bvt },
-      "portable-paths":       { result: $pp }
+      "portable-paths":       { result: $pp },
+      "inventory-drift":      { result: "success" }
     }'
 }
 readonly -f mk
@@ -1023,7 +1024,7 @@ if echo "$out" | grep -q "missing from ci-gate outputs"; then pass "skipped ci-g
 #
 # Both directions are pinned per job, so deleting either `check_unconditional`
 # call fails a case that names that job rather than a single lumped one.
-for job in portable-paths board-verdict-tests; do
+for job in portable-paths board-verdict-tests inventory-drift; do
   for state in skipped absent; do
     if [ "$state" = "absent" ]; then
       needs="$(mk true true success success success | jq -c --arg j "$job" 'del(.[$j])')"
@@ -1048,7 +1049,7 @@ done
 # And the other direction: both succeeding is not itself a failure, or the two
 # cases above would pass for the wrong reason on every fixture in this file.
 res="$(run_verify "$(mk true true success success success)")"
-if [ "${res%%|*}" = "0" ]; then pass "both unconditional jobs succeeding still exits 0"; else fail "unconditional jobs at success should exit 0, got ${res%%|*}"; fi
+if [ "${res%%|*}" = "0" ]; then pass "the unconditional jobs succeeding still exits 0"; else fail "unconditional jobs at success should exit 0, got ${res%%|*}"; fi
 
 # --- Structural: the REAL workflow wiring (not hermetic fixtures) ---------------
 # The hermetic cases above prove this verifier's decision logic against synthetic

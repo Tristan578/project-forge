@@ -2869,6 +2869,7 @@ STEPS_EOF
   quality-gates:
   player-tests:
   observatory-tests:
+  inventory-drift:
   command-parity:
   build-nextjs:
   docs-internal-gate:
@@ -2978,6 +2979,7 @@ STEPS_EOF
   readonly ci_gate_outputs_blk
   IFS= read -r -d '' expected_ci_gate_outputs <<'OUTPUTS_EOF' || true
     outputs:
+      base-sha: ${{ steps.refs.outputs.base-sha }}
       needs-web: ${{ steps.changes.outputs.web }}
       needs-web-build-inputs: ${{ steps.changes.outputs.web-build-inputs }}
       needs-engine: ${{ steps.changes.outputs.engine }}
@@ -3649,7 +3651,7 @@ fi
 # It is a pin whose evidence is the artifact's own text (round 30's lesson), not
 # one that consumes the audited program's output. Regenerate after editing any
 # fixture: the failure message prints the observed value, which IS the new pin.
-readonly SELF_EXEC_EXPECTED_DROP=712
+readonly SELF_EXEC_EXPECTED_DROP=726
 self_exec_total="$(awk 'END { print NR }' "$SELF")"
 self_exec_kept="$(awk 'END { print NR }' <<<"$SELF_EXEC")"
 self_exec_dropped=$(( self_exec_total - self_exec_kept ))
@@ -3805,6 +3807,7 @@ IFS= read -r -d '' expected_steps_2 @@'STEPS_EOF' || true
 IFS= read -r -d '' expected_steps_3 @@'STEPS_EOF' || true
 IFS= read -r -d '' expected_steps_4 @@'STEPS_EOF' || true
 IFS= read -r -d '' expected_steps_pp @@'STEPS_EOF' || true
+IFS= read -r -d '' expected_steps_drift @@'STEPS_EOF' || true
 IFS= read -r -d '' expected_steps_bvt @@'STEPS_EOF' || true
 IFS= read -r -d '' expected_steps_5 @@'STEPS_EOF' || true
 STEPS_EOF
@@ -4189,6 +4192,24 @@ STEPS_EOF
 readonly expected_steps_pp
 assert_steps_block "${ci_pp_block:-}" "ci.yml portable-paths job steps:" "${expected_steps_pp%$'\n'}"
 
+ci_drift_block="$(awk -v re="$job_key_re" '/^  inventory-drift:/{f=1} f{print} f && $0 ~ re && !/^  inventory-drift:/{exit}' <<<"$ci_exec")"
+readonly ci_drift_block
+IFS= read -r -d '' expected_steps_drift <<'STEPS_EOF' || true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Compare the inventory with where the change starts
+        env:
+          BASE_SHA: ${{ needs.ci-gate.outputs.base-sha }}
+        run: node tools/observatory/drift.ts "$BASE_SHA"
+STEPS_EOF
+readonly expected_steps_drift
+assert_steps_block "${ci_drift_block:-}" "ci.yml inventory-drift job steps:" "${expected_steps_drift%$'\n'}"
+
 ci_bvt_block="$(awk -v re="$job_key_re" '/^  board-verdict-tests:/{f=1} f{print} f && $0 ~ re && !/^  board-verdict-tests:/{exit}' <<<"$ci_exec")"
 readonly ci_bvt_block
 
@@ -4353,6 +4374,8 @@ expected_steps_3
 expected_steps_4
 ci_pp_block
 expected_steps_pp
+ci_drift_block
+expected_steps_drift
 ci_bvt_block
 expected_steps_bvt
 expected_steps_5

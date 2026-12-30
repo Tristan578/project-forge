@@ -519,7 +519,7 @@ export function buildInventoryJson(result: ScanResult): Record<string, unknown> 
   };
 }
 
-const LINK_GAPS: Record<LinkGap['type'], [string, string]> = {
+export const LINK_GAPS: Record<LinkGap['type'], [string, string]> = {
   'call-without-route': ['Call without a route', 'Correct the address, or add the route.'],
   'command-without-handler': ['Command without a handler', 'Add a handler, or stop using the command.'],
   'event-without-listener': ['Event without a listener', 'Handle the event, or stop sending it.'],
@@ -560,17 +560,20 @@ export function buildOperationsReport(domains: ProgramDomain[], { operations, ga
   ].join('\n');
 }
 
-/** Where the source and the tests name an operation. */
-function findMentions(repoRoot: string): { id: string; file: string }[] {
+/**
+ * Where the source and the tests name an operation.
+ * @param commit Without it, the working tree.
+ */
+export function findMentions(repoRoot: string, commit?: string): { id: string; file: string }[] {
   const { stdout, stderr, status } = spawnSync(
-    'git', ['grep', '-zoIE', OPERATION_ID, '--', 'web', 'engine', 'mcp-server', ':!web/src/data'],
+    'git', ['grep', '-zoIE', OPERATION_ID, ...(commit ? [commit] : []), '--', 'web', 'engine', 'mcp-server', ':!web/src/data'],
     { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   // 1 is "found nothing".
   if (status !== 0 && status !== 1) throw new Error(`git grep failed: ${stderr}`);
   return stdout.split('\n').filter(Boolean).map((line) => {
     const [file, id] = line.split('\0');
-    return { file, id };
+    return { file: commit ? file.slice(commit.length + 1) : file, id };
   });
 }
 
@@ -610,7 +613,7 @@ function reportLiteral(value: string): string {
 }
 
 /** Every structural gap gets a reference and a concrete repair in the report. */
-function gapDetails(gap: Gap): [string, string, string] {
+export function gapDetails(gap: Gap): [string, string, string] {
   switch (gap.type) {
     case 'unmapped-in-covered-scope':
       return ['Unmapped file', gap.path, 'Add an ownership rule or a justified exclusion.'];
@@ -757,8 +760,13 @@ function listTrackedFiles(repoRoot: string): string[] {
     .sort(byString);
 }
 
+/** The root of the repository that this folder is in. */
+export function findRoot(cwd: string): string {
+  return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd }).toString('utf8').trim();
+}
+
 /** Validate the required alias array before it can affect persisted rename history. */
-function parseAliases(document: unknown): Alias[] {
+export function parseAliases(document: unknown): Alias[] {
   if (document === null || typeof document !== 'object' || Array.isArray(document) ||
       !('aliases' in document) || !Array.isArray(document.aliases)) {
     throw new Error('aliases.json must contain an aliases array (use [] for an empty history).');
@@ -773,35 +781,47 @@ function parseAliases(document: unknown): Alias[] {
   });
 }
 
-async function main(): Promise<void> {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: here })
-    .toString('utf8')
-    .trim();
+type Rules = typeof import('./capabilityRules.ts');
 
-  const rulesMod = await import('./capabilityRules.ts');
-  const aliases = parseAliases(JSON.parse(fs.readFileSync(path.join(here, 'aliases.json'), 'utf8')));
-
-  const program = JSON.parse(fs.readFileSync(path.join(here, 'operations.json'), 'utf8')) as ProgramDomain[];
-  const operations = bindOperations(program, findMentions(repoRoot));
-
-  const files = listTrackedFiles(repoRoot);
-  const result = scan({
+/** @returns The map of these files by these rules. */
+export function mapFiles(files: string[], rules: Rules, aliases: Alias[], program: ProgramDomain[]): ScanResult {
+  return scan({
     files,
-    rules: rulesMod.CAPABILITY_RULES,
-    areas: rulesMod.AREA_RULES,
-    folders: rulesMod.FOLDER_RULES,
-    exclusions: rulesMod.EXCLUSION_RULES,
+    rules: rules.CAPABILITY_RULES,
+    areas: rules.AREA_RULES,
+    folders: rules.FOLDER_RULES,
+    exclusions: rules.EXCLUSION_RULES,
     // What the product has to do is a capability before a file says how.
-    planned: [...rulesMod.PLANNED_CAPABILITIES, ...program.flatMap(({ id: domain, requirements }) => requirements.map(({ id, title, issue }) =>
+    planned: [...rules.PLANNED_CAPABILITIES, ...program.flatMap(({ id: domain, requirements }) => requirements.map(({ id, title, issue }) =>
       ({ capabilityId: id, domain: `product-${domain}`, requirement: `${title} (#${issue})`, confidence: 'reviewed' as const })))],
     aliases,
-    coveredScopes: rulesMod.COVERED_SCOPES,
+    coveredScopes: rules.COVERED_SCOPES,
   });
+}
 
-  const links = extractEdges(new Map(
-    files.filter(isEdgeSource).map((file) => [file, fs.readFileSync(path.join(repoRoot, file), 'utf8')]),
-  ));
+/** Everything that the inventory says about the working tree. */
+export async function readInventory(repoRoot: string, before: ProgramDomain[] = []) {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const rules = await import('./capabilityRules.ts');
+  const aliases = parseAliases(JSON.parse(fs.readFileSync(path.join(here, 'aliases.json'), 'utf8')));
+  const program = JSON.parse(fs.readFileSync(path.join(here, 'operations.json'), 'utf8')) as ProgramDomain[];
+  const files = listTrackedFiles(repoRoot);
+  return {
+    rules,
+    aliases,
+    program,
+    operations: bindOperations(program, findMentions(repoRoot), before),
+    result: mapFiles(files, rules, aliases, program),
+    links: extractEdges(new Map(
+      files.filter(isEdgeSource).map((file) => [file, fs.readFileSync(path.join(repoRoot, file), 'utf8')]),
+    )),
+  };
+}
+
+async function main(): Promise<void> {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const repoRoot = findRoot(here);
+  const { rules: rulesMod, program, operations, result, links } = await readInventory(repoRoot);
 
   // Default output is the package dir; OBSERVATORY_OUT_DIR redirects it (e.g. to
   // a scratch dir) so an evidence run need not write into the tracked tree.

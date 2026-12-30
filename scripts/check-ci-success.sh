@@ -146,6 +146,7 @@ check_unconditional() {
 
 check_unconditional "portable-paths"
 check_unconditional "board-verdict-tests"
+check_unconditional "inventory-drift"
 
 check_triggered "lockfile-sync"             "needs-deps"
 check_triggered "lockfile-sync-tests"       "needs-ci" "needs-agentic" "needs-onboarding" "needs-codex"
