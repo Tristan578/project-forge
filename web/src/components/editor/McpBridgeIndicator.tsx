@@ -107,8 +107,8 @@ export function McpBridgeIndicator() {
       <span aria-hidden="true" className={`h-2 w-2 rounded-full ${DOT[status]}`} />
       <span>{LABEL[status]}</span>
       {activity && (
-        <span className="text-neutral-400" data-testid="mcp-bridge-activity">
-          {`${OUTCOME[activity.outcome]} ${activity.name}`}
+        <span className="max-w-md text-neutral-400" data-testid="mcp-bridge-activity">
+          {activity.reason ? `${OUTCOME[activity.outcome]}: ${activity.reason}` : `${OUTCOME[activity.outcome]} ${activity.name}`}
         </span>
       )}
       {(status === 'attached' || status === 'connecting' || status === 'reconnecting') && (

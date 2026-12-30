@@ -4,6 +4,7 @@
 
 import { useEditorStore, type ScriptData, type AudioData, type AudioBusDef, type ReverbZoneData, type ReverbShape, type InputBinding, type InputPreset, type AssetMetadata } from '@/stores/editorStore';
 import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
+import { noteScriptReport } from '@/lib/chat/agentUndo';
 import { castPayload, type SetFn, type GetFn } from './types';
 
 export function handleAudioEvent(
@@ -35,6 +36,7 @@ export function handleAudioEvent(
           template: source.template ?? null,
         }
         : null;
+      noteScriptReport(payload.entityId, script, useEditorStore.getState());
       useEditorStore.getState().setEntityScript(payload.entityId, script);
       return true;
     }

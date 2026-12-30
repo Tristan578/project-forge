@@ -48,7 +48,7 @@ export async function handleBridgeFrame(
   const payload = parsed.payload ?? {};
   const verdict = bridgeVerdict(name, payload);
   if (!verdict.allowed) {
-    announceBridgeActivity(name, 'refused');
+    announceBridgeActivity(name, 'refused', verdict.reason);
     send({ type: 'command_result', requestId, error: verdict.reason });
     return;
   }

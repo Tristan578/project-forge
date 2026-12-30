@@ -17,14 +17,16 @@ export type BridgeOutcome = 'ran' | 'failed' | 'refused';
 export interface BridgeActivity {
   name: string;
   outcome: BridgeOutcome;
+  /** Why it was refused. Names the command, too. */
+  reason?: string | undefined;
   at: number;
 }
 
 let last: BridgeActivity | null = null;
 const listeners = new Set<() => void>();
 
-export function announceBridgeActivity(name: string, outcome: BridgeOutcome): void {
-  last = { name, outcome, at: Date.now() };
+export function announceBridgeActivity(name: string, outcome: BridgeOutcome, reason?: string): void {
+  last = { name, outcome, reason, at: Date.now() };
   for (const listener of listeners) listener();
 }
 

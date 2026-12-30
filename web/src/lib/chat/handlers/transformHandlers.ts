@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod';
+import { watchAgentUndo } from '@/lib/chat/agentUndo';
 import { askToMove } from '@/lib/engine/reparentResults';
 import type { ToolHandler } from './types';
 import { ownEntry, toRadians, zEntityId, zVec3, zSelectionMode, zGizmoMode, zCameraPreset, parseArgs } from './types';
@@ -212,6 +213,7 @@ export const transformHandlers: Record<string, ToolHandler> = {
       if (!store.undoCompletionMode()) return { success: false, error: 'No completion-mode change to undo.' };
       return { success: true, result: { scope: 'completion_mode' } };
     }
+    if (store.canUndo) watchAgentUndo();
     store.undo();
     return { success: true };
   },
@@ -223,6 +225,7 @@ export const transformHandlers: Record<string, ToolHandler> = {
       if (!store.redoCompletionMode()) return { success: false, error: 'No completion-mode change to redo.' };
       return { success: true, result: { scope: 'completion_mode' } };
     }
+    if (store.canRedo) watchAgentUndo();
     store.redo();
     return { success: true };
   },
