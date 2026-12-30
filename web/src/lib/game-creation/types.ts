@@ -284,6 +284,9 @@ export interface ApprovalDisplayData {
 // Token Estimation
 // ---------------------------------------------------------------------------
 
+/** The server settles the generations of a build itself, so the client counts the rest. */
+export const ASSET_COST_CATEGORY = 'Asset creation';
+
 export interface TokenEstimate {
   breakdown: Array<{
     category: string;
@@ -414,6 +417,26 @@ export interface ExecutorContext {
    * nothing", which for the completion mode is the legacy `win`.
    */
   gdd?: Readonly<OrchestratorGDD>;
+  /** The step that is executed. Set by `runPipeline`. */
+  stepId?: string;
+  /**
+   * Makes a sound and puts it on its object (`lib/generate/buildSound.ts`). Supplied by the
+   * orchestrator for the reason given at `getStore`, and because it holds the reservation
+   * that pays. Without it the sound step reports that generation is unavailable.
+   *
+   * @throws With a message for the person, when the object does not have the sound. An
+   * AbortError when the build was cancelled before the sound was charged.
+   */
+  generateSound?: (sound: BuildSound) => Promise<{ assetId: string; assetName: string }>;
+}
+
+export interface BuildSound {
+  /** One step is charged once. */
+  stepId: string;
+  prompt: string;
+  durationSeconds?: number | undefined;
+  /** Without one, the sound is only added to the project. */
+  entityId?: string | undefined;
 }
 
 export interface ExecutorDefinition {

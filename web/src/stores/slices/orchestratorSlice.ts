@@ -17,6 +17,7 @@ import type {
   ExecutorContext,
   UserTier,
 } from '@/lib/game-creation/types';
+import { ASSET_COST_CATEGORY } from '@/lib/game-creation/types';
 import type { ProjectType } from './types';
 import { buildPlan } from '@/lib/game-creation/planBuilder';
 import { runPipeline } from '@/lib/game-creation/pipelineRunner';
@@ -691,8 +692,10 @@ export const createOrchestratorSlice: StateCreator<
     }
     set({ reservationId });
 
+    // The generated assets are not in here: the server takes each from the reservation.
     let completedSteps = 0;
-    const totalSteps = currentPlan.steps.length;
+    const assetSteps = new Set(currentPlan.steps.filter((s) => s?.executor === 'asset_generate').map((s) => s.id));
+    const totalSteps = currentPlan.steps.length - assetSteps.size;
 
     /**
      * Run identity: is the store still showing the plan THIS run belongs to?
@@ -729,6 +732,7 @@ export const createOrchestratorSlice: StateCreator<
 
       // Get fresh editorStore state
       const { useEditorStore } = await import('@/stores/editorStore');
+      const { generateBuildSound } = await import('@/lib/generate/buildSound');
 
       // A fresh run must not read a spawn/transform observation left in the cache
       // by an earlier run (or an earlier cancelled operation on the same id) —
@@ -755,6 +759,7 @@ export const createOrchestratorSlice: StateCreator<
           dispatcher('get_entity_details', { entityId });
           return readEntityObservation(entityId);
         },
+        ...(reservationId ? { generateSound: (sound) => generateBuildSound(reservationId, sound, signal) } : {}),
       };
 
       const callbacks: PipelineCallbacks = {
@@ -785,7 +790,7 @@ export const createOrchestratorSlice: StateCreator<
             }));
           }
 
-          if (result.success) {
+          if (result.success && !assetSteps.has(stepId)) {
             completedSteps += 1;
           }
         },
@@ -906,7 +911,9 @@ export const createOrchestratorSlice: StateCreator<
 
       // Release unused tokens — prorate by completed steps (fire-and-forget)
       if (reservationId) {
-        const estimated = currentPlan.tokenEstimate.totalEstimated;
+        const { breakdown, totalEstimated } = currentPlan.tokenEstimate;
+        const estimated = totalEstimated
+          - (breakdown.find(({ category }) => category === ASSET_COST_CATEGORY)?.estimatedTokens ?? 0);
         const actualUsed = totalSteps > 0
           ? Math.round(estimated * (completedSteps / totalSteps))
           : 0;
