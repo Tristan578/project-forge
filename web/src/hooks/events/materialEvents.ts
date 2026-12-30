@@ -6,13 +6,22 @@ import { useEditorStore, type MaterialData, type EnvironmentData, type PostProce
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
 import { dismissToast, showPersistentError, showPersistentWarning, showWorking } from '@/lib/toast';
-import { answerMeshOperation, nameLeftOut } from '@/lib/engine/meshOperations';
+import { answerMeshOperation, nameSome } from '@/lib/engine/meshOperations';
 import { textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
 
 /** One toast for the last refusal. It stays, because it says what to do. */
 const MESH_REFUSAL_TOAST = 'mesh-operation-refused';
 /** Up while a cut blocks the tab (#10760). */
 const MESH_WORK_TOAST = 'mesh-operation-works';
+
+/** A child of an original moved to the result and could not keep its exact shape (#10631). */
+function warnReshaped(names: string): void {
+  if (!names) return;
+  showPersistentWarning(
+    `Changed shape: ${names}. An uneven scale above had skewed it, and that cannot be kept under the new object. Undo brings the old shape back.`,
+    { id: 'mesh-reshaped' },
+  );
+}
 
 export function handleMaterialEvent(
   type: string,
@@ -83,11 +92,13 @@ export function handleMaterialEvent(
     }
 
     case 'CSG_COMPLETED': {
-      const payload = castPayload<{ entityId: string; name: string; operation: string; requestId?: string | null }>(data);
+      const payload = castPayload<{ entityId: string; name: string; operation: string; reshaped?: string[]; reshapedCount?: number; requestId?: string | null }>(data);
       console.log(`CSG ${payload.operation} completed: ${payload.name} (${payload.entityId})`);
-      answerMeshOperation(payload.requestId, { status: 'done', name: payload.name, entityId: payload.entityId, leftOut: '', gone: 0 });
+      const reshaped = nameSome(payload.reshaped ?? [], payload.reshapedCount);
+      answerMeshOperation(payload.requestId, { status: 'done', name: payload.name, entityId: payload.entityId, leftOut: '', gone: 0, reshaped });
       dismissToast(MESH_REFUSAL_TOAST);
       dismissToast(MESH_WORK_TOAST);
+      warnReshaped(reshaped);
       return true;
     }
 
@@ -113,11 +124,12 @@ export function handleMaterialEvent(
     }
 
     case 'PROCEDURAL_MESH_CREATED': {
-      const payload = castPayload<{ entityId: string; name: string; operation: string; leftOut?: string[]; leftOutCount?: number; goneCount?: number; requestId?: string | null }>(data);
+      const payload = castPayload<{ entityId: string; name: string; operation: string; leftOut?: string[]; leftOutCount?: number; goneCount?: number; reshaped?: string[]; reshapedCount?: number; requestId?: string | null }>(data);
       console.log(`Procedural mesh ${payload.operation} completed: ${payload.name} (${payload.entityId})`);
-      const leftOut = nameLeftOut(payload.leftOut ?? [], payload.leftOutCount);
+      const leftOut = nameSome(payload.leftOut ?? [], payload.leftOutCount);
+      const reshaped = nameSome(payload.reshaped ?? [], payload.reshapedCount);
       answerMeshOperation(payload.requestId, {
-        status: 'done', name: payload.name, entityId: payload.entityId, leftOut, gone: payload.goneCount ?? 0,
+        status: 'done', name: payload.name, entityId: payload.entityId, leftOut, gone: payload.goneCount ?? 0, reshaped,
       });
       dismissToast(MESH_REFUSAL_TOAST);
       if (leftOut) {
@@ -126,6 +138,7 @@ export function handleMaterialEvent(
           { id: 'mesh-left-out' },
         );
       }
+      warnReshaped(reshaped);
       return true;
     }
 

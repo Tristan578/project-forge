@@ -172,7 +172,7 @@ mod tests {
     }
 
     fn cube(x: f32, size: f32) -> CsgMesh<()> {
-        bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(size)), &Transform::from_xyz(x, 0.0, 0.0)).unwrap()
+        bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(size)), Transform::from_xyz(x, 0.0, 0.0)).unwrap()
     }
 
     /// What is enclosed: the signed cones from the origin to each face. A wrong side of a
@@ -193,7 +193,7 @@ mod tests {
     fn an_object_in_the_hole_of_a_ring_stays_whole() {
         use CsgOperation::{Intersect, Subtract, Union};
         for scale in [4.0, 6.0, 7.0, 8.0, 20.0] {
-            let ring = bevy_mesh_to_csg(&Mesh::from(Torus::new(0.15, 0.5)), &Transform::from_scale(Vec3::splat(scale))).unwrap();
+            let ring = bevy_mesh_to_csg(&Mesh::from(Torus::new(0.15, 0.5)), Transform::from_scale(Vec3::splat(scale))).unwrap();
             let (box_, whole) = (cube(0.0, 1.0), volume(&ring));
             let name = format!("ring of scale {scale}");
             check(&name, &box_, &ring, Subtract, 1.0);
@@ -206,7 +206,7 @@ mod tests {
     #[test]
     fn a_shape_inside_the_other_is_found_from_both_sides() {
         use CsgOperation::{Intersect, Subtract};
-        let ball = bevy_mesh_to_csg(&Sphere::new(5.0).mesh().uv(32, 18), &Transform::default()).unwrap();
+        let ball = bevy_mesh_to_csg(&Sphere::new(5.0).mesh().uv(32, 18), Transform::default()).unwrap();
         let (small, whole) = (cube(0.0, 1.0), volume(&ball));
         check("cube in a ball", &small, &ball, Subtract, 0.0);
         check("cube in a ball", &small, &ball, Intersect, 1.0);
@@ -229,9 +229,9 @@ mod tests {
                 40.0 * (x * x + z * z)
             })
             .collect();
-        let terrain = bevy_mesh_to_csg(&build_terrain_mesh(&heights, SIDE, 50.0), &Transform::default()).unwrap();
+        let terrain = bevy_mesh_to_csg(&build_terrain_mesh(&heights, SIDE, 50.0), Transform::default()).unwrap();
         let bounds = terrain.bounding_box();
-        let floating = |y: f32| bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), &Transform::from_xyz(0.0, y, 0.0)).unwrap();
+        let floating = |y: f32| bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), Transform::from_xyz(0.0, y, 0.0)).unwrap();
         let above = floating(bounds.mins.y + 5.0);
         assert!(bounds.maxs.y > bounds.mins.y + 6.0, "inert fixture: the cube is above the terrain");
         check("cube above a valley", &above, &terrain, CsgOperation::Subtract, 1.0);
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn shapes_that_would_block_the_tab_are_refused_before_the_cut() {
         use CsgOperation::{Intersect, Subtract, Union};
-        let at = |mesh: Mesh, x| bevy_mesh_to_csg(&mesh, &Transform::from_xyz(x, 0.0, 0.0)).unwrap();
+        let at = |mesh: Mesh, x| bevy_mesh_to_csg(&mesh, Transform::from_xyz(x, 0.0, 0.0)).unwrap();
         let ball = |x, sectors, stacks| at(Sphere::new(1.0).mesh().uv(sectors, stacks), x);
         for operation in [Intersect, Subtract, Union] {
             match perform_csg(&ball(0.0, 80, 60), &ball(0.1, 80, 60), operation) {
@@ -257,7 +257,7 @@ mod tests {
                 .flat_map(|i| {
                     let place = Transform::from_xyz(i as f32 * 0.02 - 0.8, 0.0, 0.0);
                     let turned = Transform::from_rotation(Quat::from_rotation_y(turn)) * place;
-                    bevy_mesh_to_csg(&plate, &turned).unwrap().polygons
+                    bevy_mesh_to_csg(&plate, turned).unwrap().polygons
                 })
                 .collect();
             CsgMesh::from_polygons(&faces, None)
@@ -276,7 +276,7 @@ mod tests {
         use CsgOperation::{Intersect, Subtract, Union};
         let cube = |x: f32, size: f32, sign: f32| {
             let place = Transform::from_xyz(x, 0.0, 0.0).with_scale(Vec3::new(size * sign, size, size));
-            bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), &place).unwrap()
+            bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), place).unwrap()
         };
         for (a, b) in [(1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
             let name = format!("signs {a} and {b}");
@@ -299,12 +299,12 @@ mod tests {
                 400.0 * (x * x + z * z)
             })
             .collect();
-        let terrain = bevy_mesh_to_csg(&build_terrain_mesh(&heights, SIDE, 50.0), &Transform::default()).unwrap();
+        let terrain = bevy_mesh_to_csg(&build_terrain_mesh(&heights, SIDE, 50.0), Transform::default()).unwrap();
         let bounds = terrain.bounding_box();
         let height = (bounds.maxs.y - bounds.mins.y) / 4.0;
         assert!(height > 10.0, "inert fixture: the valley is not deep");
         let place = Transform::from_xyz(0.0, bounds.mins.y + height, 0.0);
-        let above = bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), &place).unwrap();
+        let above = bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), place).unwrap();
         let around = above.bounding_box().center();
         let turns = crate::core::csg::winding(&terrain, [around.x.into(), around.y.into(), around.z.into()]);
         assert!(turns < -0.5, "inert fixture: {turns}");
@@ -315,7 +315,7 @@ mod tests {
     fn a_shape_with_a_broken_number_is_refused() {
         let cube = Mesh::from(Cuboid::from_length(1.0));
         for x in [f32::NAN, f32::INFINITY] {
-            assert!(bevy_mesh_to_csg(&cube, &Transform::from_xyz(x, 0.0, 0.0)).is_err(), "{x}");
+            assert!(bevy_mesh_to_csg(&cube, Transform::from_xyz(x, 0.0, 0.0)).is_err(), "{x}");
         }
     }
 

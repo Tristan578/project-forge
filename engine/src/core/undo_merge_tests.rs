@@ -208,7 +208,7 @@ fn the_geometry_of_a_nested_source_is_placed_where_the_object_is_in_the_world() 
         let entity = find(&mut app, id);
         let pose = app
             .world_mut()
-            .run_system_once(move |tree: SourceHierarchy| tree.world_transform(entity).to_matrix())
+            .run_system_once(move |tree: SourceHierarchy| tree.world_pose(entity).to_matrix())
             .unwrap();
         assert!(pose.abs_diff_eq(entry(&scene, id).3, 1e-3), "'{id}' is placed wrongly");
     }
@@ -280,9 +280,80 @@ fn a_delete_ends_when_the_hierarchy_has_a_loop() {
     }
     let trees = world.run_system_once(move |tree: Query<(Option<&ChildOf>, Option<&Children>)>| collect_trees(&[a], &tree, |_| true));
     assert_eq!(trees.unwrap().len(), 1);
-    let pose = world.run_system_once(move |tree: SourceHierarchy| tree.world_transform(a));
-    assert_eq!(pose.unwrap(), Transform::default());
+    let pose = world.run_system_once(move |tree: SourceHierarchy| tree.world_pose(a));
+    assert_eq!(pose.unwrap(), GlobalTransform::default());
     despawn_recorded(&mut world.commands(), vec!["a".into(), "b".into(), "c".into()]);
     world.flush();
     assert_eq!(world.query::<&EntityId>().iter(&world).count(), 0);
+}
+
+/// A shelf that is wider than high, with a cube on it that is turned by 45 degrees. The
+/// cube is drawn as a flat diamond, which no `Transform` can hold (#10631).
+fn turned_cube_under_uneven_scale(app: &mut App) -> Entity {
+    let shelf = Transform::from_xyz(1.0, 0.0, 0.0).with_scale(Vec3::new(2.0, 1.0, 1.0));
+    let turned = Transform::from_xyz(0.5, 2.0, 0.0).with_rotation(Quat::from_rotation_z(45f32.to_radians()));
+    for (id, transform, parent) in [
+        ("shelf", shelf, None),
+        ("diamond", turned, Some("shelf")),
+        // Not turned back exactly, so it is skewed too. The tray lies as the shelf does.
+        ("cup", Transform::from_rotation(Quat::from_rotation_z(0.3)), Some("diamond")),
+        ("tray", Transform::from_xyz(0.0, 1.0, 0.0), Some("shelf")),
+    ] {
+        spawn(app, id, 0.0, parent);
+        let entity = find(app, id);
+        app.world_mut().entity_mut(entity).insert(transform);
+    }
+    app.update();
+    find(app, "diamond")
+}
+
+#[test]
+fn a_skewed_source_is_merged_and_cut_as_it_is_drawn() {
+    use crate::core::csg::{bevy_mesh_to_csg, csg_to_bevy_mesh, perform_csg, CsgOperation};
+    use crate::core::procedural_mesh::{combine_meshes_data, mesh_geometry};
+    let mut app = app();
+    let diamond = turned_cube_under_uneven_scale(&mut app);
+    let drawn = *app.world().get::<GlobalTransform>(diamond).unwrap();
+    let pose = app.world_mut().run_system_once(move |tree: SourceHierarchy| tree.world_pose(diamond)).unwrap();
+
+    let cube = Mesh::from(Cuboid::from_length(1.0));
+    let (positions, normals, indices) = mesh_geometry(&cube).unwrap();
+    let corners: Vec<Vec3> = positions.iter().map(|p| drawn.transform_point(Vec3::from(*p))).collect();
+    let merged = combine_meshes_data(vec![(positions, normals, indices, pose)]);
+
+    let far = bevy_mesh_to_csg(&cube, Transform::from_xyz(50.0, 0.0, 0.0)).unwrap();
+    let whole = perform_csg(&bevy_mesh_to_csg(&cube, pose).unwrap(), &far, CsgOperation::Subtract).unwrap();
+    let (_, cut) = csg_to_bevy_mesh(&whole).unwrap();
+
+    for (what, (positions, normals, indices)) in [("merge", merged), ("cut", (cut.positions, cut.normals, cut.indices))] {
+        let points: Vec<Vec3> = positions.into_iter().map(Vec3::from).collect();
+        for corner in &corners {
+            assert!(points.iter().any(|p| p.distance(*corner) < 1e-4), "{what}: no point at {corner}");
+        }
+        for point in &points {
+            assert!(corners.iter().any(|c| c.distance(*point) < 1e-4), "{what}: {point} is no corner");
+        }
+        for face in indices.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| points[face[i] as usize]);
+            let out = (b - a).cross(c - a).normalize();
+            for i in face {
+                assert!(Vec3::from(normals[*i as usize]).dot(out) > 0.9999, "{what}: a face is lit wrongly");
+            }
+        }
+    }
+}
+
+#[test]
+fn children_whose_shape_cannot_be_kept_are_named() {
+    let mut app = app();
+    turned_cube_under_uneven_scale(&mut app);
+    // The vase and the others under the table have even scales above them.
+    for (source, names) in [("shelf", vec!["diamond"]), ("diamond", vec!["cup"]), ("table", vec![])] {
+        let entity = find(&mut app, source);
+        let reshaped = app.world_mut().run_system_once(move |tree: SourceHierarchy| {
+            let source = EntitySnapshot::new("source".into(), EntityType::Cube, "source".into(), TransformSnapshot::from(&Transform::IDENTITY));
+            tree.reshaped(&tree.record(vec![(entity, source)]).moved)
+        });
+        assert_eq!(reshaped.unwrap(), names, "of '{source}'");
+    }
 }

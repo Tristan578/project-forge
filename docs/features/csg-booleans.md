@@ -39,7 +39,7 @@ A cut of detailed shapes can take several seconds, and the editor does not answe
 - Position shapes to overlap before applying the operation
 - The result entity gets a default material — you can change it afterward
 - **Subtract** is the most useful for architectural modeling (windows, doors, holes)
-- If an original has a different scale on each axis, a rotated child of it can change shape slightly when it moves to the new entity
+- If an original has a different scale on each axis, a rotated child of it can change shape slightly when it moves to the new entity. The editor says which one
 - CSG operations support **undo/redo** (including the mesh data)
 - Multiple CSG results can be combined with further CSG operations
 
