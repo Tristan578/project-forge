@@ -63,7 +63,7 @@ describe('projectStart (#10149, #10150)', () => {
   });
 
   it('leaves nothing behind for an empty project', () => {
-    stashProjectStart('p1', { kind: 'empty' });
+    stashProjectStart('p1', { kind: 'empty', projectType: '2d' });
     expect(readProjectStart('p1')).toBeNull();
     expect(sessionStorage.length).toBe(0);
   });

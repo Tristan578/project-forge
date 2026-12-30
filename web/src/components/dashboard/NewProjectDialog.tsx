@@ -114,7 +114,7 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
   const projectType = ownLook ?? dimensionFromDescription(description);
 
   const start: ProjectStart | null =
-    kind === 'empty' ? { kind }
+    kind === 'empty' ? { kind, projectType }
       : kind === 'description' && description.trim() !== '' && access !== 'no' && !isTooShort ? { kind, text: description.trim(), projectType }
         : kind === 'template' && template ? { kind, templateId: template.id }
           : null;
@@ -210,9 +210,11 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
               {description.length} / {QUICK_START_PROMPT_MAX}
             </p>
             <PlanningCost id={`${id}-cost`} />
-            <GameLook value={projectType} disabled={creating} onChoose={setOwnLook} />
           </div>
         )}
+
+        {/* A template has a look of its own. */}
+        {kind !== 'template' && <GameLook value={projectType} disabled={creating} onChoose={setOwnLook} />}
 
         {kind === 'template' && (
           <fieldset className="space-y-2">

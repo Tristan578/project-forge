@@ -145,6 +145,8 @@ describe('NewProjectDialog', () => {
     // It opens on the choice of how to start, and Create is the last control.
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Empty project' })).toHaveFocus());
     await user.tab();
+    expect(screen.getByRole('radio', { name: 'With depth (3D)' })).toHaveFocus();
+    await user.tab();
     expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveFocus();
     screen.getByRole('button', { name: 'Create' }).focus();
     await user.tab();
@@ -168,6 +170,6 @@ describe('NewProjectDialog', () => {
     await user.click(screen.getByText('New project'));
     screen.getByRole('textbox', { name: 'Project name' }).focus();
     await user.keyboard('{Enter}');
-    expect(onCreate).toHaveBeenCalledExactlyOnceWith('My Game', { kind: 'empty' });
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith('My Game', { kind: 'empty', projectType: '3d' });
   });
 });

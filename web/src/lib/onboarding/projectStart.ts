@@ -16,7 +16,7 @@ import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 export type ProjectStart =
   | { kind: 'description'; text: string; projectType: SceneProjectType }
   | { kind: 'template'; templateId: string }
-  | { kind: 'empty' };
+  | { kind: 'empty'; projectType: SceneProjectType };
 
 /** A choice that the editor has something to do for. */
 export type PendingStart = Exclude<ProjectStart, { kind: 'empty' }>;
