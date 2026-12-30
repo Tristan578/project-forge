@@ -22,6 +22,12 @@ pub const MAX_SCENE_JSON_BYTES: usize = 50 * 1024 * 1024;
 /// Bound hierarchy validation and scene construction to the editor load limit.
 pub const MAX_SCENE_ENTITIES: usize = 10_000;
 
+/// How many levels of objects a scene may have, one in the other. Bevy goes down one call
+/// per level, and on the web a stack that overflows ends the engine. Measured natively
+/// without optimisation, on a stack of 1 MiB as in the web build: removing the outermost of
+/// 300 works and of 400 does not, and drawing a frame works with 400 and not with 600.
+pub const MAX_SCENE_DEPTH: usize = 100;
+
 // ---------------------------------------------------------------------------
 // Structs
 // ---------------------------------------------------------------------------
@@ -234,6 +240,8 @@ pub fn parse_scene_file(json: &str) -> Result<SceneFile, String> {
     // Each entity has at most one parent. Three-state traversal visits each
     // edge once, without recursive calls or quadratic ancestor walks.
     let mut states = vec![0u8; scene.entities.len()];
+    // The level of each entity whose state is 2. One at the top is at level 1.
+    let mut levels = vec![0; scene.entities.len()];
     for start in 0..scene.entities.len() {
         let mut cursor = Some(start);
         let mut path = Vec::new();
@@ -254,7 +262,13 @@ pub fn parse_scene_file(json: &str) -> Result<SceneFile, String> {
                 ),
             };
         }
-        for index in path {
+        let mut level = cursor.map_or(0, |known| levels[known]);
+        for index in path.into_iter().rev() {
+            level += 1;
+            if level > MAX_SCENE_DEPTH {
+                return Err(format!("Scene objects are nested more than {MAX_SCENE_DEPTH} levels deep"));
+            }
+            levels[index] = level;
             states[index] = 2;
         }
     }
@@ -402,15 +416,53 @@ mod validation_tests {
         assert!(parse_scene_file(&value.to_string()).is_err());
     }
 
+    /// Each entity in the one before it. `parse_scene_file` itself goes down without recursion.
     #[test]
-    fn accepts_a_deep_hierarchy_without_recursion() {
-        let entities = (0..MAX_SCENE_ENTITIES)
-            .map(|index| {
-                let parent = (index > 0).then(|| (index - 1).to_string());
-                entity(&index.to_string(), parent.as_deref())
-            })
-            .collect();
-        assert!(parse_entities(entities).is_ok());
+    fn a_hierarchy_that_is_too_deep_is_refused_with_the_reason() {
+        let chain = |length: usize, turned: bool| {
+            let mut entities: Vec<_> = (0..length)
+                .map(|index| entity(&index.to_string(), index.checked_sub(1).map(|i| i.to_string()).as_deref()))
+                .collect();
+            if turned {
+                entities.reverse();
+            }
+            parse_entities(entities)
+        };
+        for turned in [false, true] {
+            assert_eq!(chain(MAX_SCENE_DEPTH, turned).unwrap().entities.len(), MAX_SCENE_DEPTH);
+            for length in [MAX_SCENE_DEPTH + 1, MAX_SCENE_ENTITIES] {
+                let refusal = chain(length, turned).unwrap_err();
+                assert_eq!(refusal, "Scene objects are nested more than 100 levels deep");
+            }
+        }
+        // Many objects on few levels are no problem.
+        let wide = (0..500).map(|i| entity(&i.to_string(), (i > 0).then_some("0"))).collect();
+        assert!(parse_entities(wide).is_ok());
+    }
+
+    /// On a stack as large as that of the web build. Here without optimisation, which needs
+    /// more of it. An overflow ends the whole test run.
+    #[test]
+    fn the_deepest_scene_can_be_drawn_and_removed_on_the_stack_of_the_web_build() {
+        let test = || {
+            let mut app = crate::core::schedule_smoke::build_full_app();
+            app.update();
+            let mut chain = Vec::new();
+            for _ in 0..MAX_SCENE_DEPTH {
+                let mut object = app.world_mut().spawn((Transform::default(), Visibility::default()));
+                if let Some(parent) = chain.last() {
+                    object.insert(ChildOf(*parent));
+                }
+                chain.push(object.id());
+            }
+            app.update();
+            app.world_mut().entity_mut(chain[0]).insert(Visibility::Hidden);
+            app.update();
+            app.world_mut().despawn(chain[0]);
+            app.update();
+            assert!(chain.iter().all(|object| app.world().get_entity(*object).is_err()));
+        };
+        std::thread::Builder::new().stack_size(1024 * 1024).spawn(test).unwrap().join().unwrap();
     }
 
     // #10267: `MaterialData::default()` sets `attenuation_distance` to
