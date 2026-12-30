@@ -20,7 +20,7 @@ function fixture() {
   const out = join(repo, 'reports');
   mkdirSync(tool, { recursive: true });
   mkdirSync(out);
-  copyFileSync(join(packageDir, 'scan.ts'), join(tool, 'scan.ts'));
+  for (const module of ['scan.ts', 'edges.ts']) copyFileSync(join(packageDir, module), join(tool, module));
   writeFileSync(join(tool, 'package.json'), '{"type":"module"}\n');
   writeFileSync(join(tool, 'capabilityRules.ts'), [
     'export const CAPABILITY_RULES = [{ capabilityId: "current", domain: "test",',
@@ -73,6 +73,7 @@ describe('observatory CLI', () => {
     expect(inventory.unmapped).toEqual(['src/new.ts']);
     expect(inventory.notYetCovered).toEqual(['other/out.ts']);
     expect(inventory.gaps).toContainEqual({ type: 'unmapped-in-covered-scope', path: 'src/new.ts' });
+    expect(inventory).toMatchObject({ commit: null, edges: [], linkGaps: [], dynamic: [] });
     expect(json).not.toContain('untracked.ts');
     expect(report).toContain('Tracked (denominator) | 4');
     expect(report).toContain('generated/output\\.ts');

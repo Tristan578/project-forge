@@ -22,10 +22,11 @@
  * See ./README.md for the mapping-rule schema and how to extend coverage.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extractEdges, isEdgeSource, type EdgeResult, type LinkGap } from './edges.ts';
 
 /** Declared confidence in a file-to-capability mapping; not runtime validation. */
 export type Confidence = 'extracted' | 'reviewed';
@@ -517,6 +518,30 @@ export function buildInventoryJson(result: ScanResult): Record<string, unknown> 
   };
 }
 
+const LINK_GAPS: Record<LinkGap['type'], [string, string]> = {
+  'call-without-route': ['Call without a route', 'Correct the address, or add the route.'],
+  'command-without-handler': ['Command without a handler', 'Add a handler, or stop using the command.'],
+  'event-without-listener': ['Event without a listener', 'Handle the event, or stop sending it.'],
+  'listener-without-event': ['Listener without an event', 'Correct the name, or remove the listener.'],
+};
+
+/** @returns The Markdown on how the parts use each other. */
+export function buildLinkReport({ edges, gaps, dynamic }: EdgeResult): string {
+  const counts = new Map<string, number>();
+  for (const { contract, kind } of edges) counts.set(`${contract} | ${kind}`, (counts.get(`${contract} | ${kind}`) ?? 0) + 1);
+  return [
+    '## Links between the parts', '', '| Contract | Link | Names |', '| --- | --- | --- |',
+    ...[...counts].sort(([a], [b]) => byString(a, b)).map(([name, count]) => `| ${name} | ${count} |`),
+    '', '### Names without a counterpart', '',
+    ...(gaps.length === 0 ? ['_None._'] : [
+      '| Gap | Name | Files | Action |', '| --- | --- | --- | --- |',
+      ...gaps.map(({ type, name, files }) => `| ${[LINK_GAPS[type][0], name, files.join(', '), LINK_GAPS[type][1]].map(reportLiteral).join(' | ')} |`),
+    ]),
+    '', '### Commands whose name is only known when the program runs', '',
+    ...(dynamic.length === 0 ? ['_None._'] : dynamic.map((file) => `- ${reportLiteral(file)}`)), '',
+  ].join('\n');
+}
+
 /** Human-readable domain labels explaining the current mapping scope. */
 export interface CoverageScope {
   covered: string[];
@@ -737,19 +762,26 @@ async function main(): Promise<void> {
     coveredScopes: rulesMod.COVERED_SCOPES,
   });
 
+  const links = extractEdges(new Map(
+    files.filter(isEdgeSource).map((file) => [file, fs.readFileSync(path.join(repoRoot, file), 'utf8')]),
+  ));
+
   // Default output is the package dir; OBSERVATORY_OUT_DIR redirects it (e.g. to
   // a scratch dir) so an evidence run need not write into the tracked tree.
   const outDir = process.env.OBSERVATORY_OUT_DIR ?? here;
   const inventoryPath = path.join(outDir, 'inventory.json');
   const reportPath = path.join(outDir, 'unmapped-report.md');
-  fs.writeFileSync(inventoryPath, `${JSON.stringify(buildInventoryJson(result), null, 2)}\n`);
-  fs.writeFileSync(reportPath, buildUnmappedReport(result, rulesMod.COVERAGE_SCOPE));
+  const { edges, gaps: linkGaps, dynamic } = links;
+  // The commit that the evidence in the files belongs to; none in a new repository.
+  const commit = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).stdout.trim() || null;
+  fs.writeFileSync(inventoryPath, `${JSON.stringify({ ...buildInventoryJson(result), commit, edges, linkGaps, dynamic }, null, 2)}\n`);
+  fs.writeFileSync(reportPath, `${buildUnmappedReport(result, rulesMod.COVERAGE_SCOPE)}\n${buildLinkReport(links)}`);
 
   const a = result.accounting;
   process.stdout.write(
     `observatory: tracked=${a.trackedTotal} owned=${a.ownedTotal} excluded=${a.excludedTotal} ` +
       `unmapped=${a.unmappedTotal} notYetCovered=${a.notYetCoveredTotal} ` +
-      `reconciles=${a.reconciles} gaps=${result.gaps.length}\n`,
+      `reconciles=${a.reconciles} gaps=${result.gaps.length} linkGaps=${linkGaps.length}\n`,
   );
   process.stdout.write(`observatory: wrote ${inventoryPath}\nobservatory: wrote ${reportPath}\n`);
 }

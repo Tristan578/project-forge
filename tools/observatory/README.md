@@ -100,11 +100,27 @@ to their terminal target. Missing targets, cycles, and conflicting targets
 produce diagnostics. The exported `resolveCapabilityId` throws on cyclic or
 ambiguous resolution instead of returning an arbitrary ID.
 
+## Links
+
+`edges.ts` reads how the parts use each other from the text of the web and engine
+sources, without their tests:
+
+| Contract | Offered by | Used by |
+| --- | --- | --- |
+| route | `serves`: a `route.ts` under `web/src/app/api/` | `calls`: an address in the web source |
+| command | `serves`: an arm of the engine, a handler of the assistant, a local script command | `calls`: a dispatch, the tools in the manifest, the commands of scripts |
+| event | `emits`: the engine | `consumes`: a handler, or a comparison with its name |
+| table | | `persists`: an insert, update or delete |
+
+A name that only one side has is a gap. It is `inferred`: it stands in the text, and
+nothing confirms it. A command whose name is put together while the program runs is
+listed by file, and not guessed. A link does not prove that a feature works.
+
 ## Artifacts
 
 `inventory.json` contains the schema version, coverage scopes, accounting,
-capabilities, exclusions, uncovered paths, structural gaps, and aliases.
-`unmapped-report.md` summarizes those findings for review, including missing
+capabilities, exclusions, uncovered paths, structural gaps, aliases, the links,
+and the commit that they were read from. `unmapped-report.md` summarizes those findings for review, including missing
 or incorrectly attributed primary owners and alias problems.
 
 Reports render filenames and configuration strings as literal text so unusual
@@ -115,6 +131,5 @@ After a change to the rules, run the tests and inspect both artifacts.
 
 ## Remaining work
 
-Dependency edges, the complete operation-family registry, and enforcement of the
-inventory in CI remain part of #9752. Most capabilities are extracted from the
+The complete operation-family registry and enforcement of the inventory in CI remain part of #9752. Most capabilities are extracted from the
 folders and are waiting for a review.

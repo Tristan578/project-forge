@@ -246,13 +246,6 @@ export const PLANNED_CAPABILITIES: PlannedCapability[] = [
     requirement:
       'Per-capability telemetry-coverage denominator, tracked separately from the inventory denominator (issue #9752).',
   },
-  {
-    capabilityId: 'mcp.dependency-edges',
-    domain: 'mcp',
-    confidence: 'reviewed',
-    requirement:
-      'Typed dependency edges (calls/emits/consumes/persists/serves) with source evidence — deferred; this slice is static file mapping only.',
-  },
 ];
 
 /** Human-facing coverage summary embedded in unmapped-report.md. */
