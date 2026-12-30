@@ -1,10 +1,14 @@
 //! Quality presets system for batch-configuring rendering parameters.
 //!
-//! Provides QualitySettings resource with Low/Medium/High/Ultra presets
-//! that control MSAA, shadows, post-processing, and particle density.
+//! Provides QualitySettings resource with Low/Medium/High/Ultra presets.
+//! `core::lighting` reads it for shadows and `core::post_processing` for the effects:
+//! a preset leaves out what the author turned on, and never turns anything on.
+//! `msaa_samples` and `particle_density_scale` are stored and have no reader yet.
 
 use bevy::prelude::*;
 use serde::{Serialize, Deserialize};
+
+use super::lighting::LightType;
 
 /// Quality preset levels.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -98,6 +102,11 @@ impl QualitySettings {
     /// the values instead of a no-op on the already-selected option.
     pub fn is_custom(&self) -> bool {
         *self != Self::from_preset(self.preset.clone())
+    }
+
+    /// Whether a light that has a shadow draws it.
+    pub fn draws_shadow_of(&self, light: LightType) -> bool {
+        self.shadows_enabled && (!self.shadows_directional_only || light == LightType::Directional)
     }
 
     /// Parse preset name from string.

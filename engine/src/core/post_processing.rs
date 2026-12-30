@@ -12,6 +12,7 @@ use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 use serde::{Serialize, Deserialize};
 
 use super::camera::EditorCamera;
+use super::quality::QualitySettings;
 
 // SSAO import - WebGPU only
 #[cfg(feature = "webgpu")]
@@ -273,10 +274,11 @@ impl Plugin for PostProcessingPlugin {
     }
 }
 
-/// Watches PostProcessingSettings resource and syncs to Bevy components.
+/// Watches the PostProcessingSettings and QualitySettings resources and syncs to Bevy components.
 /// Only runs when settings change to avoid per-frame overhead.
 fn sync_post_processing_settings(
     settings: Res<PostProcessingSettings>,
+    quality: Res<QualitySettings>,
     camera_query: Query<Entity, With<EditorCamera>>,
     bloom_query: Query<Entity, (With<EditorCamera>, With<Bloom>)>,
     ca_query: Query<Entity, (With<EditorCamera>, With<ChromaticAberration>)>,
@@ -286,7 +288,7 @@ fn sync_post_processing_settings(
     mut color_grading_query: Query<&mut ColorGrading, With<EditorCamera>>,
     mut commands: Commands,
 ) {
-    if !settings.is_changed() {
+    if !settings.is_changed() && !quality.is_changed() {
         return;
     }
 
@@ -296,7 +298,7 @@ fn sync_post_processing_settings(
     };
 
     // Handle Bloom
-    if settings.bloom.enabled {
+    if settings.bloom.enabled && quality.bloom_enabled {
         let bloom_component = Bloom {
             intensity: settings.bloom.intensity,
             low_frequency_boost: settings.bloom.low_frequency_boost,
@@ -319,7 +321,7 @@ fn sync_post_processing_settings(
     }
 
     // Handle ChromaticAberration
-    if settings.chromatic_aberration.enabled {
+    if settings.chromatic_aberration.enabled && quality.chromatic_aberration_enabled {
         let ca_component = ChromaticAberration {
             intensity: settings.chromatic_aberration.intensity,
             max_samples: settings.chromatic_aberration.max_samples,
@@ -331,7 +333,7 @@ fn sync_post_processing_settings(
     }
 
     // Handle ContrastAdaptiveSharpening
-    if settings.sharpening.enabled {
+    if settings.sharpening.enabled && quality.sharpening_enabled {
         let cas_component = ContrastAdaptiveSharpening {
             enabled: true,
             sharpening_strength: settings.sharpening.sharpening_strength,
@@ -416,4 +418,37 @@ fn sync_post_processing_settings(
     // Future Bevy versions may add these features.
     let _ = settings.depth_of_field;
     let _ = settings.motion_blur;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::quality::QualityPreset::{self, High, Low, Medium, Ultra};
+
+    /// Bloom, chromatic aberration and sharpening on the camera, which is what Bevy draws.
+    fn drawn(app: &mut App, camera: Entity, preset: QualityPreset) -> [bool; 3] {
+        app.insert_resource(QualitySettings::from_preset(preset));
+        app.update();
+        let camera = app.world().entity(camera);
+        [camera.contains::<Bloom>(), camera.contains::<ChromaticAberration>(), camera.contains::<ContrastAdaptiveSharpening>()]
+    }
+
+    #[test]
+    fn a_quality_preset_leaves_out_effects_and_brings_them_back() {
+        let mut app = App::new();
+        app.init_resource::<QualitySettings>().add_plugins(PostProcessingPlugin);
+        let camera = app.world_mut().spawn((EditorCamera, ColorGrading::default())).id();
+        assert_eq!(drawn(&mut app, camera, Ultra), [false; 3], "a preset turns nothing on");
+
+        let mut settings = PostProcessingSettings::default();
+        settings.bloom.enabled = true;
+        settings.chromatic_aberration.enabled = true;
+        settings.sharpening.enabled = true;
+        app.insert_resource(settings);
+        assert_eq!(drawn(&mut app, camera, High), [true; 3]);
+        assert_eq!(drawn(&mut app, camera, Low), [false; 3]);
+        assert_eq!(drawn(&mut app, camera, Medium), [true, false, false]);
+        assert_eq!(drawn(&mut app, camera, Ultra), [true; 3]);
+        assert!(app.world().resource::<PostProcessingSettings>().bloom.enabled);
+    }
 }

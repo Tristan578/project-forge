@@ -5000,7 +5000,7 @@
     },
     {
       "name": "set_quality_preset",
-      "description": "Set a rendering quality preset that adjusts MSAA, shadows, bloom, sharpening, and particle density all at once",
+      "description": "Set how much of the lights and effects of the scene is drawn. Low: no shadows, bloom, chromatic aberration or sharpening. Medium: shadows of directional lights only, no chromatic aberration or sharpening. High and ultra: all that the scene has turned on. The settings of the lights and effects stay as they are",
       "category": "rendering",
       "parameters": {
         "type": "object",
