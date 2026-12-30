@@ -90,6 +90,8 @@ forge.input.getAxis(action)        // -1 to 1 value
 ```typescript
 forge.physics.applyForce(entityId, fx, fy, fz)
 forge.physics.applyImpulse(entityId, fx, fy, fz)
+forge.physics.setVelocity(entityId, x, y, z)         // 0, 0, 0 stops it
+forge.physics.setAngularVelocity(entityId, x, y, z)  // radians per second
 forge.physics.isGrounded(entityId)  // boolean, synchronous — gate jumps on it
 ```
 

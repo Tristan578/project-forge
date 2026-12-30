@@ -35,6 +35,9 @@ interface EntityState {
   position: [number, number, number];
   rotation: [number, number, number];
   scale: [number, number, number];
+  /** Of a 3D body, as the engine reports it. */
+  velocity?: [number, number, number];
+  angularVelocity?: [number, number, number];
 }
 
 interface EntityInfo {
@@ -453,6 +456,25 @@ function runCallbacks<Args extends unknown[]>(callbacks: Map<string, (...args: A
   for (const callback of [...callbacks.values()]) runCallback(callback, name, ...args);
 }
 
+/** The objects a script gave a velocity to that are not in the game. Each is reported once. */
+const missingBodies: Set<string> = new Set();
+
+/** Queue a velocity for a 3D body. */
+function setBodyVelocity(scriptId: string, name: string, cmd: string, eid: string, velocity: [number, number, number]) {
+  const wrong = velocity.findIndex((value) => !Number.isFinite(value));
+  if (wrong >= 0) throw new Error(`forge.physics.${name}: ${'xyz'[wrong]} must be a finite number, got ${velocity[wrong]}`);
+  // Not an error: another script may have destroyed the object, and the rest of this one still has to run.
+  if (!Object.hasOwn(entityStates, eid) && !Object.hasOwn(entityInfos, eid) && !missingBodies.has(eid)) {
+    missingBodies.add(eid);
+    (self as unknown as Worker).postMessage({
+      type: 'log', level: 'warn', entityId: scriptId, message: `forge.physics.${name}: there is no object "${eid}" with physics in the game.`,
+    });
+  }
+  pendingCommands.push({ cmd, entityId: eid, velocity });
+}
+
+const toXyz = (v?: [number, number, number]) => (v ? { x: v[0], y: v[1], z: v[2] } : null);
+
 /**
  * The next id `forge.spawn` will hand to a script AND put on the wire.
  *
@@ -678,6 +700,15 @@ function buildForgeApi(scriptEntityId: string) {
       applyImpulse: (eid: string, fx: number, fy: number, fz: number) => {
         pendingCommands.push({ cmd: 'apply_force', entityId: eid, force: [fx, fy, fz], isImpulse: true });
       },
+      setVelocity: (eid: string, x: number, y: number, z: number) => {
+        setBodyVelocity(scriptEntityId, 'setVelocity', 'set_linear_velocity', eid, [x, y, z]);
+      },
+      /** Radians per second. */
+      setAngularVelocity: (eid: string, x: number, y: number, z: number) => {
+        setBodyVelocity(scriptEntityId, 'setAngularVelocity', 'set_angular_velocity', eid, [x, y, z]);
+      },
+      getVelocity: (eid: string) => toXyz(entityStates[eid]?.velocity),
+      getAngularVelocity: (eid: string) => toXyz(entityStates[eid]?.angularVelocity),
       /**
        * Whether the engine's kinematic character controller last reported this
        * entity as standing on something (PF-1214).
@@ -1685,6 +1716,7 @@ self.onmessage = (e: MessageEvent) => {
       physics2dVelocities = msg.physics2dVelocities ?? {};
       groundedStates = msg.groundedStates ?? {};
       prevEntityStates = {};
+      missingBodies.clear();
       // Main thread passes touch capability so the worker doesn't need navigator access
       isTouchDeviceFlag = typeof msg.isTouchDevice === 'boolean' ? msg.isTouchDevice : false;
       // Localization bundles + the locale forge.i18n should resolve against.

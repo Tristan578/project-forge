@@ -162,6 +162,16 @@ describe('scripts of a published game', () => {
     expect(worker().posted.at(-1)).toMatchObject({ type: 'GAME_EVENT', eventName: 'coin', sourceEntityId: 'cam' });
   });
 
+  it('set the speed of a 3D object, and read what the engine reports (#10816)', async () => {
+    const { tick } = await playing();
+    worker().say({ type: 'commands', commands: ['set_linear_velocity', 'set_angular_velocity'].map((cmd) => ({ cmd, entityId: 'hero', velocity: [0, 0, 5] })) });
+    for (const command of ['set_linear_velocity', 'set_angular_velocity']) expect(sent(command)).toEqual([{ entityId: 'hero', velocity: [0, 0, 5] }]);
+
+    tick({ hero: { ...at(0), velocity: [0, 0, 5], angularVelocity: [0, 1, 0] } });
+    const { entitiesDelta } = worker().posted.findLast(({ type }) => type === 'tick') as unknown as { entitiesDelta: { changed: Record<string, unknown> } };
+    expect(entitiesDelta.changed.hero).toMatchObject({ velocity: [0, 0, 5], angularVelocity: [0, 1, 0] });
+  });
+
   it('move things, change the camera, and show their HUD and the win message', async () => {
     const { scripts } = await playing();
     worker().say({ type: 'commands', commands: [{ cmd: 'set_visibility', entityId: 'hero', visible: false }, { cmd: 'load_scene', json: '{}' }] });

@@ -679,21 +679,77 @@ describe('scriptWorker', () => {
     );
   });
 
-  // `forge.physics.setVelocity` is GONE, along with six other methods whose
-  // command the engine never armed (#9284). This asserts the removal rather
-  // than deleting the case: while the method existed it pushed a command the
-  // engine discarded, so a script calling it got no error and no effect, and
-  // this test reported that as working. Calling it now throws a TypeError the
-  // author can actually see.
-  it('forge.physics.setVelocity no longer exists — it had no engine arm', async () => {
+  // ─── forge.physics velocity (#10816) ─────────────────────────
+
+  const crate = { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+  const crateInfo = { name: 'Crate', type: 'cube', colliderRadius: 0.5 };
+  const posted = (type: string) => mockPostMessage.mock.calls.map(([message]) => message).filter((message) => message?.type === type);
+
+  it('forge.physics sets the velocity and the angular velocity of a 3D body', async () => {
     const handler = await setupWorker();
-    const code = 'function onStart() { forge.physics.setVelocity("e1", 10, 0, 0); }';
+    const code = `function onStart() {
+      forge.physics.setVelocity("e1", 10, 0, -2.5);
+      forge.physics.setAngularVelocity("e1", 0, 3, 0);
+    }`;
+    await handler(initMsg([{ entityId: 'e1', enabled: true, source: code }], { entityInfos: { e1: crateInfo } }));
 
-    await handler(initMsg([{ entityId: 'e1', enabled: true, source: code }]));
+    expect(posted('commands').flatMap(({ commands }) => commands)).toEqual([
+      { cmd: 'set_linear_velocity', entityId: 'e1', velocity: [10, 0, -2.5] },
+      { cmd: 'set_angular_velocity', entityId: 'e1', velocity: [0, 3, 0] },
+    ]);
+    expect(posted('log')).toEqual([]);
+  });
 
-    const cmdMsg = mockPostMessage.mock.calls.find((c) => c[0]?.type === 'commands');
-    const commands = (cmdMsg?.[0]?.commands ?? []) as Array<{ cmd: string }>;
-    expect(commands.some((c) => c.cmd === 'set_velocity')).toBe(false);
+  it.each([
+    ['setVelocity', '1, NaN, 0', 'forge.physics.setVelocity: y must be a finite number, got NaN'],
+    ['setAngularVelocity', '1, 0', 'forge.physics.setAngularVelocity: z must be a finite number, got undefined'],
+  ])('forge.physics.%s refuses (%s)', async (name, args, message) => {
+    const handler = await setupWorker();
+    await handler(initMsg(
+      [{ entityId: 'e1', enabled: true, source: `function onStart() { forge.physics.${name}("e1", ${args}); }` }],
+      { entityInfos: { e1: crateInfo } },
+    ));
+
+    expect(posted('error')).toEqual([expect.objectContaining({ entityId: 'e1', message: expect.stringContaining(message) })]);
+    expect(posted('commands').flatMap(({ commands }) => commands)).toEqual([]);
+  });
+
+  it('forge.physics names an object that is not in the game once, and the script goes on', async () => {
+    const handler = await setupWorker();
+    const code = `function onUpdate() {
+      forge.physics.setVelocity("gone", 0, 0, 0);
+      forge.physics.setVelocity("constructor", 0, 0, 0);
+      forge.log("still here");
+    }`;
+    await handler(initMsg([{ entityId: 'e1', enabled: true, source: code }], { entityInfos: { e1: crateInfo } }));
+    for (let i = 0; i < 2; i++) await handler({ data: { type: 'tick', dt: 0.016, elapsed: 0.016, entities: { e1: crate } } });
+
+    expect(posted('log').filter(({ level }) => level === 'warn')).toEqual(['gone', 'constructor'].map((id) => ({
+      type: 'log', level: 'warn', entityId: 'e1', message: `forge.physics.setVelocity: there is no object "${id}" with physics in the game.`,
+    })));
+    expect(posted('log').filter(({ message }) => message === 'still here')).toHaveLength(2);
+  });
+
+  it('forge.physics reads the velocity that the engine reports, through deltas', async () => {
+    const handler = await setupWorker();
+    const code = `function onUpdate() {
+      forge.log(JSON.stringify([forge.physics.getVelocity("e1"), forge.physics.getAngularVelocity("e1"), forge.physics.getVelocity("gone")]));
+    }`;
+    await handler(initMsg([{ entityId: 'e1', enabled: true, source: code }], { entityInfos: { e1: crateInfo } }));
+    const frame = (isKeyframe: boolean, e1: Record<string, unknown>) =>
+      handler({ data: { type: 'tick', dt: 0.016, elapsed: 0.016, entitiesDelta: { changed: { e1 }, removed: [], isKeyframe } } });
+
+    await frame(true, { ...crate, velocity: [1, 2, 3], angularVelocity: [0, 4, 0] });
+    // Half a turn in one frame, which an estimate from the rotation would get wrong.
+    await frame(false, { velocity: [0, -9, 0], rotation: [0, 3, 0] });
+    // `DeltaSerializer` says so when the object has no 3D body any more.
+    await frame(false, { velocity: undefined, angularVelocity: undefined });
+
+    expect(posted('log').map(({ message }) => JSON.parse(message))).toEqual([
+      [{ x: 1, y: 2, z: 3 }, { x: 0, y: 4, z: 0 }, null],
+      [{ x: 0, y: -9, z: 0 }, { x: 0, y: 4, z: 0 }, null],
+      [null, null, null],
+    ]);
   });
 
   it('forge.physics.getContacts finds nearby entities', async () => {

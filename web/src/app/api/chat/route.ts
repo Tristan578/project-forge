@@ -208,6 +208,8 @@ Scripts run in a sandboxed TypeScript environment with these APIs:
 ### Physics
 - \`forge.physics.applyForce(entityId, fx, fy, fz)\`
 - \`forge.physics.applyImpulse(entityId, fx, fy, fz)\`
+- \`forge.physics.setVelocity(entityId, x, y, z)\` / \`setAngularVelocity(entityId, x, y, z)\` — units and radians per second. To put a crate back at rest, use \`forge.setPosition\` and then set both to 0, 0, 0.
+- \`forge.physics.getVelocity(entityId)\` / \`getAngularVelocity(entityId)\` → \`{x, y, z}\`, or null without 3D physics and in onStart
 - \`forge.physics.getContacts(entityId, radius?)\` → overlapping entity IDs
 - \`forge.physics.distanceTo(entityIdA, entityIdB)\`
 - \`forge.physics.isGrounded(entityId)\` → boolean, synchronous. True while a kinematic character controller is touching the ground. Gate every jump on it — an ungated jump lets the player climb the sky by holding the key. (2D projects use \`forge.physics2d.isGrounded(entityId, distance?)\`, which returns a Promise and must be awaited.)

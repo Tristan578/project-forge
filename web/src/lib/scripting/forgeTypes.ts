@@ -98,6 +98,14 @@ declare namespace forge {
     function applyForce(entityId: string, fx: number, fy: number, fz: number): void;
     /** Apply an instant impulse */
     function applyImpulse(entityId: string, fx: number, fy: number, fz: number): void;
+    /** Set the velocity (units per second). 0, 0, 0 stops the object. Has no effect on a fixed body. */
+    function setVelocity(entityId: string, x: number, y: number, z: number): void;
+    /** Set the angular velocity around each axis (radians per second) */
+    function setAngularVelocity(entityId: string, x: number, y: number, z: number): void;
+    /** Get the velocity of the last frame, or null for an object without 3D physics. Not known yet in onStart. */
+    function getVelocity(entityId: string): { x: number; y: number; z: number } | null;
+    /** Get the angular velocity of the last frame (radians per second), or null like getVelocity */
+    function getAngularVelocity(entityId: string): { x: number; y: number; z: number } | null;
     /**
      * Whether the kinematic character controller last reported this entity
      * standing on something. False for an entity with no character controller.

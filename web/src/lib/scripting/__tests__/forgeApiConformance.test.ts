@@ -117,7 +117,7 @@ function collectSources(): { label: string; text: string }[] {
   // (forge.*)" section — a separate list, maintained separately, telling a
   // separate model what it may call. It was outside this gate and had gone
   // stale in exactly the way the executor prompt had: it offered
-  // `forge.physics.setVelocity`, a method with no engine arm behind it.
+  // `forge.physics.setVelocity`, a method with no engine arm behind it then.
   //
   // Read as TEXT rather than imported. The check is textual either way, and
   // importing a Next.js route handler would pull its whole server dependency
