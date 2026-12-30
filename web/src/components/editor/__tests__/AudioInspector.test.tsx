@@ -2,10 +2,13 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@/test/utils/componentTestUtils';
+import { act, render, screen, cleanup, fireEvent } from '@/test/utils/componentTestUtils';
 import { AudioInspector } from '../AudioInspector';
 import { ClipEditor } from '../ClipEditor';
 import { StrictMode } from 'react';
+import { audioManager } from '@/lib/audio/audioManager';
+import { registerImportedAudioAsset, resetEntityAudioGraph } from '@/lib/audio/entityAudioGraph';
+import type { AudioClipDocument } from '@/lib/audio/audioClipDocument';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -513,7 +516,7 @@ const AUDIO_ASSET = {
   source: { type: 'upload' as const, filename: 'beep.wav' },
 };
 
-function mockWithClip() {
+function mockWithClip(audio: Record<string, unknown> = {}, actions: Record<string, unknown> = {}) {
   mockEditorStore({
     entityAudio: {
       'ent-1': {
@@ -526,18 +529,20 @@ function mockWithClip() {
         refDistance: 1,
         rolloffFactor: 1,
         autoplay: false,
+        ...audio,
       },
     },
     assetRegistry: { 'aud-1': AUDIO_ASSET },
     audioBuses: [{ name: 'master', volume: 1 }, { name: 'sfx', volume: 1 }],
+    ...actions,
   });
 }
 
-describe('Standalone clip editing prototype (audio.FR-1.OP-02)', () => {
+describe('Clip editing (audio.FR-1.OP-02)', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => cleanup());
 
-  it('does not offer clip edits in the inspector before persistence and playback are connected (#9936)', () => {
+  it('does not offer clip edits in the inspector for a sound that is not decoded', () => {
     mockWithClip();
     render(<AudioInspector />);
     expect(screen.queryByLabelText('Trim start')).not.toBeInTheDocument();
@@ -691,4 +696,102 @@ describe('Standalone clip editing prototype (audio.FR-1.OP-02)', () => {
     expect(screen.getByRole('button', { name: 'Undo clip edit' })).toBeDisabled();
   });
 
+  describe('in the inspector (#10010)', () => {
+    const samples = new Float32Array(48000).fill(0.5);
+    const decoded = {
+      duration: 1, sampleRate: 48000, length: 48000, numberOfChannels: 1, getChannelData: () => samples,
+    } as unknown as AudioBuffer;
+    const buffers = (audioManager as unknown as { buffers: Map<string, AudioBuffer> }).buffers;
+    const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+    const undo = () => screen.getByRole('button', { name: 'Undo clip edit' });
+
+    beforeEach(() => { buffers.set('aud-1', decoded); });
+    afterEach(() => {
+      cleanup();
+      buffers.clear();
+      resetEntityAudioGraph();
+    });
+
+    /** The inspector over an engine that answers like the real one, with the last clip it was sent. */
+    function renderWithEngine() {
+      const setAudio = vi.fn();
+      const answer = (clip?: AudioClipDocument) => {
+        mockWithClip(clip ? { clip: { ...clip } } : {}, { setAudio });
+        view.rerender(<AudioInspector />);
+      };
+      mockWithClip({}, { setAudio });
+      const view = render(<AudioInspector />);
+      const sent = () => setAudio.mock.calls.map(([, { clip }]) => clip as AudioClipDocument);
+      return { setAudio, answer, sent };
+    }
+
+    it('sends every edit, undo and redo to the engine, and the source file stays out of it', () => {
+      const { setAudio, answer, sent } = renderWithEngine();
+      commitField(field('Trim end'), '0.5');
+      answer(sent().at(-1));
+      commitField(field('Gain'), '-6');
+      answer(sent().at(-1));
+      expect(setAudio).toHaveBeenLastCalledWith('ent-1', { clip: expect.objectContaining({
+        sourceAssetId: 'aud-1', trimStartSec: 0, trimEndSec: 0.5, gainDb: -6,
+      }) });
+
+      fireEvent.click(undo());
+      answer(sent().at(-1));
+      expect([field('Gain').value, field('Trim end').value]).toEqual(['0', '0.5']);
+      fireEvent.click(screen.getByRole('button', { name: 'Redo clip edit' }));
+      expect(sent().map(({ trimEndSec, gainDb }) => [trimEndSec, gainDb])).toEqual([[0.5, 0], [0.5, -6], [0.5, 0], [0.5, -6]]);
+      expect(samples.every((sample) => sample === 0.5)).toBe(true);
+    });
+
+    it('sends nothing for a value that is refused', () => {
+      const { setAudio } = renderWithEngine();
+      commitField(field('Trim end'), '3');
+      expect(screen.getByRole('alert')).toHaveTextContent('Trim end cannot exceed the clip length.');
+      expect(setAudio).not.toHaveBeenCalled();
+    });
+
+    it('a late answer does not take back a newer edit', () => {
+      const { answer, sent } = renderWithEngine();
+      commitField(field('Trim end'), '0.5');
+      commitField(field('Gain'), '-6');
+      answer(sent()[0]);
+      expect(field('Gain').value).toBe('-6');
+      answer(sent()[1]);
+      fireEvent.click(undo());
+      expect(field('Gain').value).toBe('0');
+    });
+
+    it('shows what the Undo of the editor or a loaded scene brings back', () => {
+      const { answer, sent } = renderWithEngine();
+      commitField(field('Trim end'), '0.5');
+      answer(sent()[0]);
+      commitField(field('Gain'), '-6');
+      answer(sent()[1]);
+      // The Undo of the editor, twice.
+      answer(sent()[0]);
+      expect([field('Gain').value, field('Trim end').value]).toEqual(['0', '0.5']);
+      expect(undo()).toBeDisabled();
+      answer();
+      expect(field('Trim end').value).toBe('1');
+
+      answer({ ...sent()[1], fadeInSec: 0.25 });
+      expect([field('Gain').value, field('Fade in').value]).toEqual(['-6', '0.25']);
+    });
+
+    it('appears when a new sound is decoded, also when the object knows it by name', async () => {
+      buffers.clear();
+      mockWithClip({ assetId: 'beep.wav' });
+      render(<AudioInspector />);
+      expect(screen.queryByLabelText('Trim start')).not.toBeInTheDocument();
+
+      const context = vi.spyOn(audioManager, 'ensureContext')
+        .mockReturnValue({ decodeAudioData: async () => decoded } as unknown as AudioContext);
+      registerImportedAudioAsset('aud-1', 'beep.wav');
+      await act(() => audioManager.loadBuffer('aud-1', new ArrayBuffer(8)));
+      context.mockRestore();
+      expect(field('Trim end').value).toBe('1');
+      act(() => audioManager.releaseBuffer('aud-1'));
+      expect(screen.queryByLabelText('Trim start')).not.toBeInTheDocument();
+    });
+  });
 });

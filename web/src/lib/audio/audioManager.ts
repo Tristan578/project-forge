@@ -121,6 +121,7 @@ class AudioManager {
   private ctx: AudioContext | null = null;
   private instances: Map<string, AudioInstance> = new Map();
   private buffers: Map<string, AudioBuffer> = new Map();
+  private bufferListeners = new Set<() => void>();
   private buses: Map<string, BusState> = new Map();
   private irBuffers: Map<number, AudioBuffer> = new Map();
   /** `output` is the last node before the bus. */
@@ -234,6 +235,7 @@ class AudioManager {
     try {
       const buffer = await ctx.decodeAudioData(data);
       this.buffers.set(assetId, buffer);
+      this.bufferListeners.forEach((listener) => listener());
     } catch (err) {
       console.error(`[AudioManager] Failed to decode audio ${assetId}:`, err);
       throw err;
@@ -247,6 +249,12 @@ class AudioManager {
   getBuffer(assetId: string): AudioBuffer | undefined {
     return this.buffers.get(assetId);
   }
+
+  /** Report when `getBuffer` may answer something else. Returns how to stop that. */
+  onBuffersChanged = (listener: () => void): (() => void) => {
+    this.bufferListeners.add(listener);
+    return () => { this.bufferListeners.delete(listener); };
+  };
 
   /**
    * Create an audio instance for an entity.
@@ -619,6 +627,7 @@ class AudioManager {
    */
   releaseBuffer(assetId: string): void {
     this.buffers.delete(assetId);
+    this.bufferListeners.forEach((listener) => listener());
   }
 
   /**

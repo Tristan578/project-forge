@@ -1,7 +1,7 @@
 ---
 lastVerified: 2026-03-15
 relatedCommands: [set_audio, play_audio, stop_audio, pause_audio, update_audio_bus, create_audio_bus, delete_audio_bus, set_bus_effects, audio_add_layer, audio_crossfade, remove_audio]
-relatedFiles: [web/src/stores/slices/audioSlice.ts, engine/src/core/commands/audio.rs, engine/src/bridge/audio.rs, engine/src/core/audio.rs, web/src/lib/audio/audioManager.ts]
+relatedFiles: [web/src/stores/slices/audioSlice.ts, engine/src/core/commands/audio.rs, engine/src/bridge/audio.rs, engine/src/core/audio.rs, web/src/lib/audio/audioManager.ts, web/src/lib/audio/audioClipDocument.ts, web/src/components/editor/ClipEditor.tsx]
 ---
 
 # Audio
@@ -46,6 +46,11 @@ Audio in SpawnForge works via the Web Audio API. Each entity can have an audio s
 | Ref Distance | > 0 | Distance at full volume (spatial) |
 | Max Distance | > 0 | Distance where sound is silent (spatial) |
 | Rolloff Factor | > 0 | How quickly sound fades with distance |
+
+## Trim and Fade
+Open **Trim and fade** in the **Audio** section to change how the sound of one object plays: where it starts and ends, how loud it is (-60 to +24 dB), and how it fades in and out. The loop points count while **Loop** is on. A fade is part of the clip, so a loop over all of it repeats the fade; to hear a fade in only once, set the loop start behind it.
+
+The sound file itself never changes, and other objects with the same file keep playing all of it. Another file on the object starts without an edit. The edit is saved with the scene.
 
 ## Playback Control
 ```json
