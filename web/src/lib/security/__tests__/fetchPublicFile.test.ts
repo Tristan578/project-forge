@@ -47,11 +47,11 @@ vi.mock('node:https', async (importOriginal) => {
 import { fetchPublicFile, isPublicAddress } from '../fetchPublicFile';
 
 const PUBLIC = '93.184.216.34';
-const answers: Record<string, (response: http.ServerResponse) => void> = {};
+const answers = new Map<string, (response: http.ServerResponse) => void>();
 const requests: http.IncomingMessage[] = [];
 const server = http.createServer((request, response) => {
   requests.push(request);
-  const answer = answers[request.url!];
+  const answer = answers.get(request.url!);
   if (answer) answer(response);
   else response.writeHead(404).end();
 });
@@ -79,9 +79,9 @@ beforeEach(() => {
   names.asked.length = 0;
   requests.length = 0;
   names.table = { 'art.example': [[PUBLIC]], 'cdn.example': [[PUBLIC, '2606:2800:220:1::1']] };
-  for (const key of Object.keys(answers)) delete answers[key];
-  answers['/art.example/hero.png'] = png;
-  answers['/cdn.example/hero.png'] = png;
+  answers.clear();
+  answers.set('/art.example/hero.png', png);
+  answers.set('/cdn.example/hero.png', png);
 });
 
 describe('fetchPublicFile', () => {
@@ -120,14 +120,14 @@ describe('fetchPublicFile', () => {
 
   it('refuses a name when only one of its addresses is inside', async () => {
     names.table['mixed.example'] = [[PUBLIC, '10.0.0.5']];
-    answers['/mixed.example/hero.png'] = png;
+    answers.set('/mixed.example/hero.png', png);
     await expect(get('https://mixed.example/hero.png')).resolves.toMatch(REFUSED);
     expect(requests).toHaveLength(0);
   });
 
   it('connects to the address that was checked, also when the name changes right after', async () => {
     names.table['rebind.example'] = [[PUBLIC], ['127.0.0.1']];
-    answers['/rebind.example/hero.png'] = png;
+    answers.set('/rebind.example/hero.png', png);
     await get('https://rebind.example/hero.png');
     expect(names.asked).toEqual(['rebind.example']);
     expect(net.connectedTo).toEqual([PUBLIC]);
@@ -141,9 +141,9 @@ describe('fetchPublicFile', () => {
   });
 
   it('follows a redirect to a public file', async () => {
-    answers['/art.example/old'] = redirect('https://cdn.example/hero.png');
+    answers.set('/art.example/old', redirect('https://cdn.example/hero.png'));
     expect(await get('https://art.example/old')).toBe('picture');
-    answers['/art.example/near'] = redirect('/hero.png');
+    answers.set('/art.example/near', redirect('/hero.png'));
     expect(await get('https://art.example/near')).toBe('picture');
   });
 
@@ -152,51 +152,51 @@ describe('fetchPublicFile', () => {
     'https://art.example:22/', 'file:///etc/passwd',
   ])('refuses a redirect to %s', async (location) => {
     names.table['inside.example'] = [['10.0.0.5']];
-    answers['/art.example/old'] = redirect(location);
+    answers.set('/art.example/old', redirect(location));
     await expect(get('https://art.example/old')).resolves.toMatch(REFUSED);
     expect(requests).toHaveLength(1);
   });
 
   it('checks a name again after a redirect to it', async () => {
     names.table['turn.example'] = [[PUBLIC], ['127.0.0.1']];
-    answers['/turn.example/hero.png'] = redirect('https://turn.example/again');
+    answers.set('/turn.example/hero.png', redirect('https://turn.example/again'));
     await expect(get('https://turn.example/hero.png')).resolves.toMatch(REFUSED);
     expect(requests).toHaveLength(1);
   });
 
   it('gives up on redirects without end', async () => {
-    answers['/art.example/loop'] = redirect('/loop');
+    answers.set('/art.example/loop', redirect('/loop'));
     await expect(get('https://art.example/loop')).resolves.toMatch(REFUSED);
     expect(requests).toHaveLength(4);
   });
 
   it('stops at the size limit, whether the server states the size or not', async () => {
-    answers['/art.example/stated'] = (response) =>
-      response.writeHead(200, { 'content-type': 'image/png', 'content-length': 5000 }).flushHeaders();
-    answers['/art.example/endless'] = (response) => {
+    answers.set('/art.example/stated', (response) =>
+      response.writeHead(200, { 'content-type': 'image/png', 'content-length': 5000 }).flushHeaders());
+    answers.set('/art.example/endless', (response) => {
       response.writeHead(200, { 'content-type': 'image/png' });
       const more = setInterval(() => response.write(Buffer.alloc(600)), 1);
       response.on('close', () => clearInterval(more));
-    };
+    });
     for (const name of ['stated', 'endless']) await expect(get(`https://art.example/${name}`)).resolves.toMatch(/too large/);
   });
 
   it('stops at the time limit, before and in the middle of an answer', async () => {
-    answers['/art.example/silent'] = () => {};
-    answers['/art.example/slow'] = (response) => {
+    answers.set('/art.example/silent', () => {});
+    answers.set('/art.example/slow', (response) => {
       response.writeHead(200, { 'content-type': 'image/png' });
       response.write('p');
-    };
+    });
     for (const name of ['silent', 'slow']) {
       await expect(get(`https://art.example/${name}`, { timeoutMs: 100 })).resolves.toMatch(/took too long/);
     }
   });
 
   it('takes only the kinds of file that were asked for, not packed', async () => {
-    answers['/art.example/page'] = (response) => response.writeHead(200, { 'content-type': 'text/html' }).end('<html>');
+    answers.set('/art.example/page', (response) => response.writeHead(200, { 'content-type': 'text/html' }).end('<html>'));
     await expect(get('https://art.example/page')).resolves.toMatch(/right kind/);
-    answers['/art.example/packed'] = (response) =>
-      response.writeHead(200, { 'content-type': 'image/png', 'content-encoding': 'gzip' }).end('x');
+    answers.set('/art.example/packed', (response) =>
+      response.writeHead(200, { 'content-type': 'image/png', 'content-encoding': 'gzip' }).end('x'));
     await expect(get('https://art.example/packed')).resolves.toMatch(REFUSED);
     await expect(get('https://art.example/none')).resolves.toMatch(REFUSED);
   });
