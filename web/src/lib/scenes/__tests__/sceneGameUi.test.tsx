@@ -170,15 +170,11 @@ describe('saving and reopening', () => {
     expect(showPersistentError).not.toHaveBeenCalled();
   });
 
-  it('puts a change made only in the UI into the recovery copy, but not while the game runs', () => {
+  it('puts a change made only in the UI into the recovery copy, also while the game runs', () => {
     useEditorStore.setState({ projectId: 'p1', sceneModified: true, engineMode: 'play' });
     ui().createScreen('HUD');
-    save();
-    expect(idb).not.toHaveBeenCalled();
-
-    useEditorStore.setState({ sceneModified: true, engineMode: 'edit' });
     const json = save('Level 1');
-    useEditorStore.setState({ projectId: null });
+    useEditorStore.setState({ projectId: null, engineMode: 'edit' });
     expect(idb).toHaveBeenCalledTimes(1);
     expect(idb.mock.calls[0][0]).toBe('forge:autosave:p1');
     expect(JSON.parse(idb.mock.calls[0][1])).toMatchObject({ sceneJson: json, sceneName: 'Level 1' });

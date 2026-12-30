@@ -1,6 +1,6 @@
 'use client';
 
-import { useUIBuilderStore, type ButtonAction, type UIWidget, type WidgetConstraints } from '@/stores/uiBuilderStore';
+import { useUIBuilderStore, type ButtonAction, type DataBinding, type UIWidget, type WidgetConstraints } from '@/stores/uiBuilderStore';
 import { DataBindingEditor } from './DataBindingEditor';
 
 const EMPTY_CONSTRAINTS: WidgetConstraints = {
@@ -300,7 +300,8 @@ export function WidgetPropertyPanel() {
             <label className="block">
               <span className="text-zinc-400">Content</span>
               <textarea
-                value={widget.config.content}
+                // The assistant used to put a binding in place of the text.
+                value={typeof widget.config.content === 'string' ? widget.config.content : `{{${(widget.config.content as Partial<DataBinding> | null)?.stateKey ?? ''}}}`}
                 onChange={(e) => handleConfigChange('content', e.target.value)}
                 className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300 h-20"
                 placeholder="Use {{variableName}} for bindings"

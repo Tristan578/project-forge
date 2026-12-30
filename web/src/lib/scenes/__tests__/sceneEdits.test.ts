@@ -213,14 +213,16 @@ describe('the automatic export', () => {
     expect(exported()).toBe(1);
   });
 
-  it('runs after the game for an edit made just before it', () => {
+  it('runs while the game runs for an edit made just before it, also when a project has just been opened', () => {
     open();
-    later();
     content = 'Edited';
     editor().updateTransform('a', 'position', [1, 0, 0]);
     event('ENGINE_MODE_CHANGED', { mode: 'play' });
-    later();
     expect(copies()).toEqual([]);
+    later();
+    expect(copies()).toEqual(['Edited']);
+    // The project in the cloud still lacks it.
+    expect(marks()).toEqual({ scene: false, cloud: true });
     event('ENGINE_MODE_CHANGED', { mode: 'edit' });
     later();
     expect(copies()).toEqual(['Edited']);

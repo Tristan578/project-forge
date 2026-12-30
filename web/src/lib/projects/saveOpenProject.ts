@@ -4,6 +4,7 @@ import { isSceneExportResponseFor, newSceneExportRequestId, SCENE_EXPORTED_EVENT
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
 import { rememberAddedSets } from '@/lib/scenes/projectSet';
+import { dropRecoveryCopy } from '@/lib/storage/autoSave';
 import { dismissToast, showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { applyPendingEdits } from '@/lib/workspace/pendingEdits';
 import { getCommandDispatcher, useEditorStore } from '@/stores/editorStore';
@@ -101,6 +102,10 @@ async function store(projectId: string, { json, name }: SceneExportedDetail, qui
       setLastCloudSave(result.savedAt);
       forgetAdded();
       if (result.isPartial) setCloudModified(true);
+      void dropRecoveryCopy(projectId, () => {
+        const { sceneModified, cloudModified } = useEditorStore.getState();
+        return sceneModified || cloudModified;
+      });
       dismissToast(CLOUD_SAVE_TOAST);
       if (result.message && !quiet) showPersistentInfo(result.message, { id: CLOUD_SAVE_TOAST });
     }

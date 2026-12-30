@@ -16,6 +16,7 @@ vi.mock('@/lib/storage/autoSave', () => ({ keepRecoveryCopy: vi.fn(), recoverySc
 vi.mock('@/lib/sceneFile', () => ({ saveAutoSave: vi.fn(), CURRENT_FORMAT_VERSION: 3 }));
 
 import { useEditorStore } from '@/stores/editorStore';
+import { recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { clearStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { buildTemplateSceneFile } from '@/lib/templates/templateSceneFile';
@@ -262,9 +263,13 @@ describe('template load lifecycle through engine events (checkpoint interactions
     saveProjectScenes(projectFixture('Outgoing scene'));
     const { checkpoint } = createCheckpoint(project, 'Before template changes');
 
+    // Without this the recovery copy of what is on the screen is never written (#10561).
+    expect(recoverySceneReplaced).toHaveBeenCalledOnce();
+
     const restored = await harness.store.getState().restoreCheckpoint(checkpoint.id);
 
     expect(restored).toBe(true);
+    expect(recoverySceneReplaced).toHaveBeenCalledTimes(2);
     expect(await templateResult).toEqual({
       success: false, error: 'Another scene was requested before this template finished loading.',
     });

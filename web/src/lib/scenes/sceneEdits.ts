@@ -70,15 +70,10 @@ export function scheduleSceneExport(restart = false): void {
     timer = null;
     isLoading = false;
     const state = useEditorStore.getState();
-    // Never the running game. `resumeSceneExport` asks again after it.
-    if (!state.autoSaveEnabled || state.engineMode !== 'edit') return;
+    // While the game runs too: a script that hangs can end the tab, and the engine answers with the author's scene.
+    if (!state.autoSaveEnabled) return;
     if (state.sceneModified || isRecoveryExportNeeded()) state.saveScene();
   }, DEBOUNCE_TRANSFORM_AUTOSAVE_MS);
-}
-
-/** The game has stopped, and an export that was due while it ran was skipped. */
-export function resumeSceneExport(): void {
-  if (useEditorStore.getState().sceneModified || isRecoveryExportNeeded()) scheduleSceneExport();
 }
 
 let isGameCommand = false;
