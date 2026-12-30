@@ -1195,6 +1195,66 @@ mod restore_scene_removal_tests {
     }
 
     #[test]
+    fn stop_puts_the_2d_gravity_of_the_author_back() {
+        use crate::core::physics_2d_sim::Gravity2d;
+        let mut app = running_app();
+        let gravity = |app: &App| app.world().resource::<Gravity2d>().y;
+        let set = |app: &mut App, y: f32| app.world_mut().resource_mut::<Gravity2d>().y = y;
+        set(&mut app, -4.0);
+        app.update();
+        switch(&mut app, EngineMode::Play);
+        set(&mut app, 3.0);
+        switch(&mut app, EngineMode::Paused);
+        switch(&mut app, EngineMode::Play);
+        assert_eq!(gravity(&app), 3.0, "Pause keeps the gravity of the game");
+        switch(&mut app, EngineMode::Edit);
+        assert_eq!(gravity(&app), -4.0);
+        set(&mut app, -2.0);
+        app.update();
+        assert_eq!(gravity(&app), -2.0, "the author can change it afterwards");
+    }
+
+    /// Bevy's own player moves the parts of an imported model, and they are not in the snapshot.
+    #[test]
+    fn an_imported_animation_stops_with_the_game_and_its_parts_go_back() {
+        use bevy::animation::AnimationTargetId;
+        let mut app = running_app();
+        let [walk, wave] = [0, 1].map(bevy::animation::graph::AnimationNodeIndex::new);
+        let bone = |app: &mut App, name: &str, x: f32| {
+            app.world_mut().spawn((Transform::from_xyz(x, 0.0, 0.0), AnimationTargetId::from_name(&Name::new(name.to_string())))).id()
+        };
+        let (arm, leg) = (bone(&mut app, "arm", 1.0), bone(&mut app, "leg", 2.0));
+        let still = app.world_mut().spawn(AnimationPlayer::default()).id();
+        let mut preview = AnimationPlayer::default();
+        preview.play(wave).seek_to(0.5);
+        let previewed = app.world_mut().spawn(preview).id();
+        app.update();
+
+        switch(&mut app, EngineMode::Play);
+        for player in [still, previewed] {
+            app.world_mut().get_mut::<AnimationPlayer>(player).unwrap().stop_all().play(walk);
+        }
+        let mut late = AnimationPlayer::default();
+        late.play(walk);
+        let late = app.world_mut().spawn(late).id();
+        for part in [arm, leg] {
+            app.world_mut().get_mut::<Transform>(part).unwrap().translation.x = 9.0;
+        }
+        app.world_mut().entity_mut(leg).despawn();
+        app.update();
+        assert!(app.world().get::<AnimationPlayer>(still).unwrap().is_playing_animation(walk));
+
+        switch(&mut app, EngineMode::Edit);
+        let playing = |player: Entity| -> Vec<_> {
+            app.world().get::<AnimationPlayer>(player).unwrap().playing_animations().map(|(node, _)| *node).collect()
+        };
+        assert_eq!(playing(still), []);
+        assert_eq!(playing(late), [], "a model that came during Play");
+        assert_eq!(playing(previewed), [wave], "what the author was watching goes on");
+        assert_eq!(app.world().get::<Transform>(arm).unwrap().translation.x, 1.0);
+    }
+
+    #[test]
     fn pause_keeps_the_state_of_the_game_and_stop_does_not() {
         use crate::core::game_components::GameComponentRuntime;
         let mut app = running_app();

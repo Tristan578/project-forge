@@ -1173,12 +1173,17 @@ fn a_scene_opened_during_play_becomes_the_authored_scene() {
     }
 }
 
-/// A Stop and a Play can be drained together. The restore is still queued then, so
-/// a new snapshot would hold what the game left.
+/// A Stop and a Play can be sent together. The restore is still queued then, so a new
+/// snapshot would hold what the game left, and nothing would take its bodies down (#10693).
 #[test]
-fn a_restart_in_one_frame_keeps_the_snapshot_and_stop_restores_the_buses() {
+fn a_play_after_a_stop_waits_for_the_next_update_and_stop_restores_the_buses() {
+    use super::engine_mode::ModeChangeRequest::{self, Pause, Play, Resume, Stop};
+    for (sent, now) in [(&[Stop, Play][..], 1), (&[Pause, Resume, Stop, Play, Stop], 3), (&[Play, Pause], 2), (&[], 0)] {
+        assert_eq!(ModeChangeRequest::for_this_update(sent), now, "{sent:?}");
+    }
     let body = bridge_system_body("core_systems.rs", "apply_mode_change_requests");
-    assert!(body.contains("if!restored{"));
+    assert!(body.contains("letnow=ModeChangeRequest::for_this_update(&pending.mode_change_requests);"));
+    assert!(body.contains("drain(..now)"));
     assert!(body.contains("*bus_config=snapshot.audio_buses.clone();"));
 }
 
@@ -1301,12 +1306,8 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "is not in the snapshot, so Stop does not undo it wherever it runs. A script can send it: #10693",
-        &["physics::apply_gravity2d_updates"],
-    ),
-    (
         "works on the parts and players of an imported model, which are not saved",
-        &["scene_io::apply_gltf_scene_spawn", "animation::register_gltf_animations", "animation::apply_animation_requests"],
+        &["scene_io::apply_gltf_scene_spawn", "animation::register_gltf_animations"],
     ),
     ("works on the vertex editor, which is closed during Play", &["edit_mode::apply_edit_mode_requests"]),
 ];
