@@ -622,6 +622,8 @@ export const jobStatusEnum = pgEnum('job_status', [
 
 export const generationTypeEnum = pgEnum('generation_type', [
   'model', 'texture', 'sfx', 'voice', 'skybox', 'music', 'sprite', 'sprite_sheet', 'tileset',
+  // Spelled as the browser's `GenerationType` has it, so no layer has to translate it.
+  'pixel-art',
 ]);
 
 export const generationJobs = pgTable(

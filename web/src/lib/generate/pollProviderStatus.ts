@@ -38,11 +38,9 @@ export const MUSIC_SYNC_TERMINAL_MESSAGE = withRetryGuidance(
 /**
  * Async generation types that have a status route and a `generation_jobs` row.
  *
- * `pixel-art` is intentionally EXCLUDED: it has no member in the
- * `generation_type` DB enum (its route asserts `type: 'pixel-art'` → 400), so
- * there is no `generation_jobs` row for a durable callback to finalize. Adding
- * it here would force an enum migration for zero benefit — pixel-art stays on
- * the client-poll path. Any new value added to this union MUST also (1) have a
+ * `pixel-art` is intentionally EXCLUDED: its route declares no `asyncJob`, so
+ * nothing enqueues a durable callback for it. Its row is finalized by the
+ * browser that polls it, also after a reload (#10327). Any new value added to this union MUST also (1) have a
  * `generation_type` enum member, (2) map in `ASYNC_TYPE_TO_DB_CAPABILITY`
  * below, and (3) be exercised by the parity test.
  */

@@ -127,6 +127,13 @@
       "when": 1798158312605,
       "tag": "0017_project_assets",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798640361727,
+      "tag": "0018_pixel_art_jobs",
+      "breakpoints": true
     }
   ]
 }
