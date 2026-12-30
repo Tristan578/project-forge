@@ -1879,6 +1879,58 @@
       "visibility": "public"
     },
     {
+      "name": "set_touch_controls",
+      "description": "Choose the stick and buttons that players see on a phone or tablet, in published and exported games. By default there is a stick when the game needs directions, and a button for each other input action that the game uses. Only the settings you give change; with none it reports the current ones. Saved with the scene.",
+      "category": "runtime",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "false: players get no controls on the screen"
+          },
+          "stick": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "none"
+            ],
+            "description": "Side of the stick; the buttons are on the other side. none: no stick"
+          },
+          "buttons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "description": "Names of the input actions that get a button, the most important first (see get_input_bindings)"
+          },
+          "automaticButtons": {
+            "type": "boolean",
+            "description": "true: drop the list in `buttons` and follow the actions that the game uses"
+          },
+          "size": {
+            "type": "number",
+            "minimum": 44,
+            "maximum": 96,
+            "description": "Size of a button in pixels (default 64). The stick is twice as large"
+          },
+          "opacity": {
+            "type": "number",
+            "minimum": 0.3,
+            "maximum": 1,
+            "description": "0.3 to 1 (default 1)"
+          }
+        },
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
       "name": "get_input_bindings",
       "description": "Get all current input action bindings and active preset, including any additional local players' maps under `players`",
       "category": "query",

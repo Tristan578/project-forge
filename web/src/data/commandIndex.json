@@ -1691,6 +1691,11 @@
       "requiredScope": "scene:write"
     },
     {
+      "name": "set_touch_controls",
+      "category": "runtime",
+      "requiredScope": "scene:write"
+    },
+    {
       "name": "set_ui_binding",
       "category": "ui",
       "requiredScope": "ui:write"

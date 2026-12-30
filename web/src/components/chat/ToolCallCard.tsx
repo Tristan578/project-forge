@@ -200,6 +200,7 @@ const TOOL_LABELS: Record<string, string> = {
   load_scene_with_transition: 'Load Scene',
   set_default_transition: 'Set Default Transition',
   set_completion_mode: 'Set Completion Mode',
+  set_touch_controls: 'Set Touch Controls',
   design_economy: 'Design Economy',
   generate_3d_model: 'Generate 3D Model',
   generate_3d_from_image: 'Generate 3D from Image',

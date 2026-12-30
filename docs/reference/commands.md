@@ -1,6 +1,6 @@
 # Command Reference
 
-Reference for all 383 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
+Reference for all 384 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
 
 > This file is auto-generated from `mcp-server/manifest/commands.json`.
 > Run `npx tsx docs/scripts/generate-reference.ts` to regenerate.
@@ -16,7 +16,7 @@ Reference for all 383 registered MCP commands. Registration does not imply that 
 - [Camera](#camera) (4 commands)
 - [History](#history) (2 commands)
 - [Query](#query) (18 commands)
-- [Runtime](#runtime) (15 commands)
+- [Runtime](#runtime) (16 commands)
 - [Asset](#asset) (5 commands)
 - [Scripting](#scripting) (15 commands)
 - [Audio](#audio) (38 commands)
@@ -2077,6 +2077,31 @@ Merge a built-in input preset into a player's bindings (additive; the preset's o
   "params": {
     "preset": "fps"
   }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `set_touch_controls`
+
+Choose the stick and buttons that players see on a phone or tablet, in published and exported games. By default there is a stick when the game needs directions, and a button for each other input action that the game uses. Only the settings you give change; with none it reports the current ones. Saved with the scene.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `enabled` | boolean | No | false: players get no controls on the screen |
+| `stick` | `"left"` \| `"right"` \| `"none"` | No | Side of the stick; the buttons are on the other side. none: no stick |
+| `buttons` | string[] | No | Names of the input actions that get a button, the most important first (see get_input_bindings) |
+| `automaticButtons` | boolean | No | true: drop the list in `buttons` and follow the actions that the game uses |
+| `size` | number | No | Size of a button in pixels (default 64). The stick is twice as large |
+| `opacity` | number | No | 0.3 to 1 (default 1) |
+
+**Example:**
+```json
+{
+  "command": "set_touch_controls",
+  "params": {}
 }
 ```
 
@@ -6139,7 +6164,7 @@ Create a new UI screen (menu or HUD) for the game. Screens belong to the project
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `name` | string | Yes | Screen name (e.g., 'HUD', 'Pause Menu') |
 | `preset` | `"blank"` \| `"hud"` \| `"main_menu"` \| `"pause_menu"` \| `"victory"` \| `"game_over"` \| `"inventory"` \| `"dialog"` | No | Optional screen preset with pre-built widgets |
 | `showOnStart` | boolean | No | Auto-show when Play mode starts |
@@ -6230,7 +6255,7 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `screenId` | string | Yes | Screen ID or name |
 | `name` | string | No |  |
 | `showOnStart` | boolean | No |  |
@@ -6273,7 +6298,7 @@ Add a widget to a UI screen
 | `anchor` | `"top_left"` \| `"top_center"` \| `"top_right"` \| `"center_left"` \| `"center"` \| `"center_right"` \| `"bottom_left"` \| `"bottom_center"` \| `"bottom_right"` | No |  |
 | `constraints` | object | No | Responsive layout constraints (ui.FR-1.OP-01). Pixel offsets from the anchor plus optional min/max pixel size bounds. Omitted sub-fields are preserved when updating an existing widget; bounds keep core actions tappable (e.g. 44px) from mobile to desktop. |
 | `parentWidgetId` | string | No | Parent widget ID for nesting |
-| `config` | object | No | Settings of the widget's type. Texts can name values of forge.state as {{score}}. text: content. button: label, action, one of {type:'show_screen'\|'hide_screen'\|'toggle_screen', screenId}, {type:'set_state', key, value}, {type:'call_function', functionName} (a script answers with forge.ui.onButton(functionName, callback)), {type:'scene_reset'} (starts the game again), {type:'none'}. progress_bar: min, max, direction, fillColor, trackColor, showLabel, labelFormat such as '{value}/{max}'. slider: min, max, step, orientation. toggle: onLabel, offLabel. grid: columns, rows, cellWidth, cellHeight, gap, cellTemplate (a widget; its texts name the fields of an entry). image: src (a data: address), fit, alt. To let a widget follow a value, use set_ui_binding. |
+| `config` | object | No | Settings of the widget's type. Texts can name values of forge.state as {{score}}. text: content. button: label, action, one of {type:'show_screen'|'hide_screen'|'toggle_screen', screenId}, {type:'set_state', key, value}, {type:'call_function', functionName} (a script answers with forge.ui.onButton(functionName, callback)), {type:'scene_reset'} (starts the game again), {type:'none'}. progress_bar: min, max, direction, fillColor, trackColor, showLabel, labelFormat such as '{value}/{max}'. slider: min, max, step, orientation. toggle: onLabel, offLabel. grid: columns, rows, cellWidth, cellHeight, gap, cellTemplate (a widget; its texts name the fields of an entry). image: src (a data: address), fit, alt. To let a widget follow a value, use set_ui_binding. |
 | `style` | object | No | Style overrides |
 
 **Example:**
