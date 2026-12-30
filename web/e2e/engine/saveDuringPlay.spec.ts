@@ -117,7 +117,7 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   expect(await stored(page)).toEqual(before);
   expect(await buses(page)).toEqual(mixer);
 
-  // Another scene, opened while the game runs, is what is saved and what Stop keeps.
+  // Another scene, opened while the game runs, ends the game (#10642). It is what is left and saved.
   const opened = structuredClone(before!);
   opened.entities = opened.entities.filter(({ name }) => name !== 'Vandal');
   opened.entities.find(({ name }) => name === 'Table')!.transform.position = [7, 2, 3];
@@ -127,7 +127,6 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   expect(await page.evaluate((json) => (window.__EDITOR_STORE as Store).getState().loadScene(json), JSON.stringify(opened))).toBe(true);
   await expect.poll(async () => (await names(page)).some((name) => name === 'Vandal' || name === 'Bullet'), soon).toBe(false);
   expect(await stored(page)).toEqual(opened);
-  await act(page, 'stop');
   await expect.poll(() => mode(page), soon).toBe('edit');
   expect(await stored(page)).toEqual(opened);
   expect((await buses(page)).find(({ name }) => name === 'music')?.volume).toBe(0.2);
