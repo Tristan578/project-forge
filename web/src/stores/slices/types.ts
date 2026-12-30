@@ -955,39 +955,7 @@ export interface DialogueTriggerData {
   oneShot: boolean;
 }
 
-// Mobile touch controls configuration
-export interface VirtualJoystickConfig {
-  position: 'bottom-left' | 'bottom-right';
-  size: number;
-  deadZone: number;
-  opacity: number;
-  mode: 'fixed' | 'floating';
-  actions: {
-    horizontal: string;
-    vertical: string | null;
-  };
-}
-
-export interface VirtualButtonConfig {
-  id: string;
-  action: string;
-  position: { x: number; y: number };
-  size: number;
-  icon: string;
-  label?: string;
-  opacity: number;
-}
-
-export interface MobileTouchConfig {
-  enabled: boolean;
-  autoDetect: boolean;
-  preset: string;
-  joystick: VirtualJoystickConfig | null;
-  lookJoystick?: VirtualJoystickConfig | null;
-  buttons: VirtualButtonConfig[];
-  preferredOrientation: 'any' | 'landscape' | 'portrait';
-  autoReduceQuality: boolean;
-}
+export type { MobileTouchConfig } from '@/lib/play/touchLayout';
 
 // Game camera modes. These strings ARE the engine's wire vocabulary —
 // `GameCameraMode::FLAT_MODES` in engine/src/core/game_camera.rs.

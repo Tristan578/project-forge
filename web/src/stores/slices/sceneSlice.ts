@@ -59,6 +59,7 @@ import {
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
+import { readTouchConfig, withTouchConfig, type MobileTouchConfig } from '@/lib/play/touchLayout';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
 import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
@@ -686,6 +687,7 @@ export type SceneSliceDeps = ScenePlayData & {
    * scene created in a 2D project is a 2D scene (#10227).
    */
   projectType: ProjectType;
+  mobileTouchConfig: MobileTouchConfig;
   setScript: (entityId: string, source: string, enabled: boolean, template?: string) => void;
   setInputPreset: (preset: 'fps' | 'platformer' | 'topdown' | 'racing') => void;
   addGameComponent: (entityId: string, component: GameComponentData) => void;
@@ -782,7 +784,7 @@ type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partia
 
 /** Replace the per-entity data with that of `scene`, which the engine now has instead of the last one. */
 function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
-  set((state) => ({ ...readPlayDataFromSceneData(scene), openedSceneCount: state.openedSceneCount + 1 }));
+  set((state) => ({ ...readPlayDataFromSceneData(scene), mobileTouchConfig: readTouchConfig(scene), openedSceneCount: state.openedSceneCount + 1 }));
 }
 
 let lastSetOutcome: SetOutcome = UNCHANGED;
@@ -1935,10 +1937,11 @@ export const createSceneSlice: StateCreator<
       // completion mode (#9998) is omitted by the engine for the same reason and
       // this read-back skips the SCENE_EXPORTED fold, so it is added here too.
       // So are the game UI (#10557) and the dialogue (#10562).
-      const captured = withDialogue(withGameUi(withCompletionMode(
+      // And the controls for phones (#10632).
+      const captured = withTouchConfig(withDialogue(withGameUi(withCompletionMode(
         withCheckpointPrefabData(await captureCheckpointScene(requestSceneExport)),
         get().sceneGraph.completionMode,
-      ), useUIBuilderStore.getState().serialize()), useDialogueStore.getState().dialogueTrees);
+      ), useUIBuilderStore.getState().serialize()), useDialogueStore.getState().dialogueTrees), get().mobileTouchConfig);
       if (!isCurrent()) throw new Error('The project or scene changed while capturing. Try again in the intended scene.');
       const project = saveCurrentSceneData(loadProjectScenes(projectId), captured);
       // A checkpoint is independent of the active save. Failure must not alter
@@ -2046,7 +2049,7 @@ export const createSceneSlice: StateCreator<
       // legacy default.
       const edits = commitEditsBeforeCapture();
       if (edits) await edits;
-      prior = withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode);
+      prior = withTouchConfig(withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode), get().mobileTouchConfig);
       if (!isCurrent()) throw new Error('The project changed while restoring. Try again in the intended project.');
       const plan = planCheckpointSet(result.project, projectSet);
       const { project } = plan;

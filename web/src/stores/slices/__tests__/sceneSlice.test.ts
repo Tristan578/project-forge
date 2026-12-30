@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createMockDispatch } from './sliceTestTemplate';
 import { createSceneTestStore } from './sceneSliceTestStore';
 import { setSceneDispatcher, hasDeferredSceneLoad, cancelDeferredSceneLoad } from '../sceneSlice';
+import { DEFAULT_TOUCH_CONFIG } from '@/lib/play/touchLayout';
 import { loadProjectScenes, saveProjectScenes } from '@/lib/scenes/sceneManager';
 import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
 import { takeStagedSceneAudio, clearStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
@@ -733,6 +734,13 @@ describe('sceneSlice', () => {
       store.getState().newScene();
 
       expect(takeStagedSceneCompletionMode()).toBeUndefined();
+    });
+
+    it('takes the controls for a phone from the scene that is opened, and forgets them with it (#10632)', () => {
+      store.getState().loadScene(JSON.stringify({ ...sceneFixture('S'), touchControls: { enabled: false, stick: 'right' } }));
+      expect(store.getState().mobileTouchConfig).toMatchObject({ enabled: false, stick: 'right', size: 64 });
+      store.getState().newScene();
+      expect(store.getState().mobileTouchConfig).toEqual(DEFAULT_TOUCH_CONFIG);
     });
 
     it('newScene stages the mode its caller asks the empty scene to open with', () => {

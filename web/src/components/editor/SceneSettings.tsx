@@ -2,7 +2,7 @@
 'use client';
 
 import { useCallback, useId, useRef, useState } from 'react';
-import { Sparkles, HelpCircle, Smartphone, Upload } from 'lucide-react';
+import { Sparkles, HelpCircle, Upload } from 'lucide-react';
 import { useEditorStore, type AmbientLightData, type EnvironmentData, type ColorGradingSectionData, type QualityPreset } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { GenerateSkyboxDialog } from './GenerateSkyboxDialog';
@@ -11,6 +11,7 @@ import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { linearToHex, hexToLinear } from '@/lib/colorUtils';
 import { BridgeToolsSection } from './BridgeToolsSection';
 import { CompletionModeSection } from './CompletionModeSection';
+import { MobileControlsSection } from './MobileControlsSection';
 
 /** Visible tab text, reused as the name of the tab's slider group. */
 const GRADING_SECTION_LABELS = {
@@ -53,9 +54,6 @@ export function SceneSettings() {
   const qualityPreset = useEditorStore((s) => s.qualityPreset);
   const qualityProfileCustom = useEditorStore((s) => s.qualityProfileCustom);
   const setQualityPreset = useEditorStore((s) => s.setQualityPreset);
-  const mobileTouchConfig = useEditorStore((s) => s.mobileTouchConfig);
-  const setMobileTouchConfig = useEditorStore((s) => s.setMobileTouchConfig);
-  const updateMobileTouchConfig = useEditorStore((s) => s.updateMobileTouchConfig);
   const setCustomSkybox = useEditorStore((s) => s.setCustomSkybox);
   const navigateDocs = useWorkspaceStore((s) => s.navigateDocs);
   const skyboxFileRef = useRef<HTMLInputElement>(null);
@@ -1172,125 +1170,7 @@ export function SceneSettings() {
         </div>
       </div>
 
-      {/* Mobile Controls */}
-      <div role="group" aria-labelledby={fieldId('mobile-heading')} className="border-t border-zinc-800 pt-4">
-        <h3 id={fieldId('mobile-heading')} className="mb-3 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-zinc-400">
-          <Smartphone size={12} />
-          Mobile Controls
-        </h3>
-
-        <div className="space-y-3">
-          {/* Enable toggle */}
-          <div className="flex items-center gap-2">
-            <label htmlFor={fieldId('mobile-enabled')} className="w-20 shrink-0 text-xs text-zinc-400">Enabled</label>
-            <input id={fieldId('mobile-enabled')} type="checkbox" checked={mobileTouchConfig.enabled}
-              onChange={(e) => updateMobileTouchConfig({ enabled: e.target.checked })}
-              className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 text-blue-500 focus:ring-1 focus:ring-blue-500 focus:ring-offset-0" />
-          </div>
-
-          {mobileTouchConfig.enabled && (
-            <>
-              {/* Preset dropdown */}
-              <div className="flex items-center gap-2">
-                <label htmlFor={fieldId('mobile-preset')} className="w-20 shrink-0 text-xs text-zinc-400">Preset</label>
-                <select id={fieldId('mobile-preset')} value={mobileTouchConfig.preset}
-                  onChange={(e) => {
-                    const preset = e.target.value;
-                    // Import getDefaultTouchPreset dynamically to avoid circular deps
-                    import('@/lib/export/touchControls').then(({ getDefaultTouchPreset }) => {
-                      const config = getDefaultTouchPreset(preset);
-                      setMobileTouchConfig(config);
-                    }).catch(() => {
-                      // If module doesn't exist yet, just update preset
-                      updateMobileTouchConfig({ preset });
-                    });
-                  }}
-                  className="flex-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
-                  <option value="platformer">Platformer</option>
-                  <option value="fps">FPS</option>
-                  <option value="topdown">Top Down</option>
-                  <option value="racing">Racing</option>
-                  <option value="puzzle">Puzzle</option>
-                  <option value="custom">Custom</option>
-                </select>
-              </div>
-
-              {/* Joystick section */}
-              {mobileTouchConfig.joystick && (
-                <>
-                  <div className="mt-2 text-xs font-semibold text-zinc-400">Joystick</div>
-                  <div className="flex items-center gap-2">
-                    <label htmlFor={fieldId('joystick-position')} className="w-20 shrink-0 text-xs text-zinc-400">Position</label>
-                    <select id={fieldId('joystick-position')} value={mobileTouchConfig.joystick.position}
-                      onChange={(e) => updateMobileTouchConfig({
-                        joystick: { ...mobileTouchConfig.joystick!, position: e.target.value as 'bottom-left' | 'bottom-right' },
-                      })}
-                      className="flex-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300 focus:border-blue-500 focus:outline-none">
-                      <option value="bottom-left">Bottom Left</option>
-                      <option value="bottom-right">Bottom Right</option>
-                    </select>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <label htmlFor={fieldId('joystick-size')} className="w-20 shrink-0 text-xs text-zinc-400">Size</label>
-                    <input id={fieldId('joystick-size')} type="range" min={60} max={200} step={10}
-                      value={mobileTouchConfig.joystick.size}
-                      onChange={(e) => updateMobileTouchConfig({
-                        joystick: { ...mobileTouchConfig.joystick!, size: parseInt(e.target.value) },
-                      })}
-                      className={sliderClass} />
-                    <span className="w-12 text-right text-xs tabular-nums text-zinc-400">{mobileTouchConfig.joystick.size}px</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <label htmlFor={fieldId('joystick-opacity')} className="w-20 shrink-0 text-xs text-zinc-400">Opacity</label>
-                    <input id={fieldId('joystick-opacity')} type="range" min={0.1} max={1} step={0.05}
-                      value={mobileTouchConfig.joystick.opacity}
-                      onChange={(e) => updateMobileTouchConfig({
-                        joystick: { ...mobileTouchConfig.joystick!, opacity: parseFloat(e.target.value) },
-                      })}
-                      className={sliderClass} />
-                    <span className="w-12 text-right text-xs tabular-nums text-zinc-400">{(mobileTouchConfig.joystick.opacity * 100).toFixed(0)}%</span>
-                  </div>
-                </>
-              )}
-
-              {/* Buttons list */}
-              <div className="mt-2 text-xs font-semibold text-zinc-400">
-                Buttons ({mobileTouchConfig.buttons.length})
-              </div>
-              {mobileTouchConfig.buttons.map((btn) => (
-                <div key={btn.id} className="flex items-center gap-2 rounded bg-zinc-800/50 px-2 py-1">
-                  <span className="w-6 text-center text-sm">{btn.icon}</span>
-                  <span className="flex-1 text-xs text-zinc-300">{btn.action}</span>
-                  <span className="text-[10px] text-zinc-400">{btn.size}px</span>
-                </div>
-              ))}
-
-              {/* Auto quality reduction */}
-              <div className="flex items-center gap-2">
-                <label htmlFor={fieldId('mobile-auto-low')} className="w-20 shrink-0 text-xs text-zinc-400">Auto Low</label>
-                <input id={fieldId('mobile-auto-low')} type="checkbox" checked={mobileTouchConfig.autoReduceQuality}
-                  onChange={(e) => updateMobileTouchConfig({ autoReduceQuality: e.target.checked })}
-                  className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 text-blue-500 focus:ring-1 focus:ring-blue-500 focus:ring-offset-0" />
-                <span className="text-[10px] text-zinc-400">Reduce quality on mobile</span>
-              </div>
-
-              {/* Orientation */}
-              <div className="flex items-center gap-2">
-                <label htmlFor={fieldId('mobile-orientation')} className="w-20 shrink-0 text-xs text-zinc-400">Orientation</label>
-                <select id={fieldId('mobile-orientation')} value={mobileTouchConfig.preferredOrientation}
-                  onChange={(e) => updateMobileTouchConfig({
-                    preferredOrientation: e.target.value as 'any' | 'landscape' | 'portrait',
-                  })}
-                  className="flex-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300 focus:border-blue-500 focus:outline-none">
-                  <option value="any">Any</option>
-                  <option value="landscape">Landscape</option>
-                  <option value="portrait">Portrait</option>
-                </select>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+      <MobileControlsSection />
 
       {/* Generation dialog */}
       <GenerateSkyboxDialog

@@ -1040,12 +1040,13 @@ describe('handleTransformEvent', () => {
     describe('completion-mode fold (#9998)', () => {
       const RAW = '{"formatVersion":3,"sceneName":"S","entities":[]}';
 
-      function exportWith(completionMode: string | undefined, requestId?: string) {
+      function exportWith(completionMode: string | undefined, requestId?: string, more: object = {}) {
         savePrefabInstancesToStorage([]);
         vi.mocked(useEditorStore.getState).mockReturnValue({
           ...actions,
           autoSaveEnabled: true,
           sceneGraph: { nodes: {}, rootIds: [], completionMode },
+          ...more,
         } as unknown as StoreState);
         const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
         const cacheWrite = vi.spyOn(autoSave, 'keepRecoveryCopy');
@@ -1065,6 +1066,13 @@ describe('handleTransformEvent', () => {
       afterEach(() => {
         localStorage.clear();
         sessionStorage.clear();
+      });
+
+      it('writes the live choices for the controls on a phone, too (#10632)', () => {
+        const mobileTouchConfig = { enabled: true, stick: 'right', buttons: ['jump'], size: 80, opacity: 1, autoReduceQuality: true };
+        const { detailJson, cachedJson } = exportWith(undefined, undefined, { mobileTouchConfig });
+        expect(JSON.parse(detailJson).touchControls).toEqual(mobileTouchConfig);
+        expect(JSON.parse(cachedJson ?? '{}').touchControls).toEqual(mobileTouchConfig);
       });
 
       it.each(['win', 'endless', 'sandbox', 'narrative'])(

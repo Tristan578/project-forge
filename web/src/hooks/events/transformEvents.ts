@@ -11,6 +11,7 @@ import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
+import { foldTouchConfigIntoSceneJson } from '@/lib/play/touchLayout';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
 import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
 import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
@@ -283,8 +284,9 @@ export function handleTransformEvent(
       // editor-only too, and are folded live like the mode. Loading a scene without
       // music clears it, and a recovery copy is all that the project has after a crash.
       //
-      // The scene's id goes in too, because a UI screen can be limited to a scene (#10571).
-      const json = foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(
+      // The scene's id goes in too, because a UI screen can be limited to a scene (#10571). So do
+      // the creator's choices for the controls on a phone (#10632).
+      const json = foldTouchConfigIntoSceneJson(foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(
         foldArrangementIntoSceneJson(
           foldGameUiIntoSceneJson(
             foldCompletionModeIntoSceneJson(
@@ -296,7 +298,7 @@ export function handleTransformEvent(
           useMusicArrangementStore.getState().serialize(),
         ),
         useDialogueStore.getState().dialogueTrees,
-      ), state.activeSceneId);
+      ), state.activeSceneId), state.mobileTouchConfig);
 
       const editorDataEdited = editorDataEditedSinceLoad();
       // The first export after opening a project shows what was opened, although the engine has reported it like edits.

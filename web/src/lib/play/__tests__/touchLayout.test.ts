@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readTouchLayout } from '../touchLayout';
+import {
+  DEFAULT_TOUCH_CONFIG, foldTouchConfigIntoSceneJson, readTouchConfig, readTouchLayout, type MobileTouchConfig,
+} from '../touchLayout';
 
 const key = (value: string) => ({ type: 'Key', value });
 const digital = (name: string, ...sources: object[]) => ({ name, actionType: { type: 'Digital' }, sources, deadZone: 0.1 });
@@ -26,6 +28,7 @@ describe('readTouchLayout', () => {
     expect(layout).toEqual({
       stick: null,
       buttons: [{ label: 'Interact', key: key('KeyE') }, { label: 'Jump', key: key('Space') }],
+      look: { stick: 'left', size: 64, opacity: 1 },
     });
   });
 
@@ -79,5 +82,41 @@ describe('readTouchLayout', () => {
     const names = [...Object.keys(actions), '__proto__', 'constructor'].map((name) => `"${name}"`).join(' ');
     const buttons = readTouchLayout(scene(scripted(`forge.input ${names}`), actions))!.buttons;
     expect(buttons.map(({ label }) => label)).toEqual(['Act0', 'Act1', 'Act2', 'Act3', 'Act4', 'Act5', 'Act6', 'Act7']);
+  });
+});
+
+describe('the choices of the creator', () => {
+  const chosen = (touchControls: Partial<MobileTouchConfig>) => ({
+    ...scene(scripted('forge.input.isPressed("jump"); forge.input.isPressed("interact"); forge.input.getAxis("move_horizontal");')), touchControls,
+  });
+
+  it('can turn the controls off', () => {
+    expect(readTouchLayout(chosen({ enabled: false }))).toBeNull();
+  });
+
+  it('say which actions have a button, in which order, also those that no script names', () => {
+    expect(labels(chosen({ buttons: ['pause', 'jump', 'gone'] }))).toEqual(['Pause: Escape', 'Jump: Space']);
+    expect(readTouchLayout(chosen({ buttons: [] }))).toMatchObject({ buttons: [], stick: { left: [key('KeyA')] } });
+  });
+
+  it('can put the stick on the other side, or have buttons in its place', () => {
+    expect(readTouchLayout(chosen({ stick: 'right', size: 80, opacity: 0.5 }))!.look).toEqual({ stick: 'right', size: 80, opacity: 0.5 });
+    const pad = chosen({ stick: 'none', buttons: ['jump', 'move_horizontal'] });
+    expect(readTouchLayout(pad)!.stick).toBeNull();
+    expect(labels(pad)).toEqual(['Jump: Space', 'Move horizontal +: KeyD', 'Move horizontal −: KeyA']);
+  });
+
+  it('are read with care from a scene that anybody can have written', () => {
+    expect(readTouchConfig({ touchControls: { enabled: 'no', stick: 'top', buttons: [1, '', 'a', 'a', 'x'.repeat(65)], size: 1e9, opacity: NaN, more: 'x' } }))
+      .toEqual({ enabled: true, stick: 'left', buttons: ['a'], size: 96, opacity: 1, autoReduceQuality: true });
+    for (const none of [null, {}, { touchControls: null }, { touchControls: [] }]) expect(readTouchConfig(none)).toEqual(DEFAULT_TOUCH_CONFIG);
+  });
+
+  it('go into the scene file and come back, and a scene without any stays as it is', () => {
+    const config: MobileTouchConfig = { ...DEFAULT_TOUCH_CONFIG, stick: 'right', buttons: ['jump'] };
+    const json = '{ "formatVersion": 3 }';
+    expect(readTouchConfig(JSON.parse(foldTouchConfigIntoSceneJson(json, config)))).toEqual(config);
+    expect(foldTouchConfigIntoSceneJson(json, DEFAULT_TOUCH_CONFIG)).toBe(json);
+    expect(foldTouchConfigIntoSceneJson('not a scene', config)).toBe('not a scene');
   });
 });

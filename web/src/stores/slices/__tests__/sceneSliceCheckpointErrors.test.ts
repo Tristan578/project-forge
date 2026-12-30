@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createSceneTestStore } from './sceneSliceTestStore';
 import { setSceneDispatcher } from '../sceneSlice';
+import { DEFAULT_TOUCH_CONFIG } from '@/lib/play/touchLayout';
 import { saveProjectScenes, loadProjectScenes, createCheckpoint, listCheckpoints } from '@/lib/scenes/sceneManager';
 import { attachCheckpointEngine, projectFixture, sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
@@ -79,6 +80,24 @@ describe('checkpoint recovery transaction', () => {
     await expect(store.getState().restoreCheckpoint(checkpoint!.id)).resolves.toBe(true);
 
     expect(takeStagedSceneCompletionMode()).toBe('sandbox');
+  });
+
+  it('records the controls for a phone in a checkpoint, and brings them back also after a failed restore (#10632)', async () => {
+    const mine = { ...DEFAULT_TOUCH_CONFIG, stick: 'right' as const };
+    store.setState({ mobileTouchConfig: mine });
+    const checkpoint = await store.getState().createCheckpoint('Right');
+    const others = { ...DEFAULT_TOUCH_CONFIG, enabled: false };
+    store.setState({ mobileTouchConfig: others });
+    await expect(store.getState().restoreCheckpoint(checkpoint!.id)).resolves.toBe(true);
+    expect(store.getState().mobileTouchConfig).toEqual(mine);
+
+    vi.useFakeTimers();
+    store.setState({ mobileTouchConfig: others });
+    engine.setMode('silent');
+    const pending = store.getState().restoreCheckpoint(checkpoint!.id);
+    await vi.advanceTimersByTimeAsync(10000);
+    await expect(pending).resolves.toBe(false);
+    expect(store.getState().mobileTouchConfig).toEqual(others);
   });
 
   it('re-stages the live mode, not the legacy default, when a failed restore recovers the prior scene', async () => {

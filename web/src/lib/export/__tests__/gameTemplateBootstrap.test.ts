@@ -2,14 +2,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ExportedGame } from '@/player/exported/main';
 import { generateGameHTML } from '../gameTemplate';
-import { getDefaultTouchPreset } from '../touchControls';
+import { DEFAULT_TOUCH_CONFIG } from '@/lib/play/touchLayout';
 
 const scene = { entities: [{ id: 'fixture-entity' }] };
 const options = {
   title: 'Bootstrap fixture', bgColor: '#000000', resolution: 'responsive' as const,
   sceneData: JSON.stringify(scene), player: '/* player */', includeDebug: false,
   projectType: '2d' as const,
-  mobileTouchConfig: JSON.stringify({ ...getDefaultTouchPreset('platformer'), enabled: true, autoReduceQuality: true }),
+  mobileTouchConfig: JSON.stringify(DEFAULT_TOUCH_CONFIG),
 };
 
 /** Run the page's own module. The player is a stand-in: e2e/player/exported-game.spec.ts has the real one. */
