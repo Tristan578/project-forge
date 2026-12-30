@@ -5167,22 +5167,86 @@
     },
     {
       "name": "create_prefab_instance",
-      "description": "Unavailable compatibility command: linked prefab placement, nesting, and propagation are not implemented. Returns an unavailable error without changing scene or library state. Use instantiate_prefab for an independent flat copy.",
+      "description": "Place a linked instance of a prefab, with every prefab nested in it, as one step of Undo. It keeps following the prefab: apply_prefab_to_instances updates it, except the fields that were overridden or changed on it. For a copy that is on its own, use instantiate_prefab.",
       "category": "prefab",
       "parameters": {
         "type": "object",
         "properties": {
           "prefabId": {
             "type": "string",
-            "description": "Reserved for future linked prefab editing; this command currently makes no changes."
+            "description": "Prefab ID or name"
+          },
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[x, y, z] where to place it. Without it, where the prefab was saved"
           },
           "overrides": {
             "type": "object",
-            "description": "Reserved for future linked prefab editing; this command currently makes no changes."
-          },
-          "entityId": {
-            "type": "string",
-            "description": "Reserved for future linked prefab editing; this command currently makes no changes."
+            "description": "What this instance has of its own. A field changes only the values it names. A script is set with set_script on the placed object, and is then an override too",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the object"
+              },
+              "transform": {
+                "type": "object",
+                "description": "Position, rotation and scale",
+                "properties": {
+                  "position": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "[x, y, z]; for a nested prefab, inside its parent"
+                  },
+                  "rotation": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "[rx, ry, rz] in degrees"
+                  },
+                  "scale": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "[sx, sy, sz]"
+                  }
+                }
+              },
+              "material": {
+                "type": "object",
+                "description": "As update_material takes it"
+              },
+              "light": {
+                "type": "object",
+                "description": "As update_light takes it"
+              },
+              "physics": {
+                "type": "object",
+                "description": "As update_physics takes it"
+              },
+              "audio": {
+                "type": "object",
+                "description": "As set_audio takes it"
+              },
+              "particle": {
+                "type": "object",
+                "description": "As set_particle takes it"
+              }
+            }
           }
         },
         "required": [
@@ -5192,26 +5256,85 @@
       "tokenCost": 0,
       "requiredScope": "scene:write",
       "destructive": false,
-      "visibility": "internal"
+      "visibility": "public"
     },
     {
       "name": "nest_prefab",
-      "description": "Unavailable compatibility command: linked prefab placement, nesting, and propagation are not implemented. Returns an unavailable error without changing scene or library state. Use instantiate_prefab for an independent flat copy.",
+      "description": "Put a prefab into another prefab, so that each instance of the parent has one inside. A prefab that would contain itself, at any depth, is refused with the chain. Instances that are already placed get it with apply_prefab_to_instances.",
       "category": "prefab",
       "parameters": {
         "type": "object",
         "properties": {
           "parentPrefabId": {
             "type": "string",
-            "description": "Reserved for future linked prefab editing; this command currently makes no changes."
+            "description": "ID or name of your own prefab that gets the other one. A built-in prefab cannot be changed"
           },
           "childPrefabId": {
             "type": "string",
-            "description": "Reserved for future linked prefab editing; this command currently makes no changes."
+            "description": "ID or name of the prefab to put inside"
           },
           "overrides": {
             "type": "object",
-            "description": "Reserved for future linked prefab editing; this command currently makes no changes."
+            "description": "What the nested one has of its own, such as its place inside the parent",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the object"
+              },
+              "transform": {
+                "type": "object",
+                "description": "Position, rotation and scale",
+                "properties": {
+                  "position": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "[x, y, z]; for a nested prefab, inside its parent"
+                  },
+                  "rotation": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "[rx, ry, rz] in degrees"
+                  },
+                  "scale": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "[sx, sy, sz]"
+                  }
+                }
+              },
+              "material": {
+                "type": "object",
+                "description": "As update_material takes it"
+              },
+              "light": {
+                "type": "object",
+                "description": "As update_light takes it"
+              },
+              "physics": {
+                "type": "object",
+                "description": "As update_physics takes it"
+              },
+              "audio": {
+                "type": "object",
+                "description": "As set_audio takes it"
+              },
+              "particle": {
+                "type": "object",
+                "description": "As set_particle takes it"
+              }
+            }
           }
         },
         "required": [
@@ -5222,18 +5345,22 @@
       "tokenCost": 0,
       "requiredScope": "scene:write",
       "destructive": false,
-      "visibility": "internal"
+      "visibility": "public"
     },
     {
       "name": "apply_prefab_to_instances",
-      "description": "Unavailable compatibility command: linked prefab placement, nesting, and propagation are not implemented. Returns an unavailable error without changing scene or library state. Use instantiate_prefab for an independent flat copy.",
+      "description": "Make every linked instance of a prefab in the scene follow the prefab again, as one step of Undo. What was changed on an instance stays, and so does where it stands. With fromEntityId, the prefab first becomes like that object; Undo does not take that part back.",
       "category": "prefab",
       "parameters": {
         "type": "object",
         "properties": {
           "prefabId": {
             "type": "string",
-            "description": "Reserved for future linked prefab editing; this command currently makes no changes."
+            "description": "Prefab ID or name"
+          },
+          "fromEntityId": {
+            "type": "string",
+            "description": "Object to update the prefab from, often one of its instances. It must have the same shape. Its name and position are not taken over"
           }
         },
         "required": [
@@ -5243,18 +5370,18 @@
       "tokenCost": 0,
       "requiredScope": "scene:write",
       "destructive": false,
-      "visibility": "internal"
+      "visibility": "public"
     },
     {
       "name": "list_prefab_instances",
-      "description": "Inspect saved editor link metadata for a prefab by ID or name, including overridden field names. Records do not verify scene entity placement or propagation. This read is not advertised to the in-app chat model.",
+      "description": "List the linked instances of a prefab that are in the scene, each with the fields that differ from the prefab and stay when it is applied.",
       "category": "prefab",
       "parameters": {
         "type": "object",
         "properties": {
           "prefabId": {
             "type": "string",
-            "description": "Source prefab whose instances to list"
+            "description": "Prefab ID or name"
           }
         },
         "required": [

@@ -5204,13 +5204,13 @@ Scope: `scene:read` | Token cost: 0
 
 ### `create_prefab_instance`
 
-Unavailable compatibility command: linked prefab placement, nesting, and propagation are not implemented. Returns an unavailable error without changing scene or library state. Use instantiate_prefab for an independent flat copy.
+Place a linked instance of a prefab, with every prefab nested in it, as one step of Undo. It keeps following the prefab: apply_prefab_to_instances updates it, except the fields that were overridden or changed on it. For a copy that is on its own, use instantiate_prefab.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `prefabId` | string | Yes | Reserved for future linked prefab editing; this command currently makes no changes. |
-| `overrides` | object | No | Reserved for future linked prefab editing; this command currently makes no changes. |
-| `entityId` | string | No | Reserved for future linked prefab editing; this command currently makes no changes. |
+| `prefabId` | string | Yes | Prefab ID or name |
+| `position` | number[3] | No | [x, y, z] where to place it. Without it, where the prefab was saved |
+| `overrides` | object | No | What this instance has of its own. A field changes only the values it names. A script is set with set_script on the placed object, and is then an override too |
 
 **Example:**
 ```json
@@ -5228,13 +5228,13 @@ Scope: `scene:write` | Token cost: 0
 
 ### `nest_prefab`
 
-Unavailable compatibility command: linked prefab placement, nesting, and propagation are not implemented. Returns an unavailable error without changing scene or library state. Use instantiate_prefab for an independent flat copy.
+Put a prefab into another prefab, so that each instance of the parent has one inside. A prefab that would contain itself, at any depth, is refused with the chain. Instances that are already placed get it with apply_prefab_to_instances.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `parentPrefabId` | string | Yes | Reserved for future linked prefab editing; this command currently makes no changes. |
-| `childPrefabId` | string | Yes | Reserved for future linked prefab editing; this command currently makes no changes. |
-| `overrides` | object | No | Reserved for future linked prefab editing; this command currently makes no changes. |
+| `parentPrefabId` | string | Yes | ID or name of your own prefab that gets the other one. A built-in prefab cannot be changed |
+| `childPrefabId` | string | Yes | ID or name of the prefab to put inside |
+| `overrides` | object | No | What the nested one has of its own, such as its place inside the parent |
 
 **Example:**
 ```json
@@ -5253,11 +5253,12 @@ Scope: `scene:write` | Token cost: 0
 
 ### `apply_prefab_to_instances`
 
-Unavailable compatibility command: linked prefab placement, nesting, and propagation are not implemented. Returns an unavailable error without changing scene or library state. Use instantiate_prefab for an independent flat copy.
+Make every linked instance of a prefab in the scene follow the prefab again, as one step of Undo. What was changed on an instance stays, and so does where it stands. With fromEntityId, the prefab first becomes like that object; Undo does not take that part back.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `prefabId` | string | Yes | Reserved for future linked prefab editing; this command currently makes no changes. |
+| `prefabId` | string | Yes | Prefab ID or name |
+| `fromEntityId` | string | No | Object to update the prefab from, often one of its instances. It must have the same shape. Its name and position are not taken over |
 
 **Example:**
 ```json
@@ -5275,11 +5276,11 @@ Scope: `scene:write` | Token cost: 0
 
 ### `list_prefab_instances`
 
-Inspect saved editor link metadata for a prefab by ID or name, including overridden field names. Records do not verify scene entity placement or propagation. This read is not advertised to the in-app chat model.
+List the linked instances of a prefab that are in the scene, each with the fields that differ from the prefab and stay when it is applied.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `prefabId` | string | Yes | Source prefab whose instances to list |
+| `prefabId` | string | Yes | Prefab ID or name |
 
 **Example:**
 ```json

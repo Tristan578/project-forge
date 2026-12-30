@@ -60,9 +60,6 @@ const NOT_PUBLISHED: Record<string, readonly string[]> = {
 /** Accepted by a schema and then not used. */
 const NOT_USED: Record<string, readonly string[]> = {
   // These answer that the feature is not available.
-  create_prefab_instance: ['entityId', 'overrides', 'prefabId'],
-  nest_prefab: ['childPrefabId', 'overrides', 'parentPrefabId'],
-  apply_prefab_to_instances: ['prefabId'],
   remove_background: ['assetId'],
   raycast2d: ['directionX', 'directionY', 'maxDistance', 'originX', 'originY'],
   // Visual script graphs are not stored per entity yet; both answer with an empty one.
