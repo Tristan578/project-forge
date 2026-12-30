@@ -9,6 +9,7 @@
 import { validateResourceId } from '@/lib/validation/resourceId';
 import { composeAbortSignal } from '@/lib/generate/abortComposition';
 import { EmptyArtifactError } from '@/lib/generate/emptyArtifactError';
+import { isPlayableMp3 } from '@/lib/generate/playableMp3';
 
 export interface ElevenLabsConfig {
   apiKey: string;
@@ -71,6 +72,10 @@ export class ElevenLabsClient {
     }
 
     const arrayBuffer = await response.arrayBuffer();
+    // Thrown before the generation counts as delivered, so its tokens are refunded.
+    if (!isPlayableMp3(new Uint8Array(arrayBuffer))) {
+      throw new EmptyArtifactError('Sound effect', 'audio');
+    }
     const audioBase64 = Buffer.from(arrayBuffer).toString('base64');
 
     return {
