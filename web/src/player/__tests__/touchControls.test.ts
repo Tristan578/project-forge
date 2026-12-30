@@ -1,7 +1,7 @@
 /** The controls on a phone, with the fingers and the keys of the browser. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readTouchLayout, type TouchLayout } from '@/lib/play/touchLayout';
-import { createTouchControls } from '../touchControls';
+import { createTouchControls, liftOver } from '../touchControls';
 
 const key = (value: string) => ({ type: 'Key' as const, value });
 const LAYOUT: TouchLayout = {
@@ -147,5 +147,49 @@ describe('the controls on the screen', () => {
     })!);
     expect(document.querySelector('.stick, img')).toBeNull();
     expect(document.querySelector('.button')!.textContent).toBe('Img src x');
+  });
+
+  it('go up to where the HUD leaves room, but not from under a finger', () => {
+    vi.useFakeTimers();
+    const area = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height });
+    document.body.insertAdjacentHTML('beforeend', '<div id="ui"><div role="group"><div><div id="bar"></div><div id="frame"></div></div></div></div><div id="hud"><div id="score"></div></div>');
+    start();
+    const buttons = document.querySelector<HTMLElement>('.buttons')!;
+    let bar = area(100, 600, 150, 30);
+    const boxes: Record<string, () => ReturnType<typeof area>> = {
+      touch: () => area(0, 0, 360, 640), bar: () => bar, frame: () => area(0, 0, 360, 640), score: () => area(10, 10, 50, 20),
+    };
+    for (const [id, box] of Object.entries(boxes)) vi.spyOn(document.getElementById(id)!, 'getBoundingClientRect').mockImplementation(() => box() as DOMRect);
+    const lifted = (element: HTMLElement) => Number(/-?[\d.]+/.exec(element.style.transform)?.[0] ?? 0);
+    vi.spyOn(stick(), 'getBoundingClientRect').mockImplementation(() => area(16, 496 + lifted(stick()), 128, 128) as DOMRect);
+    vi.spyOn(buttons, 'getBoundingClientRect').mockImplementation(() => area(280, 560 + lifted(buttons), 64, 64) as DOMRect);
+    vi.advanceTimersByTime(250);
+    expect([lifted(stick()), lifted(buttons)]).toEqual([-32, 0]);
+    // The second look starts from the same place.
+    vi.advanceTimersByTime(250);
+    expect(lifted(stick())).toBe(-32);
+    finger(button('Jump'), 'pointerdown', 1);
+    bar = area(100, 560, 150, 30);
+    vi.advanceTimersByTime(250);
+    expect(lifted(stick())).toBe(-32);
+    finger(button('Jump'), 'pointerup', 1);
+    vi.advanceTimersByTime(250);
+    expect(lifted(stick())).toBe(-72);
+    end();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
+  });
+});
+
+describe('liftOver', () => {
+  const box = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height });
+  const stickBox = box(16, 496, 128, 128);
+  it.each([
+    ['nothing in the way', [box(200, 500, 50, 50), box(16, 400, 100, 90)], 0],
+    ['a bar at the bottom', [box(0, 600, 300, 40)], 32],
+    ['a bar with another above it, that it would then lie on', [box(0, 450, 300, 40), box(0, 600, 300, 40)], 182],
+    ['HUD up to the top', [box(0, 0, 300, 640)], 0],
+  ])('%s', (_what, others, lift) => {
+    expect(liftOver(stickBox, others, 0)).toBe(lift);
   });
 });

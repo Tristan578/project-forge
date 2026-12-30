@@ -585,6 +585,14 @@ test.describe('on a phone', () => {
     await expect(frame.locator('#win')).toHaveText('You Win!');
     await expect(frame.locator('canvas')).toBeFocused();
   });
+
+  test('the controls leave the HUD free (#10632)', async ({ page, world }) => {
+    const frame = await playScript(page, world, "function onUpdate() { forge.input.isPressed('jump'); forge.ui.showText('low', 'Lives: 3', 80, 90); }");
+    await frame.locator('canvas').tap();
+    const gap = () => frame.evaluate(() => document.querySelector('#hud > div')!.getBoundingClientRect().top
+      - document.querySelector('#touch .button')!.getBoundingClientRect().bottom);
+    await expect.poll(gap).toBeGreaterThanOrEqual(7);
+  });
 });
 
 test('a visitor uses a menu: with a script, and in a game without one', async ({ page, world }) => {
