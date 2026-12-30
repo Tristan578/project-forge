@@ -668,6 +668,7 @@ pub(crate) fn add_lifecycle_systems(app: &mut App) {
             .chain()
             .in_set(super::engine_mode::ModeFollowSet),
     );
+    super::valid_place::add_systems(app);
 }
 
 impl Plugin for PhysicsPlugin {

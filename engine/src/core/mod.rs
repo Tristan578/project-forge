@@ -107,6 +107,7 @@ pub mod tileset;
 /// `#![cfg(test)]`, like the modules above.
 mod undo_delete_tests;
 mod undo_merge_tests;
+mod valid_place;
 pub mod viewport;
 pub mod visibility;
 

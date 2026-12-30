@@ -76,6 +76,7 @@ paths:
 | `object_state.rs` | `object_state(world, id)`: everything one entity has, for the `get_object_state` query (#10661) |
 | `partial_change.rs` | `PartialChange`: merges the fields that a command names into a component; a tagged `{type}` value is replaced whole (#10661) |
 | `history.rs` | `UndoableAction` (29 variants), `HistoryStack`, `EntitySnapshot` |
+| `valid_place.rs` | An object that physics gives an impossible place goes back to its last valid one |
 | `entity_id.rs` | `EntityId`, `EntityName`, `EntityVisible` |
 | `gizmo.rs` | Transform gizmo. `GizmoTarget` + `group_targets=true` |
 | `camera.rs` | `bevy_panorbit_camera`. `yaw`/`pitch`/`radius` |

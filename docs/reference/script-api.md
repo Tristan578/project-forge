@@ -25,7 +25,7 @@ namespace set).
 | Function | Returns | Description |
 |----------|---------|-------------|
 | `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform, with the moves that scripts have made in this frame. The next frame starts from where the engine has it, which can differ, for example at a wall |
-| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. |
+| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. A place that is not a number, or further away than 1,000,000, is not used, and the console says so once. |
 | `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler degrees) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
 | `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position. Several moves in a frame add up |

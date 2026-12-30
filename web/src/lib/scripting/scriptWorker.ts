@@ -114,6 +114,10 @@ let pendingCommands: EngineCommand[] = [];
 let entityStates: Record<string, EntityState> = {};
 /** What the engine reported for the objects that scripts have moved in this frame. */
 const reportedStates = new Map<string, EntityState>();
+/** Further away than this, in any direction, is a mistake in the numbers and not a place. */
+const FARTHEST_PLACE = 1_000_000;
+/** The scripts and objects that the creator was told about. */
+const impossibleMoves = new Set<string>();
 let entityInfos: Record<string, EntityInfo> = {};
 let currentInput: InputState = { pressed: {}, justPressed: {}, justReleased: {}, axes: {} };
 
@@ -464,11 +468,25 @@ function distanceBetween(a: [number, number, number], b: [number, number, number
 
 /**
  * Move an object. Until the next frame the scripts read it as moved, so moves add up. The next
- * frame starts from what the engine reports, which can have refused the move.
+ * frame starts from what the engine reports, which can have refused the move. A change with an
+ * impossible number is not sent, and the creator is told once.
  */
-function setTransform(eid: string, change: Partial<EntityState>) {
+function setTransform(scriptEntityId: string, eid: string, change: Partial<EntityState>) {
+  const { position = [] } = change;
+  if (!Object.values(change).flat().every(Number.isFinite) || position.some((n) => Math.abs(n) > FARTHEST_PLACE)) {
+    const pair = `${scriptEntityId} ${eid}`;
+    if (impossibleMoves.has(pair)) return;
+    impossibleMoves.add(pair);
+    const name = (id: string) => (Object.hasOwn(entityInfos, id) ? entityInfos[id].name : id);
+    const [[what, numbers]] = Object.entries(change);
+    (self as unknown as Worker).postMessage({
+      type: 'log', level: 'error', entityId: scriptEntityId,
+      message: `The script of "${name(scriptEntityId)}" gave "${name(eid)}" an impossible ${what} (${numbers.join(', ')}), so it stays as it is. Look for a number that grows without end, a division by zero, or a missing value.`,
+    });
+    return;
+  }
   pendingCommands.push({ cmd: 'update_transform', entityId: eid, ...change });
-  if (!Object.hasOwn(entityStates, eid) || !Object.values(change).flat().every(Number.isFinite)) return;
+  if (!Object.hasOwn(entityStates, eid)) return;
   if (!reportedStates.has(eid)) reportedStates.set(eid, entityStates[eid]);
   entityStates[eid] = { ...entityStates[eid], ...change };
 }
@@ -478,10 +496,10 @@ function buildForgeApi(scriptEntityId: string) {
   return {
     getTransform: (eid: string) => entityStates[eid] || null,
     setPosition: (eid: string, x: number, y: number, z: number) => {
-      setTransform(eid, { position: [x, y, z] });
+      setTransform(scriptEntityId, eid, { position: [x, y, z] });
     },
     setRotation: (eid: string, x: number, y: number, z: number) => {
-      setTransform(eid, { rotation: [x, y, z] });
+      setTransform(scriptEntityId, eid, { rotation: [x, y, z] });
     },
     // ADDED, not removed, unlike the seven above. `forge.setScale` is the one
     // name in this file's sweep that was missing rather than imaginary: the
@@ -492,19 +510,19 @@ function buildForgeApi(scriptEntityId: string) {
     // thing absent was the method — so the template's projectiles have always
     // spawned at full size, and the script died there rather than continuing.
     setScale: (eid: string, x: number, y: number, z: number) => {
-      setTransform(eid, { scale: [x, y, z] });
+      setTransform(scriptEntityId, eid, { scale: [x, y, z] });
     },
     translate: (eid: string, dx: number, dy: number, dz: number) => {
       const state = entityStates[eid];
       if (state) {
-        setTransform(eid, { position: [state.position[0] + dx, state.position[1] + dy, state.position[2] + dz] });
+        setTransform(scriptEntityId, eid, { position: [state.position[0] + dx, state.position[1] + dy, state.position[2] + dz] });
       }
     },
     rotate: (eid: string, dx: number, dy: number, dz: number) => {
       const state = entityStates[eid];
       if (state) {
         const degToRad = Math.PI / 180;
-        setTransform(eid, {
+        setTransform(scriptEntityId, eid, {
           rotation: [
             state.rotation[0] + dx * degToRad,
             state.rotation[1] + dy * degToRad,
@@ -1667,6 +1685,7 @@ self.onmessage = (e: MessageEvent) => {
       groundedStates = msg.groundedStates ?? {};
       prevEntityStates = {};
       reportedStates.clear();
+      impossibleMoves.clear();
       // Main thread passes touch capability so the worker doesn't need navigator access
       isTouchDeviceFlag = typeof msg.isTouchDevice === 'boolean' ? msg.isTouchDevice : false;
       // Localization bundles + the locale forge.i18n should resolve against.
