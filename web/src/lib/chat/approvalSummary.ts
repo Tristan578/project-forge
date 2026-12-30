@@ -55,6 +55,10 @@ function runsInPlay(input: Record<string, unknown>): string {
   return input.enabled === false ? ', turned off' : ', which runs when you press Play';
 }
 
+/** The originals go unless the call says otherwise, as in the handlers. */
+const fateOfSources = (input: Record<string, unknown>) =>
+  (input.deleteSources === false ? ', and keep the originals' : '. The originals are deleted');
+
 function scriptedEntityNames(configs: unknown): string[] {
   if (!Array.isArray(configs)) return [];
   return configs
@@ -82,6 +86,16 @@ export function describeToolAction(
       const ids = Array.isArray(input.entityIds) ? input.entityIds : [];
       return `Delete ${ids.length} ${ids.length === 1 ? 'entity' : 'entities'} from the scene: ${entityListLabel(ids, lookup)}`;
     }
+
+    // --- makes one object out of others -----------------------------------
+    case 'combine_meshes':
+      return `Combine ${entityListLabel(input.entityIds, lookup)} into one object${fateOfSources(input)}`;
+    case 'csg_union':
+      return `Join ${entityLabel(input.entityIdA, lookup)} and ${entityLabel(input.entityIdB, lookup)} into one object${fateOfSources(input)}`;
+    case 'csg_subtract':
+      return `Cut ${entityLabel(input.entityIdB, lookup)} out of ${entityLabel(input.entityIdA, lookup)}${fateOfSources(input)}`;
+    case 'csg_intersect':
+      return `Keep only what ${entityLabel(input.entityIdA, lookup)} and ${entityLabel(input.entityIdB, lookup)} share${fateOfSources(input)}`;
 
     // Gated as a whole, because the gate knows only the tool's name.
     case 'import_gltf':

@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import manifestJson from '@/data/commands.json';
-import { DESTRUCTIVE_COMMANDS, isDestructiveCommand } from '@/lib/chat/destructiveCommands';
+import { DELETES_ITS_SOURCES, DESTRUCTIVE_COMMANDS, isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 import { AGENT_TOOL_APPROVAL } from '@/lib/ai/spawnforgeAgent';
 
 const manifest = manifestJson as {
-  commands: Array<{ name: string; destructive: boolean; requiredScope: string; category: string }>;
+  commands: Array<{ name: string; destructive: boolean; requiredScope: string; category: string; parameters?: { properties?: Record<string, unknown> } }>;
 };
 
 describe('DESTRUCTIVE_COMMANDS', () => {
@@ -29,13 +29,30 @@ describe('DESTRUCTIVE_COMMANDS', () => {
     // 'user-approval' there but absent here would stall: the client would let
     // it through the drain, and the SDK would still be waiting.
     const gated = Object.entries(AGENT_TOOL_APPROVAL)
-      .filter(([, status]) => status === 'user-approval')
+      .filter(([, status]) => (typeof status === 'function' ? status({}) : status) === 'user-approval')
       .map(([name]) => name);
 
     expect(gated.length).toBeGreaterThan(0);
     for (const name of gated) {
       expect(isDestructiveCommand(name), `${name} is SDK-gated but not in DESTRUCTIVE_COMMANDS`).toBe(true);
     }
+  });
+
+  it('asks before originals are deleted, and only then (#10842)', () => {
+    expect([...DELETES_ITS_SOURCES].sort()).toEqual(
+      manifest.commands.filter((c) => c.parameters?.properties?.deleteSources).map((c) => c.name).sort(),
+    );
+    for (const name of DELETES_ITS_SOURCES) {
+      const status = AGENT_TOOL_APPROVAL[name];
+      for (const [input, asks] of [[{}, true], [{ deleteSources: true }, true], [{ deleteSources: false }, false]] as const) {
+        expect(isDestructiveCommand(name, input), `${name} ${JSON.stringify(input)}`).toBe(asks);
+        expect(typeof status === 'function' && status(input)).toBe(asks ? 'user-approval' : 'not-applicable');
+      }
+      // Nobody has seen the input: it is gated.
+      expect(isDestructiveCommand(name)).toBe(true);
+    }
+    // The word opens no other gate.
+    expect(isDestructiveCommand('delete_entities', { deleteSources: false })).toBe(true);
   });
 
   it('does not flag ordinary edits', () => {

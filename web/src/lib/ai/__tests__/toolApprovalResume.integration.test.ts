@@ -214,6 +214,16 @@ describe('tool approval — real SDK', () => {
     });
   });
 
+  it.each([[undefined, true], [true, true], [false, false]])('blocks a merge with deleteSources %s: %s (#10842)', async (deleteSources, asks) => {
+    const { parts, errors } = await drain(
+      toolCallingModel('combine_meshes', { entityIds: ['1', '2'], deleteSources }),
+      [{ role: 'user', content: 'make one object of these' }],
+    );
+
+    expect(errorNames(errors)).toEqual([]);
+    expect(parts.some((p) => p.type === 'tool-approval-request')).toBe(asks);
+  });
+
   it('does NOT block an ordinary scene edit', async () => {
     const { parts, errors } = await drain(
       toolCallingModel('spawn_entity', { entityType: 'cube' }),

@@ -29,6 +29,7 @@ import {
 } from '@/lib/ai/models';
 import { buildAnthropicCacheControl, type CacheTtlTier } from '@/lib/ai/cachedContext';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
+import { DELETES_ITS_SOURCES, isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 import { isCommandAvailable } from '@/lib/config/providers';
 import manifestJson from '@/data/commands.json';
 
@@ -160,11 +161,16 @@ export const AGENT_TOOLS = getAgentTools();
  * `getAgentTools()` uses — so the map can never name a tool the agent does not
  * offer, and every offered tool has an explicit status.
  */
-function getAgentToolApproval(): Record<string, 'user-approval' | 'not-applicable'> {
-  const approval: Record<string, 'user-approval' | 'not-applicable'> = {};
+type ApprovalStatus = 'user-approval' | 'not-applicable';
+
+function getAgentToolApproval() {
+  const approval: Record<string, ApprovalStatus | ((input: unknown) => ApprovalStatus)> = {};
   for (const cmd of manifest.commands) {
     if (!isAgentAdvertised(cmd)) continue;
-    approval[cmd.name] = cmd.destructive === true ? 'user-approval' : 'not-applicable';
+    // The input decides for a few: with `deleteSources: false` nothing is deleted.
+    approval[cmd.name] = DELETES_ITS_SOURCES.has(cmd.name)
+      ? (input) => (isDestructiveCommand(cmd.name, input) ? 'user-approval' : 'not-applicable')
+      : cmd.destructive === true ? 'user-approval' : 'not-applicable';
   }
   return approval;
 }

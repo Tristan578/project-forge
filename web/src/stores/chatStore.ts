@@ -452,7 +452,7 @@ async function streamOneTurn(
 
       const refusal = !terminalFinishSeen
         ? 'Not executed: the response ended before the server confirmed which calls needed approval.'
-        : isDestructiveCommand(name)
+        : isDestructiveCommand(name, input)
           ? `Not executed: ${name} requires approval and the server did not issue one.`
           : null;
 
