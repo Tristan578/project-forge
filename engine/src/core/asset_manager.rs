@@ -10,6 +10,8 @@ use std::collections::HashMap;
 
 use super::asset_import_guard::texture_slot_holds_colour;
 use super::material::MaterialData;
+use super::gltf_inspect::size_of_images;
+use super::image_inspect::Size;
 
 /// Unique reference linking an entity to an imported asset.
 #[derive(Component, Clone, Debug, Serialize, Deserialize)]
@@ -115,6 +117,8 @@ pub struct GltfMemoryDir {
     dir: bevy::asset::io::memory::Dir,
     /// Where the file of each asset id is.
     paths: HashMap<String, String>,
+    /// What the images of each file take, by its path.
+    sizes: HashMap<String, Size>,
     stored: u64,
 }
 
@@ -134,8 +138,14 @@ impl GltfMemoryDir {
         self.paths.get(asset_id).map(String::as_str)
     }
 
+    /// What the images of the model at `path` take.
+    pub fn size_of(&self, path: &str) -> Option<Size> {
+        self.sizes.get(path).copied()
+    }
+
     /// Forget every model.
     pub fn clear(&mut self) {
+        self.sizes.clear();
         for (_, path) in self.paths.drain() {
             self.dir.remove_asset(std::path::Path::new(&path));
         }
@@ -144,19 +154,26 @@ impl GltfMemoryDir {
     /// Store a model that has passed `inspect_gltf_bytes`, and return its path.
     ///
     /// Other bytes under the same id get another path. Bevy would answer with the model it
-    /// has loaded from the old one, which can be of another project.
+    /// has loaded from the old one, which can be of another project. The same bytes under
+    /// another id get the same path, so that Bevy decodes a file once (#10682).
     pub fn store(&mut self, asset_id: &str, bytes: Vec<u8>) -> String {
-        if let Some(path) = self.paths.get(asset_id) {
-            let old = std::path::Path::new(path);
-            if self.dir.get_asset(old).is_some_and(|stored| stored.value() == bytes) {
-                return path.clone();
-            }
-            self.dir.remove_asset(old);
+        let holds = |path: &&String| self.dir.get_asset(std::path::Path::new(path)).is_some_and(|stored| stored.value() == bytes);
+        let same = self.paths.get(asset_id).into_iter().chain(self.paths.values()).find(holds).cloned();
+        let old = self.paths.remove(asset_id);
+        if let Some(old) = old.filter(|old| same.as_ref() != Some(old) && !self.paths.values().any(|path| path == old)) {
+            self.dir.remove_asset(std::path::Path::new(&old));
+        }
+        if let Some(path) = same {
+            self.paths.insert(asset_id.to_string(), path.clone());
+            return path;
         }
         self.stored += 1;
         // The extension tells Bevy how to parse the file.
         let extension = if bytes.starts_with(b"glTF") { "glb" } else { "gltf" };
         let path = format!("{asset_id}-{}.{extension}", self.stored);
+        // Too much for any scene if it cannot be read, which `inspect_gltf_bytes` has ruled out.
+        let unknown = Size { pixels: u64::MAX, scanned: 0, time: u64::MAX };
+        self.sizes.insert(path.clone(), size_of_images(&bytes).unwrap_or(unknown));
         self.dir.insert_asset(std::path::Path::new(&path), bytes);
         self.paths.insert(asset_id.to_string(), path.clone());
         path

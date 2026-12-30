@@ -577,7 +577,8 @@ fn no_other_place_loads_a_file() {
     // An `image/jpg` model that passed the command must not be dropped by the import.
     let import = crate::core::parity_util::block_of(include_str!("../bridge/scene_io.rs"), "pub(super) fn apply_gltf_import(");
     assert!(import.contains("Ok(b) => crate::core::gltf_file::with_known_image_types(b),"));
-    assert_eq!(loads, 3);
+    // One place, which keeps the images of the whole scene under their limit (#10682).
+    assert_eq!(loads, 1);
 }
 
 /// A model whose triangles all meet in one point.

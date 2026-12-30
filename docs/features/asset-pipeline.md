@@ -36,6 +36,8 @@ A model is checked before it is imported. It is refused, with the reason, if it 
 
 Textures must be PNG or JPEG, at most 8,192 pixels on each side. All textures of a model together can have about 134 million pixels, which is two textures of the largest size or eight of 4,096 x 4,096. Large colour profiles in many textures are refused too, and so are images that take very long to read. At most 64 textures of a model can use the same image. An image that several textures use counts once for each, and one with 16 bits for each colour counts twice.
 
+All textures of a scene together, those of its models included, can have about 268 million pixels, twice as much as one model. A file counts once, however many objects use it. Every texture that was imported into the project counts, also one of another scene, and one that was deleted or replaced: its file stays with the project. A model counts while an object of the open scene uses it. What is over the limit is left out when the scene is opened, and a notice names it. To make room, import the file again with smaller images, or delete objects with other models. While large models are loaded, the editor says how many are left.
+
 Cameras in the model are left out, and a notice says so. If the model passes the check and still cannot be loaded, for example because the pixels of a texture are damaged, a notice stays up until you close it. The empty object stays in the scene. Delete it and import the model again, or ask the AI assistant to replace it.
 
 Some valid models are refused because the engine cannot show them:

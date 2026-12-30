@@ -377,6 +377,7 @@ impl Plugin for SelectionPlugin {
             .init_resource::<SceneName>()
             .init_resource::<AssetRegistry>()
             .init_resource::<TextureHandleMap>()
+            .init_resource::<core::scene_images::TextureSizes>()
             .init_resource::<AudioBusConfig>()
             .init_resource::<QualitySettings>()
             .init_resource::<SkyboxHandles>()

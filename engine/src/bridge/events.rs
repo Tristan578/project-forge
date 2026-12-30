@@ -339,6 +339,11 @@ pub fn emit_asset_import_failed(asset_id: &str, name: &str, kind: &str, reason: 
     }));
 }
 
+/// How many models of the scene are still being loaded. 0 when all are done.
+pub fn emit_models_loading(left: usize) {
+    emit_event("MODELS_LOADING", &serde_json::json!({ "left": left }));
+}
+
 /// The model of this name has cameras, which are not imported.
 pub fn emit_model_cameras_left_out(name: &str) {
     emit_event("MODEL_CAMERAS_LEFT_OUT", &serde_json::json!({ "name": name }));
