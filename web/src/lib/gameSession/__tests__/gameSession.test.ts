@@ -255,6 +255,29 @@ describe('end screens that the author has chosen', () => {
     expect(open()).toEqual(['Lost']);
   });
 
+  it('open for a player who has no health in the first report, also one who comes later (#10791)', () => {
+    const { open, frames } = start();
+    frames(5);
+    setPlayerHealth({ current: 0, max: 5 });
+    frames(FRAMES_WITHOUT_HEALTH - 1);
+    expect(open()).toEqual([]);
+    frames(1);
+    expect(open()).toEqual(['Lost']);
+  });
+
+  it('do not open for a script that counts health up from 0, or for a player who respawns at once', () => {
+    const { worker, open, frames } = start(true);
+    worker().say({ type: 'ui_state', changed: [['health', 0]], seen: 0 });
+    frames(FRAMES_WITHOUT_HEALTH + 1);
+    expect(open()).toEqual([]);
+    const respawning = start();
+    setPlayerHealth({ current: 0, max: 5 });
+    respawning.frames(1);
+    setPlayerHealth({ current: 5, max: 5 });
+    respawning.frames(FRAMES_WITHOUT_HEALTH);
+    expect(respawning.open()).toEqual([]);
+  });
+
   it('do not open for a player who respawns, or after the game was won', () => {
     const { session, open, frames } = start();
     for (let death = 0; death < 5; death += 1) {
