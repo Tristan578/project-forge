@@ -14,6 +14,7 @@ import type { GameBrief } from '@/lib/game-creation/briefSchema';
 import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { Fold, SelectField, TextField } from './brief/BriefFields';
 import { BriefViewContext, useBriefViewState, wordsFor, type BriefView } from './brief/briefView';
+import { ScenesSection } from './brief/ScenesSection';
 import { SystemsSection } from './brief/SystemsSection';
 
 const DIMENSIONS = [{ value: '3d', label: '3D' }, { value: '2d', label: '2D' }];
@@ -54,6 +55,7 @@ function Sections({ brief }: { brief: GameBrief }) {
         />
       </Fold>
       <Fold title={`Systems (${brief.systems.length})`} path={['systems']} id="systems"><SystemsSection systems={brief.systems} /></Fold>
+      <Fold title={`Scenes (${brief.scenes.length})`} path={['scenes']} id="scenes"><ScenesSection brief={brief} /></Fold>
     </div>
   );
 }
@@ -107,7 +109,7 @@ export function GameBriefPanel() {
           {brief === null && unreadable === null && (
             <EmptyState
               icon={ClipboardList} title="Plan your game first" action={{ label: 'Create brief', onClick: handleCreate }}
-              description="A brief says what your game is about: its story and the systems that make it play. You can write all of it by hand."
+              description="A brief says what your game is about: its systems, its scenes and what is in them. You can write all of it by hand."
             />
           )}
           {brief === null && unreadable !== null && (
