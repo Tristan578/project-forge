@@ -222,12 +222,11 @@ mod tests {
     use crate::core::parity_util::assert_arm_coverage;
     use crate::core::particles::{ParticleBlendMode, ParticleOrientation, ParticlePreset, SpawnerMode};
     use crate::core::pending::{
-        register_pending_commands, unregister_pending_commands, PendingCommands,
+        register_pending_commands, unregister_pending_commands, ParticleCommand, PendingCommands,
     };
     use serde_json::json;
 
     const MODULE_SOURCE: &str = include_str!("particles.rs");
-    const BRIDGE_SOURCE: &str = include_str!("../../bridge/particles.rs");
     const DISPATCH_MARKER: &str = "pub fn dispatch(command: &str, payload: &serde_json::Value)";
 
     /// Every command this module answers, checked against the production `match`
@@ -310,6 +309,22 @@ mod tests {
         result.unwrap_err()
     }
 
+    fn updates(pending: &PendingCommands) -> Vec<&ParticleUpdate> {
+        pending.particle_commands.iter().filter_map(|command| match command { ParticleCommand::Update(it) => Some(it), _ => None }).collect()
+    }
+
+    fn toggles(pending: &PendingCommands) -> Vec<&ParticleToggle> {
+        pending.particle_commands.iter().filter_map(|command| match command { ParticleCommand::Toggle(it) => Some(it), _ => None }).collect()
+    }
+
+    fn removals(pending: &PendingCommands) -> Vec<&ParticleRemoval> {
+        pending.particle_commands.iter().filter_map(|command| match command { ParticleCommand::Remove(it) => Some(it), _ => None }).collect()
+    }
+
+    fn playbacks(pending: &PendingCommands) -> Vec<&ParticlePlayback> {
+        pending.particle_commands.iter().filter_map(|command| match command { ParticleCommand::Playback(it) => Some(it), _ => None }).collect()
+    }
+
     fn dispatch_unregistered(
         command: &str,
         payload: serde_json::Value,
@@ -323,8 +338,8 @@ mod tests {
     #[test]
     fn set_particle_queues_the_data_it_was_given() {
         let pending = queue_after("set_particle", set_particle_payload("emitter-1"));
-        assert_eq!(pending.particle_updates.len(), 1);
-        let update = &pending.particle_updates[0];
+        assert_eq!(updates(&pending).len(), 1);
+        let update = updates(&pending)[0];
         assert_eq!(update.entity_id, "emitter-1");
         let data = update.change.apply_to(None).unwrap();
         assert_eq!(data.preset, ParticlePreset::Custom);
@@ -346,15 +361,15 @@ mod tests {
     #[test]
     fn set_particle_keeps_the_entity_id_out_of_the_change() {
         let pending = queue_after("set_particle", set_particle_payload("emitter-1"));
-        let ParticleChange::Fields(change) = &pending.particle_updates[0].change else { panic!("no fields queued") };
+        let ParticleChange::Fields(change) = &updates(&pending)[0].change else { panic!("no fields queued") };
         assert!(!change.0.contains_key("entityId"));
     }
 
     #[test]
     fn remove_particle_queues_the_entity() {
         let pending = queue_after("remove_particle", json!({"entityId": "emitter-1"}));
-        assert_eq!(pending.particle_removals.len(), 1);
-        assert_eq!(pending.particle_removals[0].entity_id, "emitter-1");
+        assert_eq!(removals(&pending).len(), 1);
+        assert_eq!(removals(&pending)[0].entity_id, "emitter-1");
     }
 
     #[test]
@@ -364,9 +379,9 @@ mod tests {
                 "toggle_particle",
                 json!({"entityId": "emitter-1", "enabled": enabled}),
             );
-            assert_eq!(pending.particle_toggles.len(), 1);
-            assert_eq!(pending.particle_toggles[0].entity_id, "emitter-1");
-            assert_eq!(pending.particle_toggles[0].enabled, enabled);
+            assert_eq!(toggles(&pending).len(), 1);
+            assert_eq!(toggles(&pending)[0].entity_id, "emitter-1");
+            assert_eq!(toggles(&pending)[0].enabled, enabled);
         }
     }
 
@@ -389,8 +404,8 @@ mod tests {
                 "set_particle_preset",
                 json!({"entityId": "emitter-1", "preset": preset}),
             );
-            assert_eq!(pending.particle_updates.len(), 1);
-            let update = &pending.particle_updates[0];
+            assert_eq!(updates(&pending).len(), 1);
+            let update = updates(&pending)[0];
             assert_eq!(update.entity_id, "emitter-1");
             let ParticleChange::Preset(queued) = &update.change else { panic!("`{preset}` queued no preset") };
             assert_eq!(Some(queued), ParticlePreset::from_str(preset).as_ref());
@@ -400,8 +415,8 @@ mod tests {
     #[test]
     fn play_particle_queues_a_play_action_with_no_burst_count() {
         let pending = queue_after("play_particle", json!({"entityId": "emitter-1"}));
-        assert_eq!(pending.particle_playback.len(), 1);
-        let playback = &pending.particle_playback[0];
+        assert_eq!(playbacks(&pending).len(), 1);
+        let playback = playbacks(&pending)[0];
         assert_eq!(playback.entity_id, "emitter-1");
         assert_eq!(playback.action, "play");
         assert_eq!(playback.burst_count, None);
@@ -410,8 +425,8 @@ mod tests {
     #[test]
     fn stop_particle_queues_a_stop_action_with_no_burst_count() {
         let pending = queue_after("stop_particle", json!({"entityId": "emitter-1"}));
-        assert_eq!(pending.particle_playback.len(), 1);
-        let playback = &pending.particle_playback[0];
+        assert_eq!(playbacks(&pending).len(), 1);
+        let playback = playbacks(&pending)[0];
         assert_eq!(playback.entity_id, "emitter-1");
         assert_eq!(playback.action, "stop");
         assert_eq!(playback.burst_count, None);
@@ -423,8 +438,8 @@ mod tests {
             "burst_particle",
             json!({"entityId": "emitter-1", "count": 250}),
         );
-        assert_eq!(pending.particle_playback.len(), 1);
-        let playback = &pending.particle_playback[0];
+        assert_eq!(playbacks(&pending).len(), 1);
+        let playback = playbacks(&pending)[0];
         assert_eq!(playback.entity_id, "emitter-1");
         assert_eq!(playback.action, "burst");
         assert_eq!(playback.burst_count, Some(250));
@@ -435,8 +450,8 @@ mod tests {
     #[test]
     fn burst_particle_without_a_count_still_queues_a_burst() {
         let pending = queue_after("burst_particle", json!({"entityId": "emitter-1"}));
-        assert_eq!(pending.particle_playback[0].action, "burst");
-        assert_eq!(pending.particle_playback[0].burst_count, None);
+        assert_eq!(playbacks(&pending)[0].action, "burst");
+        assert_eq!(playbacks(&pending)[0].burst_count, None);
     }
 
     /// `get_particle` is a read: it goes through `handle_query`, so with a live
@@ -451,8 +466,8 @@ mod tests {
             }
             other => panic!("get_particle queued the wrong query: {other:?}"),
         }
-        assert!(pending.particle_updates.is_empty());
-        assert!(pending.particle_playback.is_empty());
+        assert!(updates(&pending).is_empty());
+        assert!(playbacks(&pending).is_empty());
     }
 
     // === Rejections ===
@@ -556,7 +571,7 @@ mod tests {
         );
         assert!(result.is_err());
         assert!(
-            pending.particle_updates.is_empty(),
+            updates(&pending).is_empty(),
             "a refused command must not leave work in the queue"
         );
     }
@@ -566,7 +581,7 @@ mod tests {
     #[test]
     fn set_particle_queues_only_the_fields_it_was_given() {
         let pending = queue_after("set_particle", json!({"entityId": "emitter-1", "maxParticles": 2000}));
-        let ParticleChange::Fields(change) = &pending.particle_updates[0].change else { panic!("no fields queued") };
+        let ParticleChange::Fields(change) = &updates(&pending)[0].change else { panic!("no fields queued") };
         assert_eq!(serde_json::Value::Object(change.0.clone()), json!({"maxParticles": 2000}));
     }
 
@@ -613,34 +628,27 @@ mod tests {
         );
     }
 
-    /// The three playback commands are the only producers of
-    /// `ParticlePlayback.action`, and `bridge::particles::apply_particle_playback`
-    /// is its only consumer. That system used to drain the queue without reading
-    /// `action` at all, so play, stop and burst reported success and did nothing.
-    /// This fails if it goes back to being a drain.
+    /// The three playback commands are the only producers of `ParticlePlayback.action`, and
+    /// `apply_particle_commands` is its only consumer. The system before it used to drain the
+    /// queue without reading `action` at all, so play, stop and burst reported success and
+    /// did nothing.
     #[test]
-    fn the_bridge_actually_reads_the_playback_action() {
-        // `block_of` blanks string contents, which is exactly what this test
-        // needs to read, so take the span from the stripped view and slice the
-        // raw source at the same offsets — `strip_comments` preserves byte
-        // length, so the two views stay aligned.
-        let stripped = crate::core::parity_util::strip_comments(BRIDGE_SOURCE);
-        let (start, end) = crate::core::parity_util::block_span(
-            &stripped,
-            "pub(super) fn apply_particle_playback",
-        );
-        let body = &BRIDGE_SOURCE[start..end];
-        for action in ["play", "stop", "burst"] {
-            assert!(
-                body.contains(&format!("\"{action}\"")),
-                "apply_particle_playback does not handle `{action}` — the command \
-                 answers Ok and the request is discarded"
-            );
+    fn the_engine_actually_does_what_the_playback_action_says() {
+        use crate::core::particles::{apply_particle_commands, ParticleData, ParticleEnabled};
+        for (first, action, plays, spawner) in [
+            (false, "play_particle", true, ParticleData::default().spawner_mode),
+            (true, "stop_particle", false, ParticleData::default().spawner_mode),
+            (false, "burst_particle", true, SpawnerMode::Burst { count: 250 }),
+        ] {
+            let (mut world, object) = crate::core::pending::world_with_object("emitter-1");
+            world.entity_mut(object).insert(ParticleData::default());
+            if first {
+                world.entity_mut(object).insert(ParticleEnabled);
+            }
+            world.insert_resource(queue_after(action, json!({"entityId": "emitter-1", "count": 250})));
+            apply_particle_commands(&mut world);
+            assert_eq!(world.get::<ParticleEnabled>(object).is_some(), plays, "{action}");
+            assert_eq!(world.get::<ParticleData>(object).unwrap().spawner_mode, spawner, "{action}");
         }
-        assert!(
-            body.contains("burst_count"),
-            "apply_particle_playback ignores burst_count — burst_particle's count \
-             is accepted and thrown away"
-        );
     }
 }

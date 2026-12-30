@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use crate::core::{
     entity_id::EntityId,
-    audio::{AudioData, AudioEnabled, AudioBusConfig},
+    audio::{self, AudioBusConfig},
     reverb_zone::{
         plan_reverb_zone_write, resolve_reverb_zone_commands, ReverbZoneCommand, ReverbZoneData,
         ReverbZoneEnabled, ReverbZoneEvent, ReverbZoneResync,
@@ -11,6 +11,8 @@ use crate::core::{
     pending_commands::PendingCommands,
     history::{HistoryStack, UndoableAction},
 };
+#[cfg(not(feature = "runtime"))]
+use crate::core::audio::AudioData;
 // Editor-only: consumed solely by the selection-emit systems below, which
 // already carry `#[cfg(not(feature = "runtime"))]`.
 #[cfg(not(feature = "runtime"))]
@@ -21,82 +23,10 @@ use super::events;
 // Audio systems
 // ---------------------------------------------------------------------------
 
-/// System that applies pending audio updates (always-active).
-pub(super) fn apply_audio_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&AudioData>)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for update in pending.audio_updates.drain(..) {
-        for (entity, entity_id, current_audio) in query.iter() {
-            if entity_id.0 == update.entity_id {
-                let old_audio = current_audio.cloned();
-
-                // Merge partial update with existing data or defaults
-                let base = current_audio.cloned().unwrap_or_default();
-                let new_audio = AudioData {
-                    asset_id: update.asset_id.or(base.asset_id),
-                    volume: update.volume.unwrap_or(base.volume),
-                    pitch: update.pitch.unwrap_or(base.pitch),
-                    loop_audio: update.loop_audio.unwrap_or(base.loop_audio),
-                    spatial: update.spatial.unwrap_or(base.spatial),
-                    max_distance: update.max_distance.unwrap_or(base.max_distance),
-                    ref_distance: update.ref_distance.unwrap_or(base.ref_distance),
-                    rolloff_factor: update.rolloff_factor.unwrap_or(base.rolloff_factor),
-                    autoplay: update.autoplay.unwrap_or(base.autoplay),
-                    bus: update.bus.unwrap_or(base.bus),
-                };
-
-                // Insert or update audio components
-                commands.entity(entity)
-                    .insert(new_audio.clone())
-                    .insert(AudioEnabled);
-
-                // Record for undo
-                history.push(UndoableAction::AudioChange {
-                    entity_id: update.entity_id.clone(),
-                    old_audio,
-                    new_audio: Some(new_audio.clone()),
-                });
-
-                // Emit change event
-                events::emit_audio_changed(&update.entity_id, Some(&new_audio));
-                break;
-            }
-        }
-    }
-}
-
-/// System that applies pending audio removals (always-active).
-pub(super) fn apply_audio_removals(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&AudioData>)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for removal in pending.audio_removals.drain(..) {
-        for (entity, entity_id, current_audio) in query.iter() {
-            if entity_id.0 == removal.entity_id {
-                let old_audio = current_audio.cloned();
-
-                // Remove audio components
-                commands.entity(entity)
-                    .remove::<AudioData>()
-                    .remove::<AudioEnabled>();
-
-                // Record for undo
-                history.push(UndoableAction::AudioChange {
-                    entity_id: removal.entity_id.clone(),
-                    old_audio,
-                    new_audio: None,
-                });
-
-                // Emit change event
-                events::emit_audio_changed(&removal.entity_id, None);
-                break;
-            }
-        }
+/// System that sets and removes sounds, in the order that was sent (always-active).
+pub(super) fn apply_audio_changes(world: &mut World) {
+    for (entity_id, audio) in audio::apply_audio_changes(world) {
+        events::emit_audio_changed(&entity_id, audio.as_ref());
     }
 }
 

@@ -29,6 +29,12 @@ impl EntityId {
     }
 }
 
+/// The object with this id.
+pub fn find_entity(world: &mut World, id: &str) -> Option<Entity> {
+    let mut objects = world.query::<(Entity, &EntityId)>();
+    objects.iter(world).find(|(_, entity_id)| entity_id.0 == id).map(|(entity, _)| entity)
+}
+
 /// Human-readable name for the entity, displayed in the scene hierarchy.
 #[derive(Component, Clone, Debug, Default, Reflect)]
 pub struct EntityName(pub String);
