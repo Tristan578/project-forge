@@ -23,11 +23,10 @@ import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 
 interface VisualScriptEditorProps {
   graph: VisualScriptGraph;
-  onGraphChange: (graph: VisualScriptGraph) => void;
-  onCompile: () => void;
+  onCompile: (graph: VisualScriptGraph) => void;
 }
 
-export function VisualScriptEditor({ graph, onGraphChange, onCompile }: VisualScriptEditorProps) {
+export function VisualScriptEditor({ graph, onCompile }: VisualScriptEditorProps) {
   // Convert graph to React Flow format
   const initialNodes = useMemo(() => graph.nodes.map(n => ({
     id: n.id,
@@ -90,9 +89,8 @@ export function VisualScriptEditor({ graph, onGraphChange, onCompile }: VisualSc
     // Debounce graph change notification
   }, [onNodesChange]);
 
-  // Save current state to graph
-  const saveGraph = useCallback(() => {
-    const graphData: VisualScriptGraph = {
+  const compile = useCallback(() => {
+    onCompile({
       nodes: nodes.map(n => ({
         id: n.id,
         type: (n.data.nodeType as string) || n.type || 'unknown',
@@ -106,9 +104,8 @@ export function VisualScriptEditor({ graph, onGraphChange, onCompile }: VisualSc
         target: e.target,
         targetHandle: e.targetHandle || '',
       })),
-    };
-    onGraphChange(graphData);
-  }, [nodes, edges, onGraphChange]);
+    });
+  }, [nodes, edges, onCompile]);
 
   // Drop handler for palette drag-and-drop
   const onDragOver = useCallback((event: React.DragEvent) => {
@@ -171,7 +168,7 @@ export function VisualScriptEditor({ graph, onGraphChange, onCompile }: VisualSc
               + Add Node
             </button>
             <button
-              onClick={() => { saveGraph(); onCompile(); }}
+              onClick={compile}
               className="rounded bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-500"
             >
               Compile

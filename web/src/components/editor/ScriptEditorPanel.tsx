@@ -8,8 +8,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore } from '@/stores/editorStore';
 import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
-import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
+import { readBlocks, withBlocks } from '@/lib/scripting/visualScriptSource';
 import { ownEntry } from '@/lib/scripting/scriptDrafts';
 import { dropScriptDrafts, keepScriptDraft, useScriptDraftStore } from '@/stores/scriptDraftStore';
 
@@ -40,7 +40,6 @@ export function ScriptEditorPanel() {
   const clearScriptLogs = useEditorStore((s) => s.clearScriptLogs);
 
   const [viewMode, setViewMode] = useState<'code' | 'graph'>('code');
-  const [graphData, setGraphData] = useState<VisualScriptGraph>({ nodes: [], edges: [] });
   const [showConsole, setShowConsole] = useState(true);
   const consoleRef = useRef<HTMLDivElement>(null);
   const monacoSetup = useRef(false);
@@ -51,6 +50,7 @@ export function ScriptEditorPanel() {
   const draft = useScriptDraftStore((s) => (primaryId ? s.drafts.get(primaryId) : undefined));
   const isDirty = draft !== undefined && draft.base === storedSource;
   const source = isDirty ? draft.source : storedSource;
+  const graph = useMemo(() => readBlocks(storedSource) ?? { nodes: [], edges: [] }, [storedSource]);
 
   // Auto-scroll console
   useEffect(() => {
@@ -304,13 +304,14 @@ export function ScriptEditorPanel() {
         {viewMode === 'graph' ? (
           <Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-zinc-400">Loading graph editor...</div>}>
             <VisualScriptEditor
-              graph={graphData}
-              onGraphChange={setGraphData}
-              onCompile={() => {
-                const result = compileGraph(graphData);
+              // Another object, or a change from elsewhere, such as Undo or the assistant.
+              key={`${activeSceneId ?? ''}/${primaryId}/${storedSource}`}
+              graph={graph}
+              onCompile={(edited) => {
+                const result = compileGraph(edited);
                 if (result.success && primaryId) {
                   dropScriptDrafts([primaryId]);
-                  setScript(primaryId, result.code, enabled);
+                  setScript(primaryId, withBlocks(result.code, edited), enabled);
                 }
                 if (result.errors.length > 0) {
                   result.errors.forEach((e) => console.warn('[VisualScript]', e.message));

@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { invokeHandler, createMockStore } from './handlerTestUtils';
 import { scriptLibraryHandlers } from '../scriptLibraryHandlers';
+import { withBlocks } from '@/lib/scripting/visualScriptSource';
 
 // ---------------------------------------------------------------------------
 // Script library store mock
@@ -549,6 +550,15 @@ describe('detach_script_from_entity', () => {
 // set_visual_script
 // ===========================================================================
 
+const GRAPH = {
+  nodes: [
+    { id: 's', type: 'OnStart', position: { x: 0, y: 0 }, data: {} },
+    { id: 'p', type: 'PlaySound', position: { x: 200, y: 0 }, data: { entity: 'bell' } },
+  ],
+  edges: [{ id: 'e', source: 's', sourceHandle: 'exec_out', target: 'p', targetHandle: 'exec_in' }],
+};
+const withScript = (source: string) => ({ allScripts: { 'ent-1': { source, enabled: true } } });
+
 describe('set_visual_script', () => {
   it('returns error when entityId is missing', async () => {
     const { result } = await invokeHandler(scriptLibraryHandlers, 'set_visual_script', {
@@ -561,11 +571,17 @@ describe('set_visual_script', () => {
     mockCompileGraph.mockReturnValue({ success: true, code: 'function update() {}', errors: [] });
     const store = createMockStore({ setScript: vi.fn() });
     const result = await scriptLibraryHandlers.set_visual_script(
-      { entityId: 'ent-1', graph: { nodes: [], edges: [] } },
+      { entityId: 'ent-1', graph: GRAPH },
       { store, dispatchCommand: vi.fn() },
     );
     expect(result.success).toBe(true);
-    expect(store.setScript).toHaveBeenCalledWith('ent-1', 'function update() {}', true);
+    expect(store.setScript).toHaveBeenCalledWith('ent-1', withBlocks('function update() {}', GRAPH), true);
+  });
+
+  it.each([[{}], [{ nodes: [{ id: 'n' }] }], [undefined]])('refuses %j, which is not a graph, and does not crash', async (graph) => {
+    const { result, store } = await invokeHandler(scriptLibraryHandlers, 'set_visual_script', { entityId: 'ent-1', graph }, { setScript: vi.fn() });
+    expect(result).toEqual({ success: false, error: expect.stringContaining('Invalid arguments: graph') });
+    expect(store.setScript).not.toHaveBeenCalled();
   });
 
   it('returns error when compilation fails', async () => {
@@ -576,7 +592,7 @@ describe('set_visual_script', () => {
     });
     const { result } = await invokeHandler(scriptLibraryHandlers, 'set_visual_script', {
       entityId: 'ent-1',
-      graph: {},
+      graph: GRAPH,
     });
     expect(result.success).toBe(false);
     expect(result.error).toContain('Undefined variable x');
@@ -589,12 +605,17 @@ describe('set_visual_script', () => {
 // ===========================================================================
 
 describe('get_visual_script', () => {
-  it('returns success with empty nodes and edges', async () => {
-    const { result } = await invokeHandler(scriptLibraryHandlers, 'get_visual_script', { entityId: 'ent-1' });
-    expect(result.success).toBe(true);
-    const data = result.result as { nodes: unknown[]; edges: unknown[] };
-    expect(data.nodes).toEqual([]);
-    expect(data.edges).toEqual([]);
+  it('gives the blocks and connections of the object', async () => {
+    const { result } = await invokeHandler(scriptLibraryHandlers, 'get_visual_script', { entityId: 'ent-1' }, withScript(withBlocks('code()', GRAPH)));
+    expect(result).toEqual({ success: true, result: GRAPH });
+  });
+
+  it.each([
+    ['an object without a script', {}, 'has no script'],
+    ['a script that was written as code', withScript('code()'), 'written as code'],
+  ])('says why %s has no blocks', async (_, store, message) => {
+    const { result } = await invokeHandler(scriptLibraryHandlers, 'get_visual_script', { entityId: 'ent-1' }, store);
+    expect(result).toEqual({ success: true, result: { nodes: [], edges: [], message: expect.stringContaining(message) } });
   });
 
   it('rejects a call missing entityId', async () => {
@@ -608,12 +629,16 @@ describe('get_visual_script', () => {
 // ===========================================================================
 
 describe('compile_visual_script', () => {
-  it('returns code on successful compilation of empty graph', async () => {
-    mockCompileGraph.mockReturnValue({ success: true, code: '// empty', errors: [] });
-    const { result } = await invokeHandler(scriptLibraryHandlers, 'compile_visual_script', { entityId: 'ent-1' });
-    expect(result.success).toBe(true);
-    const data = result.result as { code: string };
-    expect(data.code).toBe('// empty');
+  it('compiles the blocks of the object', async () => {
+    mockCompileGraph.mockReturnValue({ success: true, code: 'bell()', errors: [] });
+    const { result } = await invokeHandler(scriptLibraryHandlers, 'compile_visual_script', { entityId: 'ent-1' }, withScript(withBlocks('code()', GRAPH)));
+    expect(result).toEqual({ success: true, result: { code: 'bell()' } });
+    expect(mockCompileGraph).toHaveBeenLastCalledWith(GRAPH);
+  });
+
+  it('fails on an object without a visual script', async () => {
+    const { result } = await invokeHandler(scriptLibraryHandlers, 'compile_visual_script', { entityId: 'ent-1' }, withScript('code()'));
+    expect(result).toEqual({ success: false, error: 'No visual script on entity ent-1' });
   });
 
   it('returns error when compilation fails', async () => {
@@ -622,7 +647,7 @@ describe('compile_visual_script', () => {
       code: '',
       errors: [{ message: 'Syntax error' }],
     });
-    const { result } = await invokeHandler(scriptLibraryHandlers, 'compile_visual_script', { entityId: 'ent-1' });
+    const { result } = await invokeHandler(scriptLibraryHandlers, 'compile_visual_script', { entityId: 'ent-1' }, withScript(withBlocks('code()', GRAPH)));
     expect(result.success).toBe(false);
     expect(result.error).toContain('Syntax error');
   });
@@ -643,13 +668,11 @@ describe('add_visual_script_node', () => {
     expect(result.success).toBe(false);
   });
 
-  it('returns success with message including nodeType', async () => {
+  it('says that it adds nothing, and what to use', async () => {
     const { result } = await invokeHandler(scriptLibraryHandlers, 'add_visual_script_node', {
       nodeType: 'math_add',
     });
-    expect(result.success).toBe(true);
-    const data = result.result as { message: string };
-    expect(data.message).toContain('math_add');
+    expect(result).toEqual({ success: false, error: expect.stringContaining('set_visual_script') });
   });
 });
 
@@ -667,17 +690,14 @@ describe('connect_visual_script_nodes', () => {
     expect(result.success).toBe(false);
   });
 
-  it('returns success with connection message', async () => {
+  it('says that it connects nothing, and what to use', async () => {
     const { result } = await invokeHandler(scriptLibraryHandlers, 'connect_visual_script_nodes', {
       sourceNodeId: 'node_1',
       sourcePort: 'output',
       targetNodeId: 'node_2',
       targetPort: 'input',
     });
-    expect(result.success).toBe(true);
-    const data = result.result as { message: string };
-    expect(data.message).toContain('node_1');
-    expect(data.message).toContain('node_2');
+    expect(result).toEqual({ success: false, error: expect.stringContaining('set_visual_script') });
   });
 });
 

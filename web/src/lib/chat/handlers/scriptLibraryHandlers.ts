@@ -5,6 +5,10 @@
 import { z } from 'zod';
 import type { ToolHandler } from './types';
 import { ownEntry, zEntityId, parseArgs } from './types';
+import { readBlocks, withBlocks, zVisualScriptGraph } from '@/lib/scripting/visualScriptSource';
+
+/** The compiler needs the whole graph, and each change to it runs code, which the user approves (#10678). */
+const WHOLE_GRAPH = 'This is not yet implemented for a single part. Read the graph with get_visual_script, change it, and send all of it with set_visual_script.';
 
 export const scriptLibraryHandlers: Record<string, ToolHandler> = {
   create_script: async (args, ctx) => {
@@ -156,33 +160,35 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
   set_visual_script: async (args, ctx) => {
     const p = parseArgs(z.object({
       entityId: zEntityId,
-      graph: z.unknown(),
+      graph: zVisualScriptGraph,
     }), args);
     if (p.error) return p.error;
     const { compileGraph } = await import('@/lib/scripting/graphCompiler');
-    const result = compileGraph(p.data.graph as Parameters<typeof compileGraph>[0]);
+    const result = compileGraph(p.data.graph);
     if (result.success) {
-      ctx.store.setScript(p.data.entityId, result.code, true);
+      ctx.store.setScript(p.data.entityId, withBlocks(result.code, p.data.graph), true);
       return { success: true, result: { message: 'Visual script set and compiled' } };
     }
     return { success: false, error: `Compile errors: ${result.errors.map((e) => e.message).join(', ')}` };
   },
 
-  get_visual_script: async (args, _ctx) => {
-    // Stub: validates entityId per the documented interface but does not yet
-    // persist per-entity graph state -- always returns an empty graph.
+  get_visual_script: async (args, ctx) => {
     const p = parseArgs(z.object({ entityId: zEntityId }), args);
     if (p.error) return p.error;
-    return { success: true, result: { nodes: [], edges: [] } };
+    const script = ownEntry(ctx.store.allScripts, p.data.entityId);
+    const graph = script ? readBlocks(script.source) : null;
+    if (graph) return { success: true, result: graph };
+    return { success: true, result: { nodes: [], edges: [], message: script ? 'This object has a script that was written as code, without blocks.' : 'This object has no script.' } };
   },
 
-  compile_visual_script: async (args, _ctx) => {
-    // Stub: validates entityId per the documented interface but does not yet
-    // read per-entity graph state -- always compiles an empty graph.
+  compile_visual_script: async (args, ctx) => {
     const p = parseArgs(z.object({ entityId: zEntityId }), args);
     if (p.error) return p.error;
+    const script = ownEntry(ctx.store.allScripts, p.data.entityId);
+    const graph = script ? readBlocks(script.source) : null;
+    if (!graph) return { success: false, error: `No visual script on entity ${p.data.entityId}` };
     const { compileGraph } = await import('@/lib/scripting/graphCompiler');
-    const result = compileGraph({ nodes: [], edges: [] });
+    const result = compileGraph(graph);
     if (result.success) {
       return { success: true, result: { code: result.code } };
     }
@@ -192,7 +198,7 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
   add_visual_script_node: async (args, _ctx) => {
     const p = parseArgs(z.object({ nodeType: z.string().min(1) }), args);
     if (p.error) return p.error;
-    return { success: true, result: { message: `Added ${p.data.nodeType} node` } };
+    return { success: false, error: WHOLE_GRAPH };
   },
 
   connect_visual_script_nodes: async (args, _ctx) => {
@@ -203,7 +209,7 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
       targetPort: z.string().min(1),
     }), args);
     if (p.error) return p.error;
-    return { success: true, result: { message: `Connected ${p.data.sourceNodeId}:${p.data.sourcePort} → ${p.data.targetNodeId}:${p.data.targetPort}` } };
+    return { success: false, error: WHOLE_GRAPH };
   },
 
   get_token_balance: async (_args, _ctx) => {

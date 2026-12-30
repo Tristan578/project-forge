@@ -9,6 +9,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { ScriptEditorPanel } from '../ScriptEditorPanel';
 import { useEditorStore } from '@/stores/editorStore';
+import { compileGraph } from '@/lib/scripting/graphCompiler';
+import { withBlocks } from '@/lib/scripting/visualScriptSource';
+import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -26,6 +29,12 @@ vi.mock('next/dynamic', () => ({
 vi.mock('../CodeEditor', () => ({
   CodeEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
     <textarea aria-label="Script code" value={value} onChange={(event) => onChange(event.target.value)} />
+  ),
+}));
+
+vi.mock('../VisualScriptEditor', () => ({
+  VisualScriptEditor: ({ graph, onCompile }: { graph: VisualScriptGraph; onCompile: (graph: VisualScriptGraph) => void }) => (
+    <button onClick={() => onCompile({ ...graph, nodes: graph.nodes.slice(0, 1) })}>{graph.nodes.map((n) => n.id).join(' ') || 'no blocks'}</button>
   ),
 }));
 
@@ -283,5 +292,23 @@ describe('ScriptEditorPanel', () => {
       Array.from(s.options).some((o) => o.textContent === 'Movement'),
     );
     expect(templateSelect).not.toBeNull();
+  });
+
+  it('shows the blocks of the object in the graph, and saves them with the code (#10678)', async () => {
+    const node = (id: string) => ({ id, type: 'OnStart', position: { x: 0, y: 0 }, data: {} });
+    const graph = { nodes: [node('first'), node('second')], edges: [] };
+    setupStore({ allScripts: { 'ent-1': { source: withBlocks('old()', graph), enabled: false } } });
+    const { rerender } = render(<ScriptEditorPanel />);
+    fireEvent.click(screen.getByText('Graph'));
+
+    vi.mocked(compileGraph).mockReturnValueOnce({ success: true, code: 'made()', errors: [], warnings: [] });
+    fireEvent.click(await screen.findByText('first second'));
+    const edited = { nodes: [node('first')], edges: [] };
+    expect(compileGraph).toHaveBeenCalledWith(edited);
+    expect(mockSetScript).toHaveBeenCalledExactlyOnceWith('ent-1', withBlocks('made()', edited), false);
+
+    setupStore({ primaryId: 'ent-2', allScripts: { 'ent-2': { source: 'code()', enabled: true } } });
+    rerender(<ScriptEditorPanel />);
+    expect(screen.getByText('no blocks')).toBeInTheDocument();
   });
 });

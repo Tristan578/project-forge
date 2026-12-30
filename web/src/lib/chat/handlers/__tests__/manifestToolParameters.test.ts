@@ -38,6 +38,7 @@ const commands = (manifest as { commands: ManifestCommand[] }).commands;
 
 const tools = readHandlerDirectory(path.join(process.cwd(), 'src/lib/chat/handlers'), [
   path.join(process.cwd(), 'src/lib/perf/editorCapture.ts'),
+  path.join(process.cwd(), 'src/lib/scripting/visualScriptSource.ts'),
 ]);
 
 /** In the manifest, not read by the chat handler. */
@@ -65,9 +66,8 @@ const NOT_USED: Record<string, readonly string[]> = {
   apply_prefab_to_instances: ['prefabId'],
   remove_background: ['assetId'],
   raycast2d: ['directionX', 'directionY', 'maxDistance', 'originX', 'originY'],
-  // Visual script graphs are not stored per entity yet; both answer with an empty one.
-  get_visual_script: ['entityId'],
-  compile_visual_script: ['entityId'],
+  add_visual_script_node: ['nodeType'],
+  connect_visual_script_nodes: ['sourceNodeId', 'sourcePort', 'targetNodeId', 'targetPort'],
 };
 
 /**

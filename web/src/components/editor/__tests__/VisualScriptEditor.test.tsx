@@ -138,13 +138,11 @@ const GRAPH_WITH_NODES: VisualScriptGraph = {
 };
 
 describe('VisualScriptEditor', () => {
-  let onGraphChange: (graph: VisualScriptGraph) => void;
-  let onCompile: () => void;
+  let onCompile: (graph: VisualScriptGraph) => void;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    onGraphChange = vi.fn() as unknown as (graph: VisualScriptGraph) => void;
-    onCompile = vi.fn() as unknown as () => void;
+    onCompile = vi.fn();
     // Set up default useNodesState/useEdgesState behavior
     vi.mocked(useNodesState).mockImplementation((initial) => [
       initial as never,
@@ -161,22 +159,22 @@ describe('VisualScriptEditor', () => {
   afterEach(() => cleanup());
 
   it('renders the ReactFlow canvas container', () => {
-    render(<VisualScriptEditor graph={EMPTY_GRAPH} onGraphChange={onGraphChange} onCompile={onCompile} />);
+    render(<VisualScriptEditor graph={EMPTY_GRAPH} onCompile={onCompile} />);
     expect(screen.getByTestId('react-flow')).toBeInTheDocument();
   });
 
   it('renders the Add Node button in the panel', () => {
-    render(<VisualScriptEditor graph={EMPTY_GRAPH} onGraphChange={onGraphChange} onCompile={onCompile} />);
+    render(<VisualScriptEditor graph={EMPTY_GRAPH} onCompile={onCompile} />);
     expect(screen.getByText('+ Add Node')).toBeInTheDocument();
   });
 
   it('renders the Compile button in the panel', () => {
-    render(<VisualScriptEditor graph={EMPTY_GRAPH} onGraphChange={onGraphChange} onCompile={onCompile} />);
+    render(<VisualScriptEditor graph={EMPTY_GRAPH} onCompile={onCompile} />);
     expect(screen.getByText('Compile')).toBeInTheDocument();
   });
 
   it('toggles NodePalette open when Add Node button is clicked', () => {
-    render(<VisualScriptEditor graph={EMPTY_GRAPH} onGraphChange={onGraphChange} onCompile={onCompile} />);
+    render(<VisualScriptEditor graph={EMPTY_GRAPH} onCompile={onCompile} />);
     expect(screen.queryByTestId('node-palette')).toBeNull();
 
     fireEvent.click(screen.getByText('+ Add Node'));
@@ -184,7 +182,7 @@ describe('VisualScriptEditor', () => {
   });
 
   it('closes NodePalette when its close button is clicked', () => {
-    render(<VisualScriptEditor graph={EMPTY_GRAPH} onGraphChange={onGraphChange} onCompile={onCompile} />);
+    render(<VisualScriptEditor graph={EMPTY_GRAPH} onCompile={onCompile} />);
     fireEvent.click(screen.getByText('+ Add Node'));
     expect(screen.getByTestId('node-palette')).toBeInTheDocument();
 
@@ -192,14 +190,17 @@ describe('VisualScriptEditor', () => {
     expect(screen.queryByTestId('node-palette')).toBeNull();
   });
 
-  it('calls onCompile when Compile button is clicked', () => {
-    render(<VisualScriptEditor graph={EMPTY_GRAPH} onGraphChange={onGraphChange} onCompile={onCompile} />);
+  it('compiles the blocks that are on the screen', () => {
+    render(<VisualScriptEditor graph={GRAPH_WITH_NODES} onCompile={onCompile} />);
     fireEvent.click(screen.getByText('Compile'));
-    expect(onCompile).toHaveBeenCalledOnce();
+    expect(onCompile).toHaveBeenCalledExactlyOnceWith({
+      ...GRAPH_WITH_NODES,
+      nodes: GRAPH_WITH_NODES.nodes.map((node) => ({ ...node, data: { nodeType: node.type } })),
+    });
   });
 
   it('initialises with nodes from the provided graph', () => {
-    render(<VisualScriptEditor graph={GRAPH_WITH_NODES} onGraphChange={onGraphChange} onCompile={onCompile} />);
+    render(<VisualScriptEditor graph={GRAPH_WITH_NODES} onCompile={onCompile} />);
     // useNodesState is called with the converted nodes
     expect(vi.mocked(useNodesState)).toHaveBeenCalledWith(
       expect.arrayContaining([
@@ -210,7 +211,7 @@ describe('VisualScriptEditor', () => {
   });
 
   it('initialises with edges from the provided graph', () => {
-    render(<VisualScriptEditor graph={GRAPH_WITH_NODES} onGraphChange={onGraphChange} onCompile={onCompile} />);
+    render(<VisualScriptEditor graph={GRAPH_WITH_NODES} onCompile={onCompile} />);
     expect(vi.mocked(useEdgesState)).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.objectContaining({ id: 'e1', source: 'n1', target: 'n2' }),
@@ -219,7 +220,7 @@ describe('VisualScriptEditor', () => {
   });
 
   it('marks exec edges as animated in initial edges', () => {
-    render(<VisualScriptEditor graph={GRAPH_WITH_NODES} onGraphChange={onGraphChange} onCompile={onCompile} />);
+    render(<VisualScriptEditor graph={GRAPH_WITH_NODES} onCompile={onCompile} />);
     const edgesArg = vi.mocked(useEdgesState).mock.calls[0][0];
     const execEdge = edgesArg.find((e: { id: string; animated?: boolean }) => e.id === 'e1');
     expect(execEdge?.animated).toBe(true);

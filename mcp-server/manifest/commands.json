@@ -9282,7 +9282,86 @@
           },
           "graph": {
             "type": "object",
-            "description": "Visual script graph JSON (nodes and edges)"
+            "description": "The whole visual script graph. It replaces the one that is there",
+            "properties": {
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Id of the node, for the edges"
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "Node type, such as OnStart"
+                    },
+                    "position": {
+                      "type": "object",
+                      "description": "Place in the graph editor",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "description": "Values of the node, by input name"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type"
+                  ]
+                }
+              },
+              "edges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Id of the edge"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "Id of the node it comes from"
+                    },
+                    "sourceHandle": {
+                      "type": "string",
+                      "description": "Output of that node, such as exec_out"
+                    },
+                    "target": {
+                      "type": "string",
+                      "description": "Id of the node it goes to"
+                    },
+                    "targetHandle": {
+                      "type": "string",
+                      "description": "Input of that node, such as exec_in"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "sourceHandle",
+                    "target",
+                    "targetHandle"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "nodes"
+            ]
           }
         },
         "required": [
@@ -9339,7 +9418,7 @@
     },
     {
       "name": "add_visual_script_node",
-      "description": "Add a node to the visual script graph (stub: acknowledges the node type but does not yet persist graph state; get_visual_script always returns an empty graph)",
+      "description": "Add a node to the visual script graph (not yet implemented: read the graph with get_visual_script and send all of it with set_visual_script)",
       "category": "scripting",
       "parameters": {
         "type": "object",
@@ -9360,7 +9439,7 @@
     },
     {
       "name": "connect_visual_script_nodes",
-      "description": "Connect two nodes in the visual script graph (stub: validates the connection shape but does not yet persist graph state; get_visual_script always returns an empty graph)",
+      "description": "Connect two nodes in the visual script graph (not yet implemented: read the graph with get_visual_script and send all of it with set_visual_script)",
       "category": "scripting",
       "parameters": {
         "type": "object",

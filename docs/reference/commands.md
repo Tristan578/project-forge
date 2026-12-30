@@ -2574,7 +2574,7 @@ Set the visual script graph for an entity
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Entity to set script on |
-| `graph` | object | Yes | Visual script graph JSON (nodes and edges) |
+| `graph` | object | Yes | The whole visual script graph. It replaces the one that is there |
 
 **Example:**
 ```json
@@ -2636,7 +2636,7 @@ Scope: `scene:read` | Token cost: 0
 
 ### `add_visual_script_node`
 
-Add a node to the visual script graph (stub: acknowledges the node type but does not yet persist graph state; get_visual_script always returns an empty graph)
+Add a node to the visual script graph (not yet implemented: read the graph with get_visual_script and send all of it with set_visual_script)
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -2658,7 +2658,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `connect_visual_script_nodes`
 
-Connect two nodes in the visual script graph (stub: validates the connection shape but does not yet persist graph state; get_visual_script always returns an empty graph)
+Connect two nodes in the visual script graph (not yet implemented: read the graph with get_visual_script and send all of it with set_visual_script)
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

@@ -8,6 +8,7 @@
  * makes sure that this is what runs.
  */
 import { compileGraph } from '@/lib/scripting/graphCompiler';
+import { zVisualScriptGraph } from '@/lib/scripting/visualScriptSource';
 import { getScriptById } from '@/stores/scriptLibraryStore';
 
 export interface ApprovalPin {
@@ -32,7 +33,7 @@ export function pinForApproval(name: string, input: Record<string, unknown>, sel
 
 function compiled(graph: unknown): string | null {
   try {
-    const result = compileGraph(graph as Parameters<typeof compileGraph>[0]);
+    const result = compileGraph(zVisualScriptGraph.parse(graph));
     return result.success ? result.code : null;
   } catch {
     // The handler fails on the same graph, so nothing runs.
