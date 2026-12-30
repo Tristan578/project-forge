@@ -214,6 +214,16 @@ pub enum MaterialAlphaMode {
     Mask,
 }
 
+impl MaterialData {
+    pub fn alpha_mode(&self) -> AlphaMode {
+        match self.alpha_mode {
+            MaterialAlphaMode::Opaque => AlphaMode::Opaque,
+            MaterialAlphaMode::Blend => AlphaMode::Blend,
+            MaterialAlphaMode::Mask => AlphaMode::Mask(self.alpha_cutoff),
+        }
+    }
+}
+
 impl Default for MaterialData {
     fn default() -> Self {
         Self {
@@ -293,11 +303,7 @@ pub fn apply_material_data_to_standard(
     material.emissive_exposure_weight = data.emissive_exposure_weight;
     material.double_sided = data.double_sided;
     material.unlit = data.unlit;
-    material.alpha_mode = match data.alpha_mode {
-        MaterialAlphaMode::Opaque => AlphaMode::Opaque,
-        MaterialAlphaMode::Blend => AlphaMode::Blend,
-        MaterialAlphaMode::Mask => AlphaMode::Mask(data.alpha_cutoff),
-    };
+    material.alpha_mode = data.alpha_mode();
 
     // Apply texture handles from the texture handle map
     material.base_color_texture = data.base_color_texture.as_ref()

@@ -330,21 +330,8 @@ export const MaterialInspector = memo(function MaterialInspector() {
     if (newType === 'none') {
       removeShaderEffect(primaryId);
     } else {
-      // Apply default values for the selected shader
-      updateShaderEffect(primaryId, {
-        shaderType: newType,
-        customColor: [1, 0.5, 0.2, 1],
-        noiseScale: 5.0,
-        emissionStrength: 2.0,
-        dissolveThreshold: 0.5,
-        dissolveEdgeWidth: 0.05,
-        scanLineFrequency: 50.0,
-        scanLineSpeed: 2.0,
-        scrollSpeed: [0.1, 0.2],
-        distortionStrength: 0.1,
-        toonBands: 4,
-        fresnelPower: 3.0,
-      });
+      // The engine fills in the values that the effect starts with, the same as for the assistant.
+      updateShaderEffect(primaryId, { shaderType: newType });
     }
   }, [primaryId, updateShaderEffect, removeShaderEffect]);
 

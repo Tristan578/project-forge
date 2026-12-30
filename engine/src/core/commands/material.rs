@@ -116,10 +116,20 @@ struct SetCustomShaderPayload {
     shader_data: ShaderEffectData,
 }
 
+/// The payload, with the starting values of the effect where it names none.
+fn parse_set_custom_shader(payload: serde_json::Value) -> Result<SetCustomShaderPayload, String> {
+    let invalid = |e: String| format!("Invalid set_custom_shader payload: {e}");
+    let shader_type = payload.get("shaderType").and_then(|v| v.as_str()).ok_or_else(|| invalid("missing shaderType".into()))?;
+    let mut full = serde_json::to_value(ShaderEffectData::starting(shader_type)).map_err(|e| invalid(e.to_string()))?;
+    if let (Some(full), serde_json::Value::Object(given)) = (full.as_object_mut(), payload) {
+        full.extend(given);
+    }
+    serde_json::from_value(full).map_err(|e| invalid(e.to_string()))
+}
+
 /// Handle set_custom_shader command.
 fn handle_set_custom_shader(payload: serde_json::Value) -> super::CommandResult {
-    let data: SetCustomShaderPayload = serde_json::from_value(payload)
-        .map_err(|e| format!("Invalid set_custom_shader payload: {}", e))?;
+    let data = parse_set_custom_shader(payload)?;
 
     let update = ShaderUpdate {
         entity_id: data.entity_id.clone(),
@@ -932,6 +942,22 @@ mod tests {
             "Expected missing entityId, got: {}",
             err
         );
+    }
+
+    /// The Inspector and the assistant name only the effect (#10850).
+    #[test]
+    fn an_effect_starts_with_values_that_show_it_and_keeps_the_given_ones() {
+        let parse = |payload| super::parse_set_custom_shader(payload).map(|data| data.shader_data);
+        for glows in ["dissolve", "force_field", "lava_flow", "fresnel_glow"] {
+            let data = parse(json!({"entityId": "e", "shaderType": glows})).unwrap();
+            assert!(data.shader_type == glows && data.emission_strength > 0.0, "{glows} would show nothing");
+        }
+        let start = parse(json!({"entityId": "e", "shaderType": "dissolve"})).unwrap();
+        assert!(start.dissolve_threshold > 0.0, "dissolve would leave the object whole");
+        let given = parse(json!({"entityId": "e", "shaderType": "dissolve", "emissionStrength": 0.0, "noiseScale": 9.5})).unwrap();
+        assert_eq!((given.emission_strength, given.noise_scale), (0.0, 9.5));
+        assert_eq!((given.dissolve_threshold, given.custom_color), (start.dissolve_threshold, start.custom_color));
+        assert!(parse(json!({"entityId": "e", "noiseScale": 9.5})).unwrap_err().contains("shaderType"));
     }
 
     // === list_shaders (not implemented) ===

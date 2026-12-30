@@ -436,7 +436,7 @@ pub(super) fn apply_shader_removals(
 
 /// System that syncs MaterialData changes to ExtendedMaterial entities (always-active).
 pub(super) fn sync_extended_material_data(
-    query: Query<(&MaterialData, &MeshMaterial3d<ForgeMaterial>), Changed<MaterialData>>,
+    query: Query<(&MaterialData, Option<&ShaderEffectData>, &MeshMaterial3d<ForgeMaterial>), Changed<MaterialData>>,
     mut ext_materials: ResMut<Assets<ForgeMaterial>>,
     own_query: Query<(&MaterialData, &MeshMaterial3d<crate::core::custom_wgsl::CustomWgslMaterial>), Changed<MaterialData>>,
     mut own_materials: ResMut<Assets<crate::core::custom_wgsl::CustomWgslMaterial>>,
@@ -447,9 +447,12 @@ pub(super) fn sync_extended_material_data(
             crate::core::material::apply_material_data_to_standard(&mut own.base, data, &texture_handles);
         }
     }
-    for (data, handle) in query.iter() {
+    for (data, effect, handle) in query.iter() {
         if let Some(mut ext_mat) = ext_materials.get_mut(handle) {
             crate::core::material::apply_material_data_to_standard(&mut ext_mat.base, data, &texture_handles);
+            if let Some(effect) = effect {
+                ext_mat.base.alpha_mode = effect.alpha_mode(Some(data));
+            }
         }
     }
 }
