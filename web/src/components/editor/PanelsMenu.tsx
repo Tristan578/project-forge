@@ -7,7 +7,8 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { PANEL_DEFINITIONS } from '@/lib/workspace/panelRegistry';
 import { fitInWindow } from '@/lib/dom/fitInWindow';
 
-const PANEL_LIST = Object.values(PANEL_DEFINITIONS);
+// 'gdd-generator' is the Game Brief as well, under its old id. One entry is enough.
+const PANEL_LIST = Object.values(PANEL_DEFINITIONS).filter(({ id }) => id !== 'gdd-generator');
 
 export function PanelsMenu() {
   const [open, setOpen] = useState(false);

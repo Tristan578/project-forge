@@ -1,5 +1,7 @@
 /** @vitest-environment jsdom */
 /** Writing a game brief by hand (idea.FR-1.OP-01, #10177). */
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'jest-axe';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@/test/utils/componentTestUtils';
@@ -53,6 +55,22 @@ describe('Game Brief panel', () => {
   it('is open to every plan', () => {
     expect(PANEL_DEFINITIONS['game-brief']).toBeDefined();
     expect(PANEL_TIER_REQUIREMENTS).not.toHaveProperty('game-brief');
+  });
+
+  // idea.FR-1.OP-02 (#10181)
+  it('is the only editor of a design: nothing imports the old one, and no genre is asked for', () => {
+    const src = resolve(process.cwd(), 'src');
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file));
+    expect(files.length).toBeGreaterThan(1000);
+    const imports = /(?:from|import\(|mock\()\s*'[^']*\/(?:gddGenerator|GDDPanel)'/;
+    expect(files.filter((file) => imports.test(readFileSync(resolve(src, file), 'utf8')))).toEqual([]);
+
+    s().createBrief(winFixture);
+    const { container } = render(<GameBriefPanel />);
+    for (const name of ['Overview', /^Systems/, /^Scenes/, /^Assets/, 'How it ends', 'How it feels', /^Constraints/, 'Write it with AI']) {
+      if (screen.getByRole('button', { name }).getAttribute('aria-expanded') !== 'true') press(name);
+      expect(container).not.toHaveTextContent(/genre/i);
+    }
   });
 
   it('writes the whole example by hand, without any request', () => {

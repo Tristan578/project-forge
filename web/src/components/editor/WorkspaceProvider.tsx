@@ -119,9 +119,6 @@ const QuestGeneratorPanel = lazyPart('Quest Generator', () =>
 const GameBriefPanel = lazyPart('Game Brief', () =>
   import('./GameBriefPanel').then((m) => ({ default: m.GameBriefPanel }))
 );
-const GDDPanel = lazyPart('GDD Generator', () =>
-  import('./GDDPanel').then((m) => ({ default: m.GDDPanel }))
-);
 const ModifyPanel = lazyPart('Modify Game', () =>
   import('./ModifyPanel').then((m) => ({ default: m.ModifyPanel }))
 );
@@ -338,7 +335,6 @@ const PANEL_COMPONENTS: Record<string, React.FunctionComponent<IDockviewPanelPro
   'world-builder': withTierGate('world-builder', WorldBuilderPanel),
   'texture-painter': withTierGate('texture-painter', TexturePainterPanel),
   'quest-generator': withTierGate('quest-generator', QuestGeneratorPanel),
-  'gdd-generator': withTierGate('gdd-generator', GDDPanel),
   'modify-game': withTierGate('modify-game', ModifyPanel),
   'pacing-analyzer': withTierGate('pacing-analyzer', PacingAnalyzerPanel),
   'procedural-anim': withTierGate('procedural-anim', ProceduralAnimPanel),
@@ -353,6 +349,8 @@ const PANEL_COMPONENTS: Record<string, React.FunctionComponent<IDockviewPanelPro
   orchestrator: withSuspense(OrchestratorPanel),
   // The plan of a game, written by hand: no tier restriction (#10177)
   'game-brief': withSuspense(GameBriefPanel),
+  // Its id before that. Saved layouts have it (#10181).
+  'gdd-generator': withSuspense(GameBriefPanel),
   // AI panels — tier-gated (pro only)
   'auto-iteration': withTierGate('auto-iteration', AutoIterationPanel),
   playtest: withTierGate('playtest', PlaytestPanel),

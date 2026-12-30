@@ -104,15 +104,14 @@ nothing scheduled. No data migration is involved.
 
 ## Coverage note
 
-The three deep generators (GDD, world builder, cutscene) call `/api/chat` from
-client-side modules (`gddGenerator.ts`, `worldBuilder.ts`, `cutsceneGenerator.ts`)
+The two deep generators (world builder, cutscene) call `/api/chat` from
+client-side modules (`worldBuilder.ts`, `cutsceneGenerator.ts`)
 and are therefore captured by the same `$ai_generation` event as interactive
-chat. Each passes a `surface` field in the request body; the route validates it
+chat. (Until #10181 there was a third one, `/api/chat#gdd`.) Each passes a `surface` field in the request body; the route validates it
 against the `DEEP_GEN_SURFACES` allowlist and labels the event accordingly:
 
 | Generator | PostHog `route` label |
 |---|---|
-| GDD | `/api/chat#gdd` |
 | World builder | `/api/chat#world_builder` |
 | Cutscene | `/api/chat#cutscene` |
 

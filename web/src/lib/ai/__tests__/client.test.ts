@@ -213,11 +213,11 @@ describe('fetchAI', () => {
     );
 
     const { fetchAI } = await import('../client');
-    await fetchAI('prompt', { surface: 'gdd' });
+    await fetchAI('prompt', { surface: 'world_builder' });
 
     const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string) as Record<string, unknown>;
-    expect(body.surface).toBe('gdd');
+    expect(body.surface).toBe('world_builder');
   });
 
   it('does not include surface in POST body when not provided', async () => {
@@ -320,11 +320,11 @@ describe('streamAI', () => {
     );
 
     const { streamAI } = await import('../client');
-    await streamAI('prompt', { surface: 'gdd' });
+    await streamAI('prompt', { surface: 'world_builder' });
 
     const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string) as Record<string, unknown>;
-    expect(body.surface).toBe('gdd');
+    expect(body.surface).toBe('world_builder');
   });
 
   it('omits the surface key entirely when not provided', async () => {
@@ -489,7 +489,7 @@ describe('fetchAI response caching', () => {
     mockFetch
       .mockResolvedValueOnce(
         makeOkResponse([
-          'data: {"type":"text_delta","text":"gdd answer"}\n',
+          'data: {"type":"text_delta","text":"cutscene answer"}\n',
           'data: {"type":"done"}\n',
         ]),
       )
@@ -503,10 +503,10 @@ describe('fetchAI response caching', () => {
     vi.resetModules();
     const { fetchAI } = await import('../client');
 
-    const a = await fetchAI('same prompt', { model: 'claude-sonnet-4-6', surface: 'gdd' });
+    const a = await fetchAI('same prompt', { model: 'claude-sonnet-4-6', surface: 'cutscene' });
     const b = await fetchAI('same prompt', { model: 'claude-sonnet-4-6', surface: 'world_builder' });
 
-    expect(a).toBe('gdd answer');
+    expect(a).toBe('cutscene answer');
     expect(b).toBe('world answer');
     // Different surfaces → different cache keys → both hit the network
     expect(mockFetch).toHaveBeenCalledTimes(2);

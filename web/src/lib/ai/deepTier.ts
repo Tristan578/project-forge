@@ -3,7 +3,7 @@
  *
  * Gate the Opus 5 quality tier behind a feature flag so rollout can be
  * canaried without a deploy. When `NEXT_PUBLIC_USE_DEEP_GENERATION=true`,
- * deep-generation surfaces (GDD, world builder, cutscenes) route to
+ * deep-generation surfaces (world builder, cutscenes) route to
  * AI_MODEL_DEEP. Otherwise they fall back to AI_MODEL_PRIMARY.
  *
  * A PostHog flag (`deep-generation-tier`, PF-971 / #8952) can override this

@@ -25,7 +25,7 @@ export const AI_PANEL_CATEGORY_SET = new Set<string>(AI_PANEL_CATEGORIES);
 
 /**
  * Valid game design document scope levels.
- * Used by `gddGenerator.ts` for scope validation.
+ * The scope of a design (`OrchestratorGDD.estimatedScope`).
  */
 export const GDD_SCOPES = ['small', 'medium', 'large'] as const;
 export type GddScope = (typeof GDD_SCOPES)[number];

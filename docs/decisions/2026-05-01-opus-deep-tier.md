@@ -156,3 +156,14 @@ extended-thinking toggle remains a silent no-op there — the same state as
 before this migration, deliberately not changed in it. Wiring it needs a
 decision about whether the AI Gateway forwards `providerOptions.anthropic`
 through to the upstream provider, which is not answerable from this repo.
+
+## Addendum: GDD generation is retired (#10181)
+
+`gddGenerator.ts` and its panel are gone, and with them the `gdd` surface. Two
+deep-generation surfaces are left: the world builder and cutscenes.
+
+What replaces it is the game brief. `/api/game/decompose` writes it, on
+`AI_MODEL_PRIMARY` (`decomposerLlm.ts`), whatever this flag says. That was so
+before, for a game asked for in the chat. Moving it to the deep tier would
+change the model cost of a call priced at `chat_long`, so it is a decision of
+its own and not part of this change.

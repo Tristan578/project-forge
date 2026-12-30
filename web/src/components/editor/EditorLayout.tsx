@@ -29,7 +29,7 @@ const UIBuilderPanel = lazyPart('UI Builder', () => import('./UIBuilderPanel').t
 const ShaderEditorPanel = lazyPart('Shader Editor', () => import('./ShaderEditorPanel').then(m => ({ default: m.ShaderEditorPanel })), 'dialog');
 const ChatPanel = lazyPart('AI Chat', () => import('../chat/ChatPanel').then(m => ({ default: m.ChatPanel })));
 const ModifyPanel = lazyPart('Modify', () => import('./ModifyPanel').then(m => ({ default: m.ModifyPanel })));
-const GDDPanel = lazyPart('Game Design Document', () => import('./GDDPanel').then(m => ({ default: m.GDDPanel })));
+const GameBriefPanel = lazyPart('Game Brief', () => import('./GameBriefPanel').then(m => ({ default: m.GameBriefPanel })));
 const KeyboardShortcutsPanel = lazyPart('Keyboard shortcuts', () => import('./KeyboardShortcutsPanel').then(m => ({ default: m.KeyboardShortcutsPanel })), 'dialog');
 const ShortcutCheatSheet = lazyPart('The shortcut overview', () => import('./ShortcutCheatSheet').then(m => ({ default: m.ShortcutCheatSheet })), 'dialog');
 const FeedbackDialog = lazyPart('The feedback form', () => import('./FeedbackDialog').then(m => ({ default: m.FeedbackDialog })), 'dialog');
@@ -216,7 +216,7 @@ function RightPanelTabs({ activeTab, onTabChange }: { activeTab: RightPanelTab; 
             : 'text-zinc-400 hover:text-zinc-400'
         }`}
       >
-        GDD
+        Brief
       </button>
       <button
         role="tab"
@@ -262,7 +262,7 @@ function RightPanelContent({ activeTab }: { activeTab: RightPanelTab }) {
         {activeTab === 'ui' && <UIBuilderPanel />}
         {activeTab === 'chat' && <ChatPanel />}
         {activeTab === 'modify' && <ModifyPanel />}
-        {activeTab === 'gdd' && <GDDPanel />}
+        {activeTab === 'gdd' && <GameBriefPanel />}
         {activeTab === 'review' && <ReviewPanel />}
         {activeTab === 'behavior' && <BehaviorTreePanel />}
 

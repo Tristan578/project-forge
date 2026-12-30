@@ -39,7 +39,7 @@ export const AI_MODEL_PRIMARY_4X = 'claude-sonnet-4-6' as const;
 export const AI_MODEL_PREMIUM_4X = 'claude-opus-4-8' as const;
 
 /**
- * Primary model for complex generation (GDD, world building, tutorials).
+ * Primary model for complex generation (game briefs, world building, tutorials).
  *
  * This is the incident-response lever (PR #9672 review, dx finding): a
  * runtime `process.env` override was deliberately NOT added here. Doing so
@@ -76,7 +76,7 @@ export const AI_MODEL_PREMIUM = 'claude-opus-5';
 
 /**
  * Deep model for highest-quality single-shot generations where latency
- * is secondary to output fidelity (GDD authoring, world building, cutscenes).
+ * is secondary to output fidelity (world building, cutscenes).
  * Routed via the feature flag helper in `deepTier.ts`. Falls back to
  * AI_MODEL_PRIMARY when the flag is off. Aliases AI_MODEL_PREMIUM — same
  * Opus 5 model, separate semantic role (deep generators vs. user request).
@@ -135,7 +135,7 @@ export const AI_MODELS = {
   fast: AI_MODEL_FAST,
   /** Premium model — Pro tier only, highest quality (Opus 5) */
   premium: AI_MODEL_PREMIUM,
-  /** Deep model — highest-quality generation for GDD, world building, cutscenes */
+  /** Deep model — highest-quality generation for world building, cutscenes */
   deep: AI_MODEL_DEEP,
   /** Gateway-format deep model string */
   gatewayDeep: GATEWAY_MODEL_DEEP,

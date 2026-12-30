@@ -97,7 +97,6 @@ vi.mock('@/components/editor/TexturePainterPanel', () => ({ TexturePainterPanel:
 vi.mock('@/components/editor/IdeaGeneratorPanel', () => ({ IdeaGeneratorPanel: () => null }));
 vi.mock('@/components/editor/QuestGeneratorPanel', () => ({ QuestGeneratorPanel: () => null }));
 vi.mock('@/components/editor/PacingAnalyzerPanel', () => ({ PacingAnalyzerPanel: () => null }));
-vi.mock('@/components/editor/GDDPanel', () => ({ GDDPanel: () => null }));
 vi.mock('@/components/editor/VoiceProfilePanel', () => ({ VoiceProfilePanel: () => null }));
 vi.mock('@/components/editor/ShaderEditorPanel', () => ({ ShaderEditorPanel: () => null }));
 
@@ -305,6 +304,23 @@ describe('WorkspaceProvider', () => {
       expect(source).not.toMatch(/\bbg-zinc-/);
       expect(source).not.toMatch(/\b(?:text|border)-zinc-/);
     });
+  });
+
+  // ── the Game Brief under its old id (idea.FR-1.OP-02, #10181) ─────────
+
+  it('opens a saved layout with the old GDD panel as the Game Brief, on every plan', async () => {
+    const saved = { panels: { 'gdd-generator': { id: 'gdd-generator', contentComponent: 'gdd-generator', title: 'GDD Generator' } } };
+    localStorage.setItem('forge-workspace-layout', JSON.stringify(saved));
+    useUserStore.setState({ tier: 'starter', spendableTokens: 0, profileLoaded: true });
+    render(<WorkspaceProvider />);
+    capturedOnReady?.({ api: makeMockApi() });
+    expect(mockFromJSON).toHaveBeenCalledWith(saved);
+
+    // What dockview renders for each panel of that layout.
+    const Panel = capturedComponents![saved.panels['gdd-generator'].contentComponent];
+    render(<Panel {...({} as IDockviewPanelProps)} />);
+    expect(await screen.findByRole('button', { name: 'Create brief' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Panel locked — upgrade required' })).toBeNull();
   });
 
   // ── withTierGate: trial access (#7715) ─────────────────────────────────

@@ -29,7 +29,6 @@
 | `gameModifier` | `gameModifier.ts` | Incremental game modification engine — plans a change request as steps from a fixed list of the assistant's tools (`modifierCommands.ts`) and runs them. Scripts are left to the chat, which shows the code and asks first |
 | `gameplayBot` | `gameplayBot.ts` | Automated playtesting bot — simulates player input and reports balance issues and stuck states |
 | `gameReviewer` | `gameReviewer.ts` | Analyzes finished game content and generates a structured quality review with actionable suggestions |
-| `gddGenerator` | `gddGenerator.ts` | Generates a structured Game Design Document (GDD) from a single-sentence description |
 | `ideaGenerator` | `ideaGenerator.ts` | Remixes trending mechanics to generate novel game concepts — feeds the Idea Generator panel |
 | `levelGenerator` | `levelGenerator.ts` | Constraint-based procedural level layout generator — produces entity placement arrays from design rules |
 | `models` | `models.ts` | Centralized AI model configuration — `AI_MODEL_PRIMARY`, `AI_MODEL_FAST`, provider mapping |
@@ -59,4 +58,4 @@
 - **Model selection**: Import `AI_MODEL_PRIMARY` or `AI_MODEL_FAST` from `models.ts` — never hardcode model IDs.
 - **Streaming responses**: Use `streaming.ts` for SSE endpoints; use `aiSdkAdapter.ts` for the main chat route.
 - **Token budgeting**: Every AI call that consumes user tokens must call `budgetManager` and `deductTokens()`.
-- **System decomposition**: Use `systemDecomposer.ts` to break game descriptions into systems. The older `detectGenre()` function in `gddGenerator.ts` is deprecated — do not use it for new features.
+- **System decomposition**: Use `systemDecomposer.ts` to break game descriptions into systems.
