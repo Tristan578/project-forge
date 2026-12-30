@@ -11,11 +11,13 @@ use bevy::light::Skybox;
 use bevy::prelude::*;
 
 use super::camera::EditorCamera;
+use super::entity_factory::Undeletable;
+use super::entity_id::EntityId;
 use super::environment::EnvironmentSettings;
 use super::history::{HistoryStack, UndoableAction};
 use super::input::InputMap;
 use super::pending::sprites::SetProjectTypeRequest;
-use super::pending_commands::PendingCommands;
+use super::pending_commands::{DeleteRequest, PendingCommands};
 use super::post_processing::PostProcessingSettings;
 use super::project_type::ProjectType;
 
@@ -174,17 +176,47 @@ pub fn record_setting_changes(live: LiveSettings, mut history: ResMut<HistorySta
     }
 }
 
+/// Delete every object, and put the look and the controls back to those of a new scene.
+///
+/// Runs before the commands of its frame: the delete is applied by them, as a step, and what
+/// they put into the empty scene stays.
+pub fn apply_clear_scene(
+    mut pending: ResMut<PendingCommands>,
+    objects: Query<&EntityId, Without<Undeletable>>,
+    camera: Query<Entity, With<EditorCamera>>,
+    mut ambient_light: ResMut<GlobalAmbientLight>,
+    mut environment: ResMut<EnvironmentSettings>,
+    mut effects: ResMut<PostProcessingSettings>,
+    mut controls: ResMut<InputMap>,
+    mut commands: Commands,
+) {
+    if !std::mem::take(&mut pending.clear_scene_requested) {
+        return;
+    }
+    pending.delete_requests.push(DeleteRequest { entity_ids: objects.iter().map(|id| id.0.clone()).collect() });
+    // As `apply_new_scene`.
+    (ambient_light.color, ambient_light.brightness) = (Color::WHITE, 300.0);
+    *environment = EnvironmentSettings::default();
+    for camera in &camera {
+        commands.entity(camera).remove::<Skybox>();
+    }
+    *effects = PostProcessingSettings::default();
+    *controls = InputMap::default();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::engine_mode::EngineMode;
-    use crate::core::entity_factory::{apply_ambient_light_updates, apply_redo_requests, apply_undo_requests};
+    use crate::core::entity_factory::{
+        apply_ambient_light_updates, apply_delete_requests, apply_redo_requests, apply_spawn_requests, apply_undo_requests,
+    };
     use crate::core::history::{
         close_history_group, follow_engine_mode, open_history_group, queue_group_request_from_bridge,
         queue_redo_from_bridge, queue_undo_from_bridge, GroupRequest,
     };
     use crate::core::input::InputPreset;
-    use crate::core::pending_commands::AmbientLightUpdate;
+    use crate::core::pending_commands::{AmbientLightUpdate, EntityType, SpawnRequest};
     use crate::core::quality::QualitySettings;
 
     /// The engine's order: begin, edits, undo and redo, record, end.
@@ -195,6 +227,7 @@ mod tests {
             .insert_resource(EngineMode::Edit)
             .insert_resource(Assets::<Mesh>::default())
             .insert_resource(Assets::<StandardMaterial>::default())
+            .insert_resource(Assets::<Image>::default())
             .insert_resource(QualitySettings::default())
             .insert_resource(GlobalAmbientLight { brightness: 300.0, ..default() })
             .insert_resource(EnvironmentSettings::default())
@@ -226,7 +259,7 @@ mod tests {
         app.update();
     }
 
-    fn sky(app: &mut App) -> (Option<String>, Option<Handle<Image>>) {
+    fn sky_of(app: &mut App) -> (Option<String>, Option<Handle<Image>>) {
         let name = environment(app).skybox_asset_id.clone();
         let world = app.world_mut();
         let image = world.query::<&Skybox>().iter(world).next().and_then(|sky| sky.image.clone());
@@ -307,14 +340,14 @@ mod tests {
         set_sky(&mut app, Some("second"), second.clone());
         set_sky(&mut app, None, second.clone());
         undo(&mut app);
-        assert_eq!(sky(&mut app), (Some("second".into()), Some(second)));
+        assert_eq!(sky_of(&mut app), (Some("second".into()), Some(second)));
         undo(&mut app);
-        assert_eq!(sky(&mut app), (Some("first".into()), Some(first.clone())));
+        assert_eq!(sky_of(&mut app), (Some("first".into()), Some(first.clone())));
         undo(&mut app);
-        assert_eq!(sky(&mut app), (None, None));
+        assert_eq!(sky_of(&mut app), (None, None));
         assert_eq!(next_undo(&app), None);
         redo(&mut app);
-        assert_eq!(sky(&mut app), (Some("first".into()), Some(first)));
+        assert_eq!(sky_of(&mut app), (Some("first".into()), Some(first)));
     }
 
     #[test]
@@ -474,6 +507,52 @@ mod tests {
         app.update();
         undo(&mut app);
         assert_eq!(brightness(&app), 900.0);
+    }
+
+    #[test]
+    fn a_scene_that_is_cleared_and_built_anew_comes_back_with_one_undo() {
+        fn objects(app: &mut App) -> Vec<String> {
+            let world = app.world_mut();
+            let mut ids: Vec<String> = world.query::<&EntityId>().iter(world).map(|id| id.0.clone()).collect();
+            ids.sort();
+            ids
+        }
+        fn spawn(app: &mut App, id: &str) {
+            app.world_mut().resource_mut::<PendingCommands>().spawn_requests.push(SpawnRequest {
+                entity_type: EntityType::Cube, name: Some(id.into()), position: None, id: Some(id.into()),
+            });
+        }
+        let mut app = app();
+        app.add_systems(Update, (apply_clear_scene, (apply_delete_requests, apply_spawn_requests)).chain()
+            .before(apply_ambient_light_updates));
+        let sky = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+        spawn(&mut app, "old");
+        environment(&mut app).fog_enabled = true;
+        app.world_mut().resource_mut::<PostProcessingSettings>().bloom.enabled = true;
+        set_sky(&mut app, Some("night"), sky.clone());
+
+        queue_group_request_from_bridge(GroupRequest::Begin("Create scene".into()));
+        app.world_mut().resource_mut::<PendingCommands>().clear_scene_requested = true;
+        light(&mut app, None, Some(900.0));
+        spawn(&mut app, "new");
+        queue_group_request_from_bridge(GroupRequest::End);
+        app.update();
+        let is_new = |app: &mut App| {
+            assert_eq!(objects(app), ["new"]);
+            assert_eq!(brightness(app), 900.0, "a light that is set with the new scene stays");
+            assert_eq!(sky_of(app), (None, None));
+            assert_eq!(*environment(app), EnvironmentSettings::default());
+            assert!(!app.world().resource::<PostProcessingSettings>().bloom.enabled);
+        };
+        is_new(&mut app);
+        undo(&mut app);
+        assert_eq!(objects(&mut app), ["old"]);
+        assert_eq!(brightness(&app), 300.0);
+        assert_eq!(sky_of(&mut app), (Some("night".into()), Some(sky)));
+        assert!(environment(&mut app).fog_enabled);
+        assert!(app.world().resource::<PostProcessingSettings>().bloom.enabled);
+        redo(&mut app);
+        is_new(&mut app);
     }
 
     /// Stop does not put the settings back, so a change made during Play is a step like any other.

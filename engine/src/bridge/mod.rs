@@ -989,6 +989,7 @@ impl Plugin for SelectionPlugin {
                     .before(ModeRestoreSet))
                 // Before the commands, because the assistant sends the new scene and what goes
                 // into it in one frame. Later, it would reset the light that they have set.
+                .add_systems(Update, core::scene_settings::apply_clear_scene.before(PlayCommandSet))
                 .add_systems(Update, scene_io::apply_new_scene
                     .before(audio::apply_audio_bus_changes)
                     .before(ModeRestoreSet)
