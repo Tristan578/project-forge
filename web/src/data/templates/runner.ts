@@ -345,6 +345,7 @@ export const RUNNER_TEMPLATE: GameTemplate = {
             type: 'collectible',
             value: 10,
             rotateSpeed: 120,
+            destroyOnCollect: false, // The scripts put it ahead again.
           },
         ],
       })),
@@ -488,7 +489,23 @@ const LANES = [-2, 0, 2]; // X positions for 3 lanes
 let currentLane = 1; // Start in middle
 let targetX = 0;
 
+function onStart() {
+  forge.physics.onCollisionEnter(entityId, (otherId) => {
+    const name = forge.scene.getEntityName(otherId) || "";
+    if (name.startsWith("Obstacle_")) {
+      forge.state.set("gameOver", true);
+    } else if (name.startsWith("Coin_")) {
+      forge.state.set("coinScore", (forge.state.get("coinScore") || 0) + 10);
+      // Gone from here, and there again in the next stretch of the track
+      const [x, y, z] = forge.getTransform(otherId).position;
+      forge.setPosition(otherId, x, y, z - 80);
+    }
+  });
+}
+
 function onUpdate(dt) {
+  if (forge.state.get("gameOver")) return;
+
   // Lane switching
   if (forge.input.justPressed("move_left") && currentLane > 0) {
     currentLane--;
@@ -533,8 +550,20 @@ function onStart() {
   });
 }
 
+// The track never ends: what lies behind the player goes ahead again.
+// Obstacles, coins and decoration repeat every 80 m.
+function keepAhead(playerZ) {
+  for (const { id, name, position: [x, y, z] } of forge.scene.getEntities()) {
+    if (/^(Obstacle|Coin|Deco)_/.test(name) && z > playerZ + 10) forge.setPosition(id, x, y, z - 80);
+    if (/^(Track|Wall)/.test(name) && z > playerZ - 30) forge.setPosition(id, x, y, z - 20);
+  }
+}
+
 function onUpdate(dt) {
-  if (gameOver) return;
+  if (gameOver) {
+    if (forge.input.justPressed("jump")) forge.scene.restart();
+    return;
+  }
 
   // Check game over state (set by player controller or damage)
   if (forge.state.get("gameOver")) {
@@ -545,6 +574,9 @@ function onUpdate(dt) {
     forge.ui.showText("finalScore", "Final Score: " + score, 32, 55, {
       fontSize: 24, color: "#ffffff"
     });
+    forge.ui.showText("again", "Press Space to play again", 32, 65, {
+      fontSize: 18, color: "#ffffff"
+    });
     return;
   }
 
@@ -553,6 +585,7 @@ function onUpdate(dt) {
   if (players.length > 0) {
     const pos = forge.getTransform(players[0])?.position;
     if (pos) {
+      keepAhead(pos[2]);
       distance = Math.abs(Math.floor(pos[2]));
       forge.ui.updateText("distance", "Distance: " + distance + "m");
 
