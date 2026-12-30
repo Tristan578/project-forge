@@ -47,7 +47,7 @@
  */
 
 import { z } from 'zod';
-import { zSystemCategory, zEntityRole } from './types';
+import { FALLBACK_SCHEMA, zSystemCategory, zEntityRole } from './types';
 import type { SystemCategory } from './types';
 import { zBehavior } from './behaviorVocabulary';
 import { COMPLETION_MODES } from '@/lib/playMode/completionMode';
@@ -158,7 +158,7 @@ const zAssetNeed = z.object({
   entityRef: z.string().optional(),
   styleDirective: z.string().max(300),
   priority: z.enum(['required', 'nice-to-have']),
-  fallback: z.string().regex(/^(primitive|builtin):[a-z][a-z0-9_-]{0,63}$/),
+  fallback: FALLBACK_SCHEMA,
 });
 
 // ---------------------------------------------------------------------------
