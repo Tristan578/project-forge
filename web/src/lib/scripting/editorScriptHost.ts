@@ -26,6 +26,8 @@ import {
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
 import { scriptTimeoutMessage } from './scriptTimeoutMessage';
+import { loadScriptWorker, newScriptWorker } from './scriptWorkerLoader';
+import { dismissToast, showLoading } from '@/lib/toast';
 import type { Dispatch, ScriptDialogue, ScriptGameState, ScriptRunnerHost, ScriptRunnerOutput } from './scriptRunner';
 
 type Log = (entry: ScriptLogEntry) => void;
@@ -108,10 +110,7 @@ function createEditorWorker(log: Log, fail: (message: string) => void): ScriptWo
             fail(creatorMessage);
           },
         })
-      : new Worker(
-          new URL('./scriptWorker.ts', import.meta.url),
-          { type: 'module' }
-        );
+      : newScriptWorker();
   if (notice) {
     if (noticeDetail) console.warn(`[ScriptRunner] ${noticeDetail}`);
     log({ entityId: '*', level: 'warn', message: notice, timestamp: Date.now() });
@@ -271,12 +270,38 @@ const output: Omit<ScriptRunnerOutput, 'log' | 'failed'> = {
   }),
 };
 
+const LOADING_TOAST = 'scripts-loading';
+/** A wait that is shorter than this is not worth a word. */
+const SAY_LOADING_AFTER_MS = 500;
+
+/** The game already runs while its scripts are on their way, so say why nothing happens in it. */
+function sayWhileLoading(loading: Promise<void> | null): Promise<void> | null {
+  if (!loading || !game.scripts().some(({ enabled }) => enabled)) return loading;
+  let shown = false;
+  const timer = setTimeout(() => {
+    if (useEditorStore.getState().engineMode === 'edit') return;
+    shown = true;
+    showLoading('Loading your scripts…', { id: LOADING_TOAST });
+  }, SAY_LOADING_AFTER_MS);
+  const done = () => {
+    clearTimeout(timer);
+    stopped();
+    if (shown) dismissToast(LOADING_TOAST);
+  };
+  // Stop comes before the scripts do.
+  const stopped = useEditorStore.subscribe(({ engineMode }) => { if (engineMode === 'edit') done(); });
+  loading.then(done, done);
+  return loading;
+}
+
 /** The editor as a place to run scripts in. `log` writes to the script console. */
 export const createEditorScriptHost = (
   engine: ScriptRunnerHost['engine'], log: Log, failed: ScriptRunnerOutput['failed'],
 ): ScriptRunnerHost => ({
   engine,
   createWorker: (fail) => createEditorWorker(log, fail),
+  // The sandbox has a limit and words of its own for a worker that does not start.
+  loading: () => (resolveScriptTransport(getScriptIsolationMode()).transport === 'revoke' ? sayWhileLoading(loadScriptWorker()) : null),
   channels: editorChannels,
   game,
   dialogue,

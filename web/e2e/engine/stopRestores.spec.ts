@@ -31,11 +31,10 @@ test('Stop puts back what a script deleted, in its place, and leaves the undo hi
   });
   const [table, lamp, book] = ids;
   await expect.poll(async () => (await graph(page, ids)).every(Boolean), soon).toBe(true);
-  await page.evaluate(([parent, first, second, script]) => {
-    const { reparentEntity, setScript } = (window.__EDITOR_STORE as Store).getState();
+  await page.evaluate(([parent, first, second]) => {
+    const { reparentEntity } = (window.__EDITOR_STORE as Store).getState();
     reparentEntity(first, parent);
     reparentEntity(second, parent);
-    setScript(script, `let done = false; function onUpdate() { if (!done) { done = true; forge.destroy('${first}'); } }`, true);
   }, ids);
   const whole = [
     { parentId: null, children: [lamp, book] },
@@ -44,6 +43,10 @@ test('Stop puts back what a script deleted, in its place, and leaves the undo hi
     { parentId: null, children: [] },
   ];
   await expect.poll(() => graph(page, ids), soon).toEqual(whole);
+  // After the moves are done: steps of one frame are recorded in the order of the systems.
+  await page.evaluate(([, first, , script]) => {
+    (window.__EDITOR_STORE as Store).getState().setScript(script, `let done = false; function onUpdate() { if (!done) { done = true; forge.destroy('${first}'); } }`, true);
+  }, ids);
   const positions = async () => {
     const { entities } = JSON.parse(await save(page)) as { entities: SavedEntity[] };
     return ids.map((id) => entities.find(({ entityId }) => entityId === id)?.transform.position);
@@ -63,9 +66,9 @@ test('Stop puts back what a script deleted, in its place, and leaves the undo hi
   expect(await positions()).toEqual(before.positions);
   expect(await history()).toEqual(before.history);
 
-  // An extra step can have the same description. Under the script is the last cube.
+  // An extra step can have the same description. Under the script are the two moves.
   await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().undo(); });
-  await expect.poll(async () => (await history()).undoDescription, soon).toBe("Create 'Vandal'");
+  await expect.poll(async () => (await history()).undoDescription, soon).toBe('Move 2 objects in the hierarchy');
 });
 
 // #10616 and #10641. The order of the systems is in the bridge, which no native test compiles.

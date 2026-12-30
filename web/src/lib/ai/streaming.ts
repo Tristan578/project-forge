@@ -21,6 +21,7 @@
  *   Finish events: { type: 'finish', ... } (treated as done)
  */
 
+import type { ChatTask } from './chatTasks';
 import type { DeepGenSurface } from './surfaces';
 
 // ---------------------------------------------------------------------------
@@ -306,6 +307,8 @@ export interface ChatStreamOptions {
    * labels the $ai_generation event `route: '/api/chat#<surface>'`.
    */
   surface?: DeepGenSurface;
+  /** A request for which the server has the instructions: `chatTasks.ts`. */
+  task?: ChatTask;
   callbacks?: StreamCallbacks | undefined;
 }
 
@@ -323,7 +326,7 @@ export interface ChatStreamOptions {
  * behaviour across all modules.
  */
 export async function streamChat(options: ChatStreamOptions): Promise<string> {
-  const { messages, model, sceneContext = '', thinking = false, systemOverride, surface, callbacks } = options;
+  const { messages, model, sceneContext = '', thinking = false, systemOverride, surface, task, callbacks } = options;
 
   const response = await fetch('/api/chat', {
     method: 'POST',
@@ -335,6 +338,7 @@ export async function streamChat(options: ChatStreamOptions): Promise<string> {
       thinking,
       systemOverride,
       ...(surface !== undefined ? { surface } : {}),
+      ...(task !== undefined ? { task } : {}),
     }),
   });
 

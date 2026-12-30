@@ -32,6 +32,7 @@ import { captureAiGeneration, hasAnalyticsConsent } from '@/lib/analytics/postho
 import { DEEP_GEN_SURFACES, type DeepGenSurface } from '@/lib/ai/surfaces';
 import { buildDocContext } from '@/lib/chat/docContext';
 import type { DocEntry } from '@/lib/docs/docsIndex';
+import { CHAT_TASK_INSTRUCTIONS, isChatTask } from '@/lib/ai/chatTasks';
 import { createSpawnforgeAgent, resolveToolApprovalSecret } from '@/lib/ai/spawnforgeAgent';
 import { resolveAnthropicClientAuth } from '@/lib/ai/wifCredential';
 import {
@@ -504,6 +505,7 @@ async function POST_impl(request: NextRequest) {
     effort?: 'low' | 'medium' | 'high';
     systemOverride?: string;
     surface?: string;
+    task?: string;
   };
 
   try {
@@ -525,11 +527,20 @@ async function POST_impl(request: NextRequest) {
 
   // Validate surface — unknown values are silently dropped (additive, non-breaking).
   // Never reject the request over this field and never echo the raw value back.
+  // A task has its own model, which a surface must not make costlier.
   const surface: DeepGenSurface | undefined =
+    body.task === undefined &&
     typeof body.surface === 'string' &&
     (DEEP_GEN_SURFACES as readonly string[]).includes(body.surface)
       ? (body.surface as DeepGenSurface)
       : undefined;
+  // Refused here, before any tokens are taken: without its instructions the answer is useless.
+  const { task } = body;
+  if (task !== undefined && !isChatTask(task)) {
+    return Response.json({ error: 'Unknown task' }, { status: 400 });
+  }
+  // The task decides the model too, so that a request cannot pick a costlier one for it.
+  if (task) model = AI_MODEL_PRIMARY;
   if (!messages || !Array.isArray(messages)) {
     return Response.json({ error: 'messages array required' }, { status: 400 });
   }
@@ -761,7 +772,9 @@ async function POST_impl(request: NextRequest) {
   // Without this, any authenticated user (including free starter) can replace
   // the system prompt and use the endpoint as an unrestricted AI proxy.
   const canOverrideSystem = auth.ctx.user.tier === 'creator' || auth.ctx.user.tier === 'pro';
-  if (canOverrideSystem && typeof systemOverride === 'string' && systemOverride.length > 0) {
+  if (task) {
+    effectiveSystemPrompt = CHAT_TASK_INSTRUCTIONS[task];
+  } else if (canOverrideSystem && typeof systemOverride === 'string' && systemOverride.length > 0) {
     // Strip control characters and enforce system-prompt length cap.
     // sanitizeSystemPrompt uses MAX_SYSTEM_PROMPT_LENGTH (10,000) — NOT the
     // 4,000-char user-message limit — so valid long system prompts are never
@@ -806,7 +819,7 @@ async function POST_impl(request: NextRequest) {
   const lastUserMessage = [...messages]
     .reverse()
     .find((m) => m.role === 'user' && typeof m.content === 'string');
-  if (lastUserMessage && typeof lastUserMessage.content === 'string') {
+  if (!task && lastUserMessage && typeof lastUserMessage.content === 'string') {
     try {
       const docsEntries = await getDocsEntries();
       const docCtx = buildDocContext(lastUserMessage.content, docsEntries);
@@ -850,6 +863,8 @@ async function POST_impl(request: NextRequest) {
     ...(anthropicAuth ? { anthropicAuthOverride: anthropicAuth } : {}),
     model: resolvedModelId,
     instructions: instructionBlocks,
+    // A task answers with text. Its caller runs no tools, so a call to one would end nowhere.
+    ...(task ? { withTools: false } : {}),
     thinking: canUseThinking && thinking === true,
     ...(resolvedEffort ? { effort: resolvedEffort } : {}),
     // AI Gateway request tagging (PF-969 / #8954) — dashboard-only cost
