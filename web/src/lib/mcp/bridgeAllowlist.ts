@@ -93,6 +93,16 @@ export const BRIDGE_DENIED_CATEGORIES: ReadonlyMap<string, string> = new Map([
   ['economy', 'touches the token economy'],
 ]);
 
+/**
+ * Commands of an allowed category that can carry a script of the agent's own. A call over
+ * the bridge is not approved one by one, so withholding `scripting` would mean little if
+ * the same source could come in through these (#10581).
+ */
+export const BRIDGE_DENIED_COMMANDS: ReadonlyMap<string, string> = new Map([
+  ['configure_game_mechanics', 'it can put a script on an entity'],
+  ['load_scene', 'a scene file can hold scripts'],
+]);
+
 /** Scopes withheld regardless of category, for the same reasons. */
 const DENIED_SCOPES = new Set(['ai:generate', 'project:manage']);
 
@@ -126,6 +136,13 @@ export function bridgeVerdict(name: string): BridgeVerdict {
     return {
       allowed: false,
       reason: `'${name}' is not available over the MCP bridge (${category.reason}) — run it from the editor`,
+    };
+  }
+  const carriesScript = BRIDGE_DENIED_COMMANDS.get(name);
+  if (carriesScript) {
+    return {
+      allowed: false,
+      reason: `'${name}' is not available over the MCP bridge (${carriesScript}) — run it from the editor`,
     };
   }
   if (DENIED_SCOPES.has(cmd.requiredScope)) {

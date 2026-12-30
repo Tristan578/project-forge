@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback } from 'react';
 import { Button, InlineAlert, Progress, cn } from '@spawnforge/ui';
 import { usePerformanceStore } from '@/stores/performanceStore';
-import { ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
+import { ChevronDown, ChevronUp, AlertTriangle, X } from 'lucide-react';
 import {
   buildMeasurementManifestAsync,
   UNKNOWN,
@@ -97,10 +97,12 @@ function usageStatus(usagePct: number, warningThreshold: number): Status {
 export function PerformanceProfiler() {
   const {
     stats,
+    isProfilerVisible,
     isProfilerOpen,
     history,
     budget,
     warnings,
+    setProfilerVisible,
     setProfilerOpen,
     updateStats,
     captureReport,
@@ -193,13 +195,15 @@ export function PerformanceProfiler() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && e.key === 'P')) {
         e.preventDefault();
-        setProfilerOpen(!isProfilerOpen);
+        const show = !(isProfilerVisible && isProfilerOpen);
+        setProfilerVisible(show);
+        setProfilerOpen(show);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isProfilerOpen, setProfilerOpen]);
+  }, [isProfilerVisible, isProfilerOpen, setProfilerVisible, setProfilerOpen]);
 
   const triangleUsage = (stats.triangleCount / budget.maxTriangles) * 100;
   const drawCallUsage = (stats.drawCalls / budget.maxDrawCalls) * 100;
@@ -209,18 +213,21 @@ export function PerformanceProfiler() {
 
   const hasWarnings = warnings.length > 0;
 
+  // The hooks above keep measuring: the assistant reads the same numbers.
+  if (!isProfilerVisible) return null;
+
   return (
-    // `fixed bottom-4 left-4 z-50` is also the selector the E2E editor fixture
-    // uses to hide this overlay (web/e2e/fixtures/editor.fixture.ts).
-    <div className="fixed bottom-4 left-4 right-4 z-50 bg-[var(--sf-bg-surface)] text-[var(--sf-text)] rounded-[var(--sf-radius-lg)] shadow-2xl border border-[var(--sf-border-strong)] sm:right-auto sm:min-w-[320px]">
+    // Inside the view, never over the panels around it (#10805).
+    <div className="absolute bottom-10 right-2 z-20 flex max-h-[calc(100%-3rem)] w-80 max-w-[calc(100%-1rem)] flex-col bg-[var(--sf-bg-surface)] text-[var(--sf-text)] rounded-[var(--sf-radius-lg)] shadow-2xl border border-[var(--sf-border-strong)]">
       {/* Header */}
+      <div className="flex shrink-0 items-center">
       <Button
         type="button"
         variant="ghost"
         onClick={handleToggle}
         aria-expanded={isProfilerOpen}
         aria-label={isProfilerOpen ? 'Collapse performance panel' : 'Expand performance panel'}
-        className="w-full h-auto min-h-[44px] px-4 py-2 justify-between rounded-b-none text-[var(--sf-text)] active:scale-100"
+        className="h-auto min-h-[44px] flex-1 px-4 py-2 justify-between rounded-b-none text-[var(--sf-text)] active:scale-100"
       >
         <span className="flex items-center gap-2">
           <span className="font-medium">Performance</span>
@@ -234,6 +241,16 @@ export function PerformanceProfiler() {
           <ChevronUp className="w-4 h-4" aria-hidden="true" />
         )}
       </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() => setProfilerVisible(false)}
+        aria-label="Close performance panel"
+        className="h-auto min-h-[44px] min-w-[44px] text-[var(--sf-text)] active:scale-100"
+      >
+        <X className="w-4 h-4" aria-hidden="true" />
+      </Button>
+      </div>
 
       {/* Collapsed view */}
       {!isProfilerOpen && (
@@ -251,7 +268,7 @@ export function PerformanceProfiler() {
 
       {/* Expanded view */}
       {isProfilerOpen && (
-        <div className="p-4 space-y-3 border-t border-[var(--sf-border)] max-h-[75vh] overflow-y-auto">
+        <div className="p-4 space-y-3 border-t border-[var(--sf-border)] min-h-0 overflow-y-auto">
           {/* FPS Counter */}
           <div>
             <div className="flex justify-between text-sm mb-1">

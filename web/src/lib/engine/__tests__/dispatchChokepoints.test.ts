@@ -31,7 +31,7 @@ const SRC = join(process.cwd(), 'src');
  *
  * The count is the load-bearing half. Accounting per *file* is not enough: a
  * new call added inside a file that is already on this list is invisible to a
- * membership check, which is exactly how `useScriptRunner`'s audio-occlusion
+ * membership check, which is exactly how the script runner's audio-occlusion
  * raycast sat outside the guarded dispatcher without anything noticing. A count
  * makes that a reviewed act too.
  *
@@ -46,7 +46,7 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
     calls: 2,
     reason: 'sendCommand / sendCommandBatch, each behind checkCommandPayload / checkCommandBatch',
   },
-  'lib/scripting/useScriptRunner.ts': {
+  'lib/scripting/scriptRunner.ts': {
     calls: 2,
     reason:
       'dispatchCommand, behind checkCommandPayload; plus the audio-occlusion raycast, whose payload is a fixed five-key literal of numbers built in this file',
@@ -54,9 +54,9 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
   // The store's own wrapper is the third; it reaches the engine through the
   // dispatchers this file registers, so both are covered by the store guard.
   'hooks/useEngineEvents.ts': {
-    calls: 2,
+    calls: 3,
     reason:
-      'registers its dispatchers through setCommandDispatcher / setCommandBatchDispatcher, which guard',
+      'registers its dispatchers through setCommandDispatcher / setCommandBatchDispatcher, which guard; plus get_mode with a fixed empty payload, to see whether the engine takes commands',
   },
 
   // --- Callers with payloads that cannot carry unbounded structure --------
@@ -65,15 +65,21 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
     reason: 'fixed object literals built in the file',
   },
   'hooks/usePointerLock.ts': { calls: 1, reason: 'fixed { dx, dy } literal' },
-  'components/play/GamePlayer.tsx': {
+  'lib/play/startPublishedGame.ts': {
     calls: 4,
     reason:
-      "fixed object literals built in the file: { preset } through sendReported, {} for set_quality, { projectType: '2d' } for the set_project_type a 2D game sends after the scene is accepted (#10227), and {} for the explicit play whose refusal is a failed start; the scene goes through lib/engine/playSceneLoad.ts (#10196)",
+      "fixed object literals built in the file: { preset: 'low' } for set_quality, { projectType: '2d' } for the set_project_type a 2D game sends after the scene is accepted (#10227), and {} for the explicit play whose refusal is a failed start; the scene goes through lib/engine/playSceneLoad.ts (#10196)",
   },
+  'player/gameScripts.ts': {
+    calls: 1,
+    reason:
+      'what the script runner sends, behind its checkCommandPayload; plus fixed {} for play and stop, a camera shake of three checked values, and set_game_camera built from an allowlist (lib/game/gameCameraPayload.ts)',
+  },
+  'player/player.ts': { calls: 1, reason: 'a fixed {} for stop' },
   'lib/engine/playSceneLoad.ts': {
     calls: 0,
     reason:
-      'reaches the engine only through the sink GamePlayer passes in, with a two-level { json: string } literal: the scene itself stays a JSON string that serde_json::from_str parses inside the engine, capping its own recursion at 128 levels',
+      'reaches the engine only through the sink startPublishedGame passes in, with a two-level { json: string } literal: the scene itself stays a JSON string that serde_json::from_str parses inside the engine, capping its own recursion at 128 levels',
   },
 
   // --- Not a call at all --------------------------------------------------
@@ -175,7 +181,7 @@ describe('engine dispatch chokepoints', () => {
 
   it.each([
     ['hooks/useEngine.ts', ['checkCommandPayload', 'checkCommandBatch']],
-    ['lib/scripting/useScriptRunner.ts', ['checkCommandPayload']],
+    ['lib/scripting/scriptRunner.ts', ['checkCommandPayload']],
   ])('%s still calls the guard', (file, expected) => {
     // The reason above is a claim; this is the check. A refactor that drops the
     // call would otherwise leave the claim standing.

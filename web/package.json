@@ -85,6 +85,7 @@
     "drizzle-orm": "0.45.4",
     "jsfxr": "^1.4.1",
     "lucide-react": "^1.48.0",
+    "monaco-editor": "0.55.1",
     "next": "^16.4.6",
     "next-intl": "^4.16.2",
     "posthog-js": "^1.455.4",

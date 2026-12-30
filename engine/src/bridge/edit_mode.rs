@@ -23,7 +23,7 @@ pub fn apply_edit_mode_requests(
                 edit_mode.active = true;
                 edit_mode.selected_indices.clear();
             } else {
-                commands.entity(entity).insert(EditModeData {
+                commands.entity(entity).try_insert(EditModeData {
                     active: true,
                     ..Default::default()
                 });

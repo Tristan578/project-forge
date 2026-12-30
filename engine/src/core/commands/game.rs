@@ -165,13 +165,13 @@ fn handle_remove_game_camera(payload: serde_json::Value) -> super::CommandResult
 }
 
 /// Handle set_active_game_camera command.
-/// Payload: { entity_id }
+/// Payload: { entity_id }, where null leaves no camera active.
 fn handle_set_active_game_camera(payload: serde_json::Value) -> super::CommandResult {
-    let entity_id = payload.get("entity_id")
-        .or_else(|| payload.get("entityId"))
-        .and_then(|v| v.as_str())
-        .ok_or("Missing entity_id")?
-        .to_string();
+    let entity_id = match payload.get("entity_id").or_else(|| payload.get("entityId")) {
+        Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(id)) => Some(id.clone()),
+        _ => return Err("Missing entity_id".to_string()),
+    };
 
     if queue_set_active_game_camera_from_bridge(SetActiveGameCameraRequest {
         entity_id,
@@ -478,6 +478,15 @@ mod tests {
         let result = run("set_active_game_camera", json!({"entityId": "entity-1"}));
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("not initialized"));
+    }
+
+    /// The inspector and the manifest both use null for "no active camera".
+    #[test]
+    fn set_active_game_camera_accepts_null_and_rejects_other_types() {
+        let err = run("set_active_game_camera", json!({"entityId": null})).unwrap_err();
+        assert!(err.contains("not initialized"), "null was rejected: {err}");
+        let err = run("set_active_game_camera", json!({"entityId": 7})).unwrap_err();
+        assert!(err.contains("Missing"), "a number was accepted: {err}");
     }
 
     #[test]

@@ -12,7 +12,7 @@ use csgrs::mesh::polygon::Polygon as CsgPolygon;
 use csgrs::mesh::vertex::Vertex as CsgVertex;
 use csgrs::traits::CSG;
 // Use nalgebra types re-exported through csgrs → parry3d to avoid version conflicts
-use csgrs::float_types::parry3d::na::{Point3, Vector3};
+use csgrs::float_types::parry3d::{bounding_volume::BoundingVolume, na::{Point3, Vector3}};
 
 /// Serializable mesh data for CSG results (stored in snapshots for undo/redo).
 #[derive(Debug, Clone, Serialize, Deserialize, Component)]
@@ -79,16 +79,26 @@ pub fn bevy_mesh_to_csg(
         [wn.x, wn.y, wn.z]
     }).collect();
 
+    // A shape far out of range, or with a broken number, would give a broken cut.
+    if !world_positions.iter().flatten().all(|n| n.is_finite()) {
+        return Err("A position is not a finite number".into());
+    }
+
     // 5. Build csgrs polygons from triangles
     if indices.len() % 3 != 0 {
         return Err("Index count is not a multiple of 3".into());
     }
 
+    // A mirror turns every face over. csgrs takes the side from the order of the corners,
+    // so the shape would be inside out.
+    let mirrored = world_matrix.determinant() < 0.0;
+
     let mut polygons = Vec::with_capacity(indices.len() / 3);
     for tri in indices.chunks(3) {
+        let (second, third) = if mirrored { (2, 1) } else { (1, 2) };
         let i0 = tri[0] as usize;
-        let i1 = tri[1] as usize;
-        let i2 = tri[2] as usize;
+        let i1 = tri[second] as usize;
+        let i2 = tri[third] as usize;
 
         if i0 >= world_positions.len() || i1 >= world_positions.len() || i2 >= world_positions.len() {
             return Err("Index out of bounds".into());
@@ -142,44 +152,35 @@ pub fn bevy_mesh_to_csg(
 /// Returns both the Bevy Mesh and the serializable CsgMeshData
 /// (for snapshot storage in undo/redo).
 pub fn csg_to_bevy_mesh(csg_mesh: &CsgMesh<()>) -> Result<(Mesh, CsgMeshData), String> {
-    // Triangulate the result (csgrs can produce n-gons from BSP splitting)
-    let triangulated = csg_mesh.triangulate();
-
-    if triangulated.polygons.is_empty() {
-        return Err("CSG operation produced empty mesh".into());
-    }
-
-    // Build vertex arrays and index buffer
-    // csgrs triangulate() produces polygons with exactly 3 vertices each
     let mut positions: Vec<[f32; 3]> = Vec::new();
     let mut normals: Vec<[f32; 3]> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
 
-    for polygon in &triangulated.polygons {
-        if polygon.vertices.len() != 3 {
-            // Skip non-triangle polygons (should not happen after triangulate())
-            continue;
+    // A piece of a cut triangle can have more corners, and is always convex, because only
+    // planes cut it. So a fan from its first corner fills it. Not csgrs' own `triangulate()`:
+    // it panics on some small pieces of four corners, which ends the engine (#10697).
+    for polygon in &csg_mesh.polygons {
+        let corners = &polygon.vertices;
+        // A piece with three corners keeps their normals, so that round shapes stay round.
+        let flat = (corners.len() > 3).then(|| polygon.plane.normal());
+        for i in 2..corners.len() {
+            let triangle = [&corners[0], &corners[i - 1], &corners[i]];
+            let [a, b, c] = triangle.map(|corner| corner.pos);
+            let face = (b - a).cross(&(c - a));
+            if face.norm_squared() == 0.0 {
+                continue; // Its corners lie on one line.
+            }
+            for corner in triangle {
+                let normal = flat.unwrap_or(corner.normal).try_normalize(0.0).unwrap_or_else(|| face.normalize());
+                indices.push(positions.len() as u32);
+                positions.push([corner.pos.x, corner.pos.y, corner.pos.z]);
+                normals.push([normal.x, normal.y, normal.z]);
+            }
         }
-        let base_idx = positions.len() as u32;
-        for vertex in &polygon.vertices {
-            positions.push([
-                vertex.pos.x,
-                vertex.pos.y,
-                vertex.pos.z,
-            ]);
-            normals.push([
-                vertex.normal.x,
-                vertex.normal.y,
-                vertex.normal.z,
-            ]);
-        }
-        indices.push(base_idx);
-        indices.push(base_idx + 1);
-        indices.push(base_idx + 2);
     }
 
     if positions.is_empty() {
-        return Err("CSG operation produced empty mesh after triangulation".into());
+        return Err("CSG operation produced empty mesh".into());
     }
 
     // Build Bevy Mesh
@@ -212,15 +213,243 @@ pub fn rebuild_mesh_from_data(data: &CsgMeshData) -> Mesh {
     mesh
 }
 
+/// Where one shape is, seen from another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Completely inside.
+    Inside,
+    /// Completely outside. That can be in the hole of a ring or in a valley.
+    Outside,
+    /// The surface of the other shape comes near, so only a cut can tell.
+    Near,
+}
+
+/// How often the surface of `mesh` goes around `point`: 1 inside a closed shape and 0
+/// outside. A surface with an edge, like a terrain, gives a part of that, and less than 0
+/// on its upper side: so do not take the size of it alone, or an object in a deep valley
+/// is inside.
+pub(super) fn winding(mesh: &CsgMesh<()>, point: [f64; 3]) -> f64 {
+    let mut angle = 0.0;
+    for face in &mesh.polygons {
+        let to = |vertex: &CsgVertex| {
+            Vec3::new(vertex.pos.x, vertex.pos.y, vertex.pos.z).as_dvec3() - bevy::math::DVec3::from(point)
+        };
+        for i in 2..face.vertices.len() {
+            let (a, b, c) = (to(&face.vertices[0]), to(&face.vertices[i - 1]), to(&face.vertices[i]));
+            let (la, lb, lc) = (a.length(), b.length(), c.length());
+            let below = la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb;
+            angle += 2.0 * a.dot(b.cross(c)).atan2(below);
+        }
+    }
+    angle / (4.0 * std::f64::consts::PI)
+}
+
+/// When no face of `other` comes near the box around `shape`, that whole box is on one
+/// side of the surface of `other`, so one point of it tells which. Linear in the faces.
+fn place(shape: &CsgMesh<()>, other: &CsgMesh<()>) -> Place {
+    let around = shape.bounding_box();
+    if !other.bounding_box().intersects(&around) {
+        return Place::Outside;
+    }
+    if other.polygons.iter().any(|face| face.bounding_box().intersects(&around)) {
+        return Place::Near;
+    }
+    let center = around.center();
+    let inside = winding(other, [center.x.into(), center.y.into(), center.z.into()]) > 0.5;
+    if inside { Place::Inside } else { Place::Outside }
+}
+
+/// The faces of `mesh` near `other`. Only they can be cut.
+fn faces_near(mesh: &CsgMesh<()>, other: &CsgMesh<()>) -> Vec<CsgPolygon<()>> {
+    let around = other.bounding_box();
+    mesh.polygons.iter().filter(|face| face.bounding_box().intersects(&around)).cloned().collect()
+}
+
+/// More than a cut can take in a few seconds.
+#[derive(Debug, PartialEq, Eq)]
+pub enum TooDetailed {
+    /// The shapes have too many faces near each other.
+    Faces { faces: usize, limit: usize },
+    /// Too many of their faces cross.
+    Crossings,
+}
+
+/// A cut blocks the tab, and a browser offers to close it after some seconds. The time
+/// depends on the shapes. The slowest in V8 were two finer balls: 9 s for Intersect at
+/// 2,976 faces, but 25 s for Subtract and 18 s for Union at 3,940. The limit lets any two
+/// shapes of the Add menu through: two rings have 3,072 faces and take 1 s.
+const MAX_FACES: usize = 3_100;
+
+/// Two sets of 160 thin crossed plates have only 2,560 faces, but 1,400,000 pairs that
+/// meet, and took 120 s. 200,000 pairs take 1.5 s. Ordinary shapes have up to 12,000.
+const MAX_PAIRS: usize = 200_000;
+
+fn too_detailed(near_a: &[CsgPolygon<()>], near_b: &[CsgPolygon<()>]) -> Option<TooDetailed> {
+    let faces = near_a.len() + near_b.len();
+    if faces > MAX_FACES {
+        return Some(TooDetailed::Faces { faces, limit: MAX_FACES });
+    }
+    let boxes: Vec<_> = near_b.iter().map(|face| face.bounding_box()).collect();
+    let mut pairs = 0;
+    for face in near_a {
+        let around = face.bounding_box();
+        pairs += boxes.iter().filter(|other| other.intersects(&around)).count();
+        if pairs > MAX_PAIRS {
+            return Some(TooDetailed::Crossings);
+        }
+    }
+    None
+}
+
 /// Perform a CSG boolean operation on two meshes.
+///
+/// csgrs is used only where the surfaces meet. Elsewhere it is slow, and wrong for
+/// Subtract: it looks at the faces near the other shape, so it gives back a shape whole
+/// that is deep inside the other one (#10635).
 pub fn perform_csg(
     mesh_a: &CsgMesh<()>,
     mesh_b: &CsgMesh<()>,
     operation: CsgOperation,
-) -> CsgMesh<()> {
-    match operation {
+) -> Result<CsgMesh<()>, TooDetailed> {
+    if operation != CsgOperation::Union {
+        let nothing = || CsgMesh::from_polygons(&[], None);
+        let subtract = operation == CsgOperation::Subtract;
+        match (place(mesh_a, mesh_b), place(mesh_b, mesh_a)) {
+            (Place::Outside, _) | (_, Place::Outside) => return Ok(if subtract { mesh_a.clone() } else { nothing() }),
+            (Place::Inside, _) => return Ok(if subtract { nothing() } else { mesh_a.clone() }),
+            // B is a hollow in A.
+            (_, Place::Inside) if subtract => {
+                let faces: Vec<_> = mesh_a.polygons.iter().cloned().chain(mesh_b.inverse().polygons).collect();
+                return Ok(CsgMesh::from_polygons(&faces, None));
+            }
+            (_, Place::Inside) => return Ok(mesh_b.clone()),
+            (Place::Near, Place::Near) => {}
+        }
+    }
+
+    let (near_a, near_b) = (faces_near(mesh_a, mesh_b), faces_near(mesh_b, mesh_a));
+    if let Some(reason) = too_detailed(&near_a, &near_b) {
+        return Err(reason);
+    }
+    Ok(match operation {
         CsgOperation::Union => mesh_a.union(mesh_b),
         CsgOperation::Subtract => mesh_a.difference(mesh_b),
-        CsgOperation::Intersect => mesh_a.intersection(mesh_b),
+        // csgrs takes all faces here. Those that are not near cannot be in the result.
+        CsgOperation::Intersect => {
+            CsgMesh::from_polygons(&near_a, None).intersection(&CsgMesh::from_polygons(&near_b, None))
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The closed shapes that the Add menu makes.
+    fn shapes() -> [(&'static str, Mesh); 6] {
+        [
+            ("cube", Mesh::from(Cuboid::new(1.0, 1.0, 1.0))),
+            ("ball", Sphere::new(0.5).mesh().uv(32, 18)),
+            ("cylinder", Mesh::from(Cylinder::new(0.5, 1.0))),
+            ("ring", Mesh::from(Torus::new(0.15, 0.5))),
+            ("cone", Mesh::from(Cone { radius: 0.5, height: 1.0 })),
+            ("capsule", Mesh::from(Capsule3d::new(0.25, 1.0))),
+        ]
+    }
+
+    /// Volume inside the triangles, by the divergence theorem.
+    fn volume(data: &CsgMeshData) -> f64 {
+        data.indices
+            .chunks_exact(3)
+            .map(|triangle| {
+                let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(data.positions[triangle[i] as usize]).as_dvec3());
+                a.dot(b.cross(c)) / 6.0
+            })
+            .sum()
+    }
+
+    fn cut(a: &Mesh, b: &Mesh, at: Vec3, operation: CsgOperation) -> CsgMeshData {
+        let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
+        let b = bevy_mesh_to_csg(b, &Transform::from_translation(at)).unwrap();
+        csg_to_bevy_mesh(&perform_csg(&a, &b, operation).unwrap()).unwrap().1
+    }
+
+    /// What a cut leaves and what it takes are the whole. A panic here would end the engine.
+    fn check(a: &Mesh, b: &Mesh, at: Vec3) -> Result<(), String> {
+        let whole = volume(&cut(a, a, Vec3::splat(5.0), CsgOperation::Subtract));
+        let rest = volume(&cut(a, b, at, CsgOperation::Subtract));
+        let common = volume(&cut(a, b, at, CsgOperation::Intersect));
+        if (rest + common - whole).abs() > 0.05 * whole {
+            return Err(format!("at {at}: {rest} left and {common} taken of {whole}"));
+        }
+        Ok(())
+    }
+
+    /// Ordinary cuts whose small pieces of four corners made `earcutr` panic (#10697). Each of
+    /// these places was seen to end csgrs' own `triangulate()`.
+    #[test]
+    fn cuts_that_ended_the_engine_do_not_panic() {
+        let [(_, cube), (_, ball), ..] = shapes();
+        for (a, b, at) in [
+            (&cube, &ball, [0.23, 0.32, 0.02]),
+            (&cube, &ball, [0.32, 0.23, -0.11]),
+            (&cube, &ball, [-0.04, -0.37, 0.02]),
+            (&cube, &ball, [0.39, 0.02, 0.16]),
+            (&ball, &cube, [0.4, -0.07, -0.32]),
+            (&ball, &cube, [0.17, 0.38, 0.11]),
+            (&ball, &ball, [-0.37, -0.23, -0.26]),
+            (&ball, &ball, [-0.35, 0.1, -0.19]),
+        ] {
+            check(a, b, Vec3::from(at)).unwrap();
+        }
+    }
+
+    /// Other places, always the same ones, with every closed shape of the menu. A cube and a cylinder
+    /// only must not panic: csgrs itself cuts them wrong at some places (#10710).
+    #[test]
+    fn cuts_with_every_shape_of_the_menu_do_not_panic() {
+        let shapes = shapes();
+        let mut seed = 0x2545_f491_u32;
+        let mut next = || {
+            // xorshift32
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as f32 / u32::MAX as f32 * 0.8 - 0.4
+        };
+        for (name_a, a) in &shapes[..2] {
+            for (name_b, b) in &shapes {
+                for _ in 0..2 {
+                    let at = Vec3::new(next(), next(), next());
+                    let result = check(a, b, at);
+                    if (*name_a, *name_b) != ("cube", "cylinder") {
+                        result.unwrap_or_else(|error| panic!("{name_a} and {name_b} {error}"));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_shapes_of_the_menu_are_too_detailed() {
+        for (name_a, a) in &shapes() {
+            for (name_b, b) in &shapes() {
+                let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
+                let b = bevy_mesh_to_csg(b, &Transform::from_xyz(0.01, 0.02, 0.03)).unwrap();
+                assert_eq!(too_detailed(&a.polygons, &b.polygons), None, "{name_a} and {name_b}");
+            }
+        }
+    }
+
+    /// Pieces are flat, so they are lit like a flat face; whole triangles keep their round look.
+    #[test]
+    fn a_cut_keeps_the_round_look_of_what_it_leaves_whole() {
+        let [(_, cube), (_, ball), ..] = shapes();
+        let data = cut(&ball, &cube, Vec3::new(0.7, 0.0, 0.0), CsgOperation::Subtract);
+        let round = data.positions.iter().zip(&data.normals)
+            .filter(|(position, normal)| Vec3::from(**position).normalize().dot(Vec3::from(**normal)) > 0.9999)
+            .count();
+        assert!(round * 2 > data.positions.len(), "{round} of {}", data.positions.len());
+        assert!(data.normals.iter().all(|normal| (Vec3::from(*normal).length() - 1.0).abs() < 1e-3));
     }
 }

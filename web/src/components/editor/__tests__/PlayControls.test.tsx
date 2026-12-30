@@ -7,6 +7,7 @@ import { PlayControls } from '../PlayControls';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
+  getCommandDispatcher: () => null,
 }));
 
 vi.mock('lucide-react', async () => {
@@ -27,6 +28,7 @@ function mockEditorStore(overrides: Record<string, unknown> = {}) {
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  Object.assign(useEditorStore, { getState: () => state });
 }
 
 describe('PlayControls', () => {

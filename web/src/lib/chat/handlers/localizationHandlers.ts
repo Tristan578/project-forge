@@ -13,6 +13,8 @@ import {
   LOCALE_MAP,
   type SceneForExtraction,
 } from '@/lib/i18n/gameLocalization';
+import { listTrees, useDialogueStore } from '@/stores/dialogueStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -34,16 +36,17 @@ function buildSceneForExtraction(store: Parameters<ToolHandler>[1]['store']): Sc
     scene.nodes = store.sceneGraph.nodes as NonNullable<SceneForExtraction['nodes']>;
   }
 
-  // Dialogue trees (present when dialogue system is active)
-  const storeAsUnknown = store as unknown as Record<string, unknown>;
-  if (storeAsUnknown.dialogueTrees) {
-    scene.dialogueTrees = storeAsUnknown.dialogueTrees as NonNullable<SceneForExtraction['dialogueTrees']>;
-  }
+  // Dialogue and UI have stores of their own.
+  const trees = listTrees(useDialogueStore.getState().dialogueTrees);
+  scene.dialogueTrees = Object.fromEntries(trees.map((tree) => [tree.id, tree]));
 
-  // UI widgets (present when UI builder is active)
-  if (storeAsUnknown.uiWidgets) {
-    scene.uiWidgets = storeAsUnknown.uiWidgets as NonNullable<SceneForExtraction['uiWidgets']>;
-  }
+  const widgets = useUIBuilderStore.getState().screens.flatMap((screen) => screen.widgets);
+  scene.uiWidgets = Object.fromEntries(widgets.map((widget) => [widget.id, {
+    id: widget.id,
+    type: widget.type,
+    ...(widget.type === 'text' && typeof widget.config.content === 'string' ? { text: widget.config.content } : {}),
+    ...(widget.type === 'button' && typeof widget.config.label === 'string' ? { label: widget.config.label } : {}),
+  }]));
 
   return scene;
 }

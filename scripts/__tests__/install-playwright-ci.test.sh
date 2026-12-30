@@ -75,6 +75,14 @@ STUB
 cat > "$STUB/npx" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$PWD|$*" >> "$PLAYWRIGHT_TEST_LOG"
+if [[ " $* " == *" --dry-run "* ]]; then
+  # Playwright's own wording: installDependenciesLinux in playwright-core.
+  printf '%s\n' "${PLAYWRIGHT_TEST_DRY_RUN:-Missing system dependencies (3):
+  libwoff1
+  libstdc++6
+  libc6:i386}"
+  exit 1
+fi
 STUB
 cat > "$STUB/timeout" <<'STUB'
 #!/usr/bin/env bash
@@ -85,6 +93,19 @@ while [[ "${1:-}" == --* ]]; do
 done
 limit="${1%s}"
 shift
+# The download step runs apt-get itself; Playwright's own apt-get is never seen
+# here. It is not an attempt, so it does not count as one -- but it must not
+# fight a holder of the lock either. The first APT_TEST_STALLS downloads hang.
+if [ "${1:-}" = "apt-get" ]; then
+  shift
+  if lock_held; then echo "apt-get $1 started while the lock was held" >> "$DPKG_TEST_FIGHT_LOG"; fi
+  printf '%s|%s\n' "${limit}s" "$*" >> "$APT_TEST_LOG"
+  if [ "$1" = "install" ] && [ "$(grep -c '|install' "$APT_TEST_LOG")" -le "${APT_TEST_STALLS:-0}" ]; then
+    clock_add "$limit"
+    exit 124
+  fi
+  exit 0
+fi
 if lock_held; then
   printf 'attempt %s started at %s while the lock was held\n' \
     "$(( $(attempts_so_far) + 1 ))" "$(clock_get)" >> "$DPKG_TEST_FIGHT_LOG"
@@ -157,6 +178,8 @@ export DPKG_LOCK_FILES="$TMP/dpkg/lock-frontend $TMP/dpkg/lock"
 # ...and keep every case off the host's /etc/apt (the default would write a
 # file there, via sudo, on the CI runner that executes this suite).
 export APT_CONF_DIR="$TMP/not-an-apt-host"
+# ...and off its list of mirrors: without one the download step does nothing.
+export APT_MIRRORS_FILE="$TMP/no-mirror-list"
 export FAKE_CLOCK="$TMP/clock"
 export PLAYWRIGHT_TEST_LOG="$TMP/log"
 export PLAYWRIGHT_TEST_COUNT="$TMP/count"
@@ -243,6 +266,7 @@ assert_eq "an unrecoverable fast failure is attempted five times" "5" "$(cat "$T
 assert_eq "the backoff escalates between attempts" "15 30 60 90" "$(sleeps)"
 assert_grep "the final error counts the attempts that actually ran" \
   "failed after 5 of 5 attempts" "$TMP/err"
+assert_grep "the final error says that no test has run" "so NO TEST HAS RUN" "$TMP/err"
 
 # The slow shape: every attempt hangs to its timeout. With the default 660s
 # budget the first burns 300s, and the second is still worth starting
@@ -528,6 +552,71 @@ else
   pass "a host without dpkg lock files is treated as free, not as unreadable"
 fi
 
+# --- the packages are downloaded first, on their own (2026-12-24) ------------
+
+# Three mirrors, as on the runner image. Every other case runs without the list
+# (APT_MIRRORS_FILE points at nothing), so the step is off there.
+MIRRORS="$TMP/apt-mirrors.txt"
+APT_LOG="$TMP/apt-log"
+export APT_TEST_LOG="$APT_LOG"
+run_download_case() {
+  printf 'http://azure.example/ubuntu/\tpriority:1\nhttps://archive.example/ubuntu/\tpriority:2\nhttps://security.example/ubuntu/\tpriority:3\n' > "$MIRRORS"
+  : > "$APT_LOG"
+  APT_MIRRORS_FILE="$MIRRORS" run_case "$@"
+}
+readonly -f run_download_case
+apt_calls() { cut -d'|' -f2 "$APT_LOG" | awk '{print $1 ($0 ~ /--download-only/ ? "+download-only" : "")}' | tr '\n' ' ' | sed 's/ *$//'; }
+readonly -f apt_calls
+
+run_download_case deps 0 124 webkit
+assert_eq "with a mirror list the install succeeds" "0" "$?"
+assert_eq "a healthy mirror is asked once: the lists, then the packages" "update install+download-only" "$(apt_calls)"
+assert_eq "the packages are exactly those Playwright reports as missing, for the same engine" \
+  "45s|install -y --no-install-recommends --download-only libwoff1 libstdc++6 libc6:i386|webkit" \
+  "$(sed -n 2p "$APT_LOG")|$(sed -n 's/^.*install-deps --dry-run //p' "$TMP/log")"
+assert_eq "Playwright still does the install itself" \
+  "$REPO_ROOT/web|playwright install-deps webkit" "$(tail -n 1 "$TMP/log")"
+assert_eq "a healthy mirror stays first on the list" "3" "$(wc -l < "$MIRRORS" | tr -d ' ')"
+assert_grep "the time of the download is in the log" "3 OS packages downloaded in" "$TMP/out"
+assert_grep "apt-get runs under a timeout that is root too, so that it can be stopped" \
+  "-n timeout --signal=TERM --kill-after=15s 45s apt-get install" "$TMP/sudo-log"
+
+# THE INCIDENT: the first mirror trickles. The download ends at its limit and
+# the second mirror delivers, long before the 300s of an attempt are over.
+APT_TEST_STALLS=1 run_download_case deps 0 124 webkit
+assert_eq "a trickling mirror does not fail the install" "0" "$?"
+assert_eq "a trickling mirror costs the download limit, not an attempt" "45 1" "$(clock) $(cat "$TMP/count")"
+assert_eq "the slow mirror is off the list, the others keep their order" \
+  "https://archive.example/ubuntu/ https://security.example/ubuntu/" "$(cut -f1 "$MIRRORS" | tr '\n' ' ' | sed 's/ *$//')"
+assert_grep "the change of mirror is announced" \
+  "::notice::install-playwright-ci: http://azure.example/ubuntu/ did not deliver in time; going on with https://archive.example/ubuntu/" "$TMP/out"
+
+# No mirror delivers. The attempts still run and their result counts, inside
+# the default budget.
+APT_TEST_STALLS=9 run_download_case deps 0 124 webkit
+assert_eq "without any working mirror the install itself decides (here: it works)" "0" "$?"
+assert_eq "the last mirror is never taken off the list" "1" "$(wc -l < "$MIRRORS" | tr -d ' ')"
+APT_TEST_STALLS=9 run_download_case deps 9 124 webkit
+assert_eq "without any working mirror a failing install fails" "124" "$?"
+if [ "$(clock)" -le 660 ]; then pass "the downloads and the attempts together stay inside the budget ($(clock)s)"; else
+  fail "the downloads and the attempts together took $(clock)s of 660s"
+fi
+APT_TEST_STALLS=9 PLAYWRIGHT_INSTALL_BUDGET_SECONDS=224 run_download_case deps 0 124 webkit
+assert_eq "a budget without room for a download and an attempt skips the download" "" "$(apt_calls)"
+
+# What the download step cannot do, it says, and leaves to the install.
+PLAYWRIGHT_TEST_DRY_RUN="All system dependencies are installed." run_download_case deps 0 124 webkit
+assert_eq "with nothing missing nothing is downloaded" "update" "$(apt_calls)"
+assert_eq "with nothing missing Playwright still checks and installs" \
+  "$REPO_ROOT/web|playwright install-deps webkit" "$(tail -n 1 "$TMP/log")"
+PLAYWRIGHT_TEST_DRY_RUN="Error: something else" run_download_case deps 0 124 webkit
+assert_eq "an unreadable package list does not block the install" "0" "$?"
+assert_grep "an unreadable package list is reported" "could not read the list of missing OS packages" "$TMP/out"
+DPKG_TEST_SUDO_DENY=1 run_download_case deps 0 124 webkit
+assert_eq "without root or sudo there is no download and no failure" "0 " "$? $(apt_calls)"
+DPKG_TEST_HOLD_AFTER=0 DPKG_TEST_HOLD_UNTIL=60 run_download_case deps 0 124 webkit
+assert_eq "the download waits for the holder of the dpkg lock too" "" "$(cat "$TMP/fight-log")"
+
 # --- argument and dependency handling ---------------------------------------
 
 PATH="$STUB:$PATH" bash "$SCRIPT" invalid >"$TMP/out" 2>"$TMP/err"
@@ -565,14 +654,16 @@ assert_grep "a non-apt host says the lock-wait config was skipped" \
 CI_YML="$REPO_ROOT/.github/workflows/ci.yml"
 QG_YML="$REPO_ROOT/.github/workflows/quality-gates.yml"
 CD_YML="$REPO_ROOT/.github/workflows/cd.yml"
+# Without the comments: a step that is commented out installs nothing.
+WORKFLOWS_EXEC="$(cat "$CI_YML" "$QG_YML" "$CD_YML" | grep -v '^[[:space:]]*#')"
 assert_eq "all nine browser-install steps use the retry helper" "9" \
-  "$(( $(grep -c 'scripts/install-playwright-ci.sh browsers' "$CI_YML") + $(grep -c 'scripts/install-playwright-ci.sh browsers' "$QG_YML") + $(grep -c 'scripts/install-playwright-ci.sh browsers' "$CD_YML") ))"
+  "$(grep -c 'scripts/install-playwright-ci.sh browsers' <<<"$WORKFLOWS_EXEC")"
 # Every workflow that installs Playwright is summed here, quality-gates.yml
 # included. Leaving it out of this sum is what let the editor-boot cache-hit
 # step keep calling `npx playwright install-deps` bare while the suite reported
 # full coverage (#9570 review).
 assert_eq "all eight cache-hit dependency steps use the retry helper" "8" \
-  "$(( $(grep -c 'scripts/install-playwright-ci.sh deps' "$CI_YML") + $(grep -c 'scripts/install-playwright-ci.sh deps' "$QG_YML") + $(grep -c 'scripts/install-playwright-ci.sh deps' "$CD_YML") ))"
+  "$(grep -c 'scripts/install-playwright-ci.sh deps' <<<"$WORKFLOWS_EXEC")"
 
 # Every install step's budget must END before its own step timeout, or the
 # runner kills the step and replaces this script's diagnostic with a bare
@@ -710,16 +801,34 @@ assert_grep_text "an expression budget is reported as unparseable, not read as t
 # is still applied to both of its install steps.
 assert_eq "both cross-browser install steps carry the 1020s budget" "2" \
   "$(awk -F'\t' '$3 == "1020"' "$TMP/steps" | wc -l | tr -d ' ')"
+# Each cross-browser job installs the engine of its project and no other. The
+# engine is derived from the Playwright config: a device named after a phone or
+# a browser says which engine it emulates. A wrong pair is a job without its
+# browser, a missing one installs chromium only.
+XB_JOB="$(awk '/^  test-e2e-crossbrowser:/{f=1; print; next} f && /^  [a-z]/{exit} f' "$CI_YML" | grep -v '^[[:space:]]*#')"
+XB_PAIRS="$(sed -nE '/^          - project: /{s/^          - project: //;h;n;s/^            engine: //;H;x;s/\n/ /;p;}' <<<"$XB_JOB" | sort)"
+XB_WANTED="$(awk '
+  /^ *name: /{gsub(/[^a-z-]/, "", $2); name = $2}
+  /devices\[/ && name != "" {
+    engine = /Safari|iPhone/ ? "webkit" : /Firefox/ ? "firefox" : /Chrome|Pixel/ ? "chromium" : "unknown"
+    print name " " engine; name = ""
+  }' "$REPO_ROOT/web/playwright.crossbrowser.config.ts" | sort)"
+assert_eq "the config names four projects" "4" "$(grep -c . <<<"$XB_WANTED")"
+assert_eq "every cross-browser job installs the engine of its project" "$XB_WANTED" "$XB_PAIRS"
+# shellcheck disable=SC2016 # the workflow's literal expression
+assert_eq "both install steps and the cache key use that engine" "3" \
+  "$(grep -cE 'install-playwright-ci\.sh (browsers|deps) \$\{\{ matrix\.engine \}\}$|^          key: playwright-\$\{\{ matrix\.engine \}\}-' <<<"$XB_JOB")"
 
 # The lock fixtures are TEST seams: pointed at an empty path in a workflow, the
-# probe would see no lock files and never wait, and the apt-conf seam would
-# drop apt's own lock wait. Neither may be set by any workflow or action.
+# probe would see no lock files and never wait, the apt-conf seam would drop
+# apt's own lock wait, and the mirror seam would switch off the change of
+# mirror. None may be set by any workflow or action.
 seam_dirs=("$REPO_ROOT/.github/workflows")
 if [ -d "$REPO_ROOT/.github/actions" ]; then seam_dirs+=("$REPO_ROOT/.github/actions"); fi
 if [ ! -d "${seam_dirs[0]}" ]; then
   fail "no .github/workflows to scan for the lock-probe test seams"
 else
-  seam_hits="$(grep -rnE '(^|[^A-Za-z_])(DPKG_LOCK_FILES|APT_CONF_DIR)([^A-Za-z_]|$)' "${seam_dirs[@]}" \
+  seam_hits="$(grep -rnE '(^|[^A-Za-z_])(DPKG_LOCK_FILES|APT_CONF_DIR|APT_MIRRORS_FILE)([^A-Za-z_]|$)' "${seam_dirs[@]}" \
     | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')"
   assert_eq "no workflow or action wires the lock-probe test seams" "" "$seam_hits"
 fi

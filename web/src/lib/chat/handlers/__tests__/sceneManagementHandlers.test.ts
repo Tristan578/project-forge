@@ -250,11 +250,15 @@ describe('load_scene', () => {
 
   it('calls loadScene with provided json and returns success message', async () => {
     const json = JSON.stringify({ entities: [] });
-    const { result, store } = await invokeHandler(sceneManagementHandlers, 'load_scene', { json });
+    const { result, store } = await invokeHandler(sceneManagementHandlers, 'load_scene', { json }, {
+      sceneSetOutcome: () => ({ kind: 'joined', added: ['Menu'], twice: ['HUD (from the file)'], shown: ['Shop'], checkScripts: false }),
+    });
     expect(result.success).toBe(true);
-    expect((result.result as Record<string, unknown>).message).toBe('Scene load triggered');
+    expect((result.result as Record<string, unknown>).message).toBe(
+      'Scene load triggered. Added to the project\'s UI screens and dialogue trees: "Menu". Different versions of the same ones were kept as: "HUD (from the file)". The project had these, and they now show in this scene, too: "Shop".',
+    );
     // Loading over an intact current scene must not strand the editor (#10056).
-    expect(store.loadScene).toHaveBeenCalledWith(json, { rejectionStrandsEditor: false });
+    expect(store.loadScene).toHaveBeenCalledWith(json, { rejectionStrandsEditor: false, projectSet: 'both' });
   });
 
   it('returns failure when json parameter is missing', async () => {
@@ -328,7 +332,7 @@ describe('new_scene', () => {
   it('calls newScene on the store and returns success message', async () => {
     const { result, store } = await invokeHandler(sceneManagementHandlers, 'new_scene');
     expect(result.success).toBe(true);
-    expect((result.result as Record<string, unknown>).message).toBe('New scene created');
+    expect((result.result as Record<string, unknown>).message).toBe('New scene created. The project\'s UI screens and dialogue trees are unchanged.');
     expect(store.newScene).toHaveBeenCalled();
   });
 
@@ -659,7 +663,7 @@ describe('switch_scene', () => {
     // A rejected switch target must not strand the outgoing scene (#10056),
     // but a THROWN dispatch must (`strandOnThrow: true`) so saving locks over
     // a viewport the throw may have wrecked (#10079).
-    expect(store.loadScene).toHaveBeenCalledWith(JSON.stringify(sceneData), { rejectionStrandsEditor: false, strandOnThrow: true });
+    expect(store.loadScene).toHaveBeenCalledWith(JSON.stringify(sceneData), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' });
     expect(store.setScenes).toHaveBeenCalled();
   });
 
@@ -869,7 +873,7 @@ describe('switch_scene', () => {
     expect(result.error).not.toContain('unchanged');
     expect(store.loadScene).toHaveBeenCalledWith(
       JSON.stringify(sceneData),
-      { rejectionStrandsEditor: false, strandOnThrow: true },
+      { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' },
     );
     // The pre-switch (outgoing) project is persisted rather than discarded.
     expect(mockSaveProjectScenes).toHaveBeenCalledWith(baseProject, undefined);
@@ -1185,8 +1189,10 @@ describe('checkpoint shared-action wiring', () => {
   it('waits for the shared restore action before reporting success', async () => {
     let finish!: (value: boolean) => void;
     const restoreCheckpoint = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
-    const pending = invokeHandler(sceneManagementHandlers, 'restore_checkpoint', { checkpointId: 'cp' }, { restoreCheckpoint });
-    expect(restoreCheckpoint).toHaveBeenCalledWith('cp');
+    const pending = invokeHandler(sceneManagementHandlers, 'restore_checkpoint', { checkpointId: 'cp' }, {
+      restoreCheckpoint, sceneSetOutcome: () => ({ kind: 'unchanged', added: [], twice: [], shown: [], checkScripts: false }),
+    });
+    expect(restoreCheckpoint).toHaveBeenCalledWith('cp', 'both');
     finish(true);
     expect((await pending).result.success).toBe(true);
     expect(mockRestoreCheckpoint).not.toHaveBeenCalled();
@@ -1382,7 +1388,8 @@ describe('load_template', () => {
     const { sceneGraph, nodeCount } = harness.store.getState();
     expect(nodeCount).toBeGreaterThan(0);
     expect(Object.keys(sceneGraph.nodes)).toContain('player');
-    expect((result.result as Record<string, unknown>).entityCount).toBe(nodeCount);
+    // The engine keeps its camera, which is not part of the template.
+    expect((result.result as Record<string, unknown>).entityCount).toBe(nodeCount - 1);
   });
 
   it('reports failure for a template that does not exist, and spawns nothing', async () => {
