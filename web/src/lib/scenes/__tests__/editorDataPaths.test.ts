@@ -14,11 +14,14 @@ import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sce
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { getBuiltInPrefabs, loadPrefabInstances } from '@/lib/prefabs/prefabStore';
+import { saveToIndexedDB } from '@/lib/storage/indexedDBFallback';
+import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
-import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
+import { cancelDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import { EDITOR_DATA } from '../editorData';
+import { EDITOR_DATA, onEditorDataEdit, openEditorData } from '../editorData';
+import { openProjectSet } from '../projectSet';
 import { sceneFixture } from './sceneFixture';
 
 vi.mock('@/lib/storage/indexedDBFallback', () => ({ saveToIndexedDB: vi.fn(async () => true), loadFromIndexedDB: vi.fn(), deleteFromIndexedDB: vi.fn() }));
@@ -103,6 +106,16 @@ interface Path {
   keepsRest?: true;
 }
 
+const exported = () => new Promise<string>((resolve) => {
+  window.addEventListener(SCENE_EXPORTED_EVENT, (answer) => { resolve((answer as CustomEvent<SceneExportedDetail>).detail.json); }, { once: true });
+  editor().saveScene();
+});
+const EDITS = {
+  music: () => useMusicArrangementStore.getState().addTrack('More'),
+  gameUi: () => useUIBuilderStore.getState().createScreen('More'),
+  dialogue: () => useDialogueStore.getState().addTree('More'),
+};
+
 const makeCheckpoint = async () => {
   const checkpoint = await editor().createCheckpoint('Before');
   expect(editor().checkpointError).toBeNull();
@@ -134,12 +147,7 @@ const PATHS: Path[] = [
   {
     // The download, the cloud save, the recovery copy and the panic backup all get this text.
     name: 'a save',
-    run: () => new Promise((resolve) => {
-      window.addEventListener(SCENE_EXPORTED_EVENT, (exported) => {
-        resolve(inFile(JSON.parse((exported as CustomEvent<SceneExportedDetail>).detail.json) as object));
-      }, { once: true });
-      editor().saveScene();
-    }),
+    run: async () => inFile(JSON.parse(await exported()) as object),
     expected: all('Old', 'endless'),
   },
   {
@@ -168,6 +176,42 @@ const PATHS: Path[] = [
     },
     keepsRest: true,
     expected: { completionMode: 'narrative', music: ['New'], gameUi: ['New'], dialogue: ['New'] },
+  },
+  {
+    // What the editor page does before the engine is there.
+    name: 'opening a project before the engine is there',
+    run: async () => {
+      setSceneDispatcher(null);
+      const sceneData = JSON.parse(NEW) as unknown;
+      editor().loadScene(NEW, { projectSet: 'own', deferUntilEngineAttaches: true });
+      openProjectSet({ projectId: 'p1', sceneData, setScenes: editor().setScenes });
+      openEditorData(sceneData, 'scene', editor());
+      cancelDeferredSceneLoad();
+      return live();
+    },
+    expected: { completionMode: 'narrative', music: ['New'], gameUi: ['New'], dialogue: ['New'] },
+  },
+  {
+    // The scene is marked as unsaved, and the next export goes into the recovery copy, although a
+    // project that has only just opened looks edited to the engine anyway.
+    name: 'an edit while a project opens',
+    run: async () => {
+      const kept: Record<string, unknown> = {};
+      for (const [kind, edit] of Object.entries(EDITS)) {
+        useEditorStore.setState({ projectId: 'p1' });
+        recoveryProjectOpening();
+        await opens(() => editor().loadScene(NEW, { projectSet: 'own', deferUntilEngineAttaches: true }));
+        const stop = onEditorDataEdit(() => editor().setSceneModified(true));
+        edit();
+        stop();
+        const wasMarked = editor().sceneModified;
+        vi.mocked(saveToIndexedDB).mockClear();
+        await exported();
+        kept[kind] = [wasMarked, vi.mocked(saveToIndexedDB).mock.calls.length > 0];
+      }
+      return kept;
+    },
+    expected: { music: [true, true], gameUi: [true, true], dialogue: [true, true] },
   },
 ];
 
@@ -224,4 +268,16 @@ it('keeps everything of the open scene when the engine refuses another', () => {
 
 it('knows the kinds of this test, so that a new one gets its row here', () => {
   expect(Object.keys(EDITOR_DATA).sort()).toEqual(Object.keys(live()).sort());
+});
+
+it('marks music that was made before the engine had the scene of the project as unsaved', async () => {
+  setSceneDispatcher(null);
+  editor().loadScene(NEW, { projectSet: 'own', deferUntilEngineAttaches: true });
+  openEditorData(JSON.parse(NEW), 'scene', editor());
+  EDITS.music();
+  await opens(attachEngine);
+  expect(live()).toMatchObject({ music: ['New', 'More'] });
+  expect(editor().sceneModified).toBe(true);
+  await exported();
+  expect(editor().sceneModified).toBe(false);
 });

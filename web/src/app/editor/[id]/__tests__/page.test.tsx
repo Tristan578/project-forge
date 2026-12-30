@@ -24,6 +24,7 @@ import { isRecoverySettling, recoverySceneLoaded, recoverySceneReplaced } from '
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { applyArrangementToSceneData, useMusicArrangementStore } from '@/lib/music/arrangementStore';
 
 const routerPush = vi.fn();
 // One router object for the page's lifetime, as Next's is: a fresh object per
@@ -219,6 +220,19 @@ describe('EditorPage reopen restores the completion mode (#9998)', () => {
 
     await waitFor(() => expect(dialogue().dialogueTrees).toEqual(saved));
     localStorage.clear();
+  });
+
+  // #10572: and for the music.
+  it('shows the project\'s own music before the engine attaches, not the previous project\'s', async () => {
+    const music = () => useMusicArrangementStore.getState();
+    const saved = { version: 1, tempoBpm: 90, tracks: [{ id: 't', name: 'Saved', muted: false }], clips: [] };
+    music().hydrate({ ...saved, tracks: [{ id: 'p', name: 'Previous project', muted: false }] });
+    serveProject(applyArrangementToSceneData(BASE_SCENE, saved));
+
+    render(<EditorPage />);
+
+    await waitFor(() => expect(music().arrangement).toEqual(saved));
+    expect(music().editedSinceLoad()).toBe(false);
   });
 
   it('opens a legacy project (no field) in the legacy win mode, not the previous project mode', async () => {
