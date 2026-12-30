@@ -88,7 +88,8 @@ function standInEngine(initial: ProjectType = '3d') {
       emit = callback as (event: EngineEvent) => void;
     },
     handle_command: vi.fn((command: string, payload: unknown): { success: boolean; error?: string } => {
-      sent.push(command);
+      // A question, which changes nothing: `useEngineEvents` asks it before it attaches.
+      if (command !== 'get_mode') sent.push(command);
       const body = (payload ?? {}) as Record<string, unknown>;
       switch (command) {
         case 'set_project_type': {

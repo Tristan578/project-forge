@@ -9,6 +9,10 @@ import { NextRequest } from 'next/server';
 
 vi.mock('@/lib/auth/api-auth');
 vi.mock('@/lib/db/client');
+// With a real database in lib/projects/__tests__/scenes.db.test.ts.
+vi.mock('@/lib/projects/scenes', () => ({
+  exportScenes: async () => new Map([['proj-1', { sceneData: { entities: ['open'] }, scenes: [{ id: 'b', name: 'B', isStart: true, open: false, version: 'v' }], contents: { v: { entities: ['other'] } } }]]),
+}));
 
 function makeMockDb(overrides: Record<string, unknown[]> = {}) {
   const defaults: Record<string, unknown[]> = {
@@ -97,7 +101,9 @@ describe('/api/user/export-data', () => {
     const data = await res.json();
     expect(data.exportedAt).toBeDefined();
     expect(data.profile).toEqual(expect.objectContaining({ id: 'user-uuid-1' }));
-    expect(data.projects).toEqual([expect.objectContaining({ id: 'proj-1' })]);
+    expect(data.projects).toEqual([expect.objectContaining({
+      id: 'proj-1', sceneData: { entities: ['open'] }, scenes: [{ id: 'b', name: 'B', isStart: true, open: false, version: 'v' }], contents: { v: { entities: ['other'] } },
+    })]);
     expect(data.tokenUsage).toEqual([]);
     expect(data.tokenPurchases).toEqual([]);
     expect(data.creditTransactions).toEqual([]);

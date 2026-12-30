@@ -29,6 +29,7 @@ EOF
 #!/usr/bin/env bash
 printf '%s\n' "$PWD" >"${COVERAGE_CWD_FILE:?}"
 printf '%s\n' "${NODE_OPTIONS-<unset>}" >"${COVERAGE_NODE_OPTIONS_FILE:?}"
+echo run >>"${COVERAGE_CWD_FILE:?}.runs"
 printf '%s\n' "${COVERAGE_OUTPUT:-}"
 exit "${COVERAGE_EXIT:-0}"
 EOF
@@ -105,6 +106,18 @@ else
   else
     fail "coverage-threshold failure returned status $rc"
   fi
+fi
+
+# The local runner repeats a crash of Node once too, with the same command and
+# the same environment (#10664). The stub crashes both times.
+out="$(run_fixture crash '# Check failed: jit_page.has_value().' 133)"
+rc=$?
+if [ "$rc" -eq 133 ] && [ "$(wc -l <"$TEST_ROOT/crash/cwd.runs" | tr -d ' ')" -eq 2 ] \
+  && [ "$(cat "$TEST_ROOT/crash/args")" = "600 npx vitest run --coverage" ] \
+  && [ "$(cat "$TEST_ROOT/crash/node_options")" = "--no-experimental-webstorage" ]; then
+  pass "a crash of Node is repeated once with the same command and environment"
+else
+  fail "crash returned rc=$rc: $out"
 fi
 
 missing="$TEST_ROOT/missing"

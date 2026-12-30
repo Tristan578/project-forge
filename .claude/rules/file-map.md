@@ -73,6 +73,8 @@ paths:
 | `component_carry_tests.rs` | Test modules for `component_carry.rs`. Split out both to keep that file under the 800-line ceiling and because the parity module slices the source by marker strings — a marker written as a literal inside the file it scans is a second occurrence of itself. `include_str!` still resolves against this directory, so it pins the real production source |
 | `entity_factory_parity_tests.rs` | `mod snapshot_restore_parity` — the sibling gate for `spawn_from_snapshot`, the one rebuild path that does not go through `component_carry.rs`. Asserts every `EntitySnapshot` field is read back, minus `parent_id` (re-established by the caller's reparent pass). Same marker-collision reason for being a sibling file |
 | `json_guard.rs` | Depth + container-count bounds on every `Value` reaching the parser, checked iteratively. Counts containers only, so bulk scalar data (a full-size tilemap) passes. Applied at `commands::dispatch`, `dispatch_batch`, `build_game_component`. Mirrored in TS by `lib/engine/commandPayloadGuard.ts` (PF-1149) |
+| `object_state.rs` | `object_state(world, id)`: everything one entity has, for the `get_object_state` query (#10661) |
+| `partial_change.rs` | `PartialChange`: merges the fields that a command names into a component; a tagged `{type}` value is replaced whole (#10661) |
 | `history.rs` | `UndoableAction` (29 variants), `HistoryStack`, `EntitySnapshot` |
 | `entity_id.rs` | `EntityId`, `EntityName`, `EntityVisible` |
 | `gizmo.rs` | Transform gizmo. `GizmoTarget` + `group_targets=true` |

@@ -18,17 +18,10 @@
  * back-compat case.
  */
 
+export { newRequestId as newSceneExportRequestId, MAX_REQUEST_ID_LENGTH as MAX_SCENE_EXPORT_REQUEST_ID_LENGTH } from './requestId';
+
 /** DOM event name `transformEvents` broadcasts a completed scene export on. */
 export const SCENE_EXPORTED_EVENT = 'forge:scene-exported';
-
-/**
- * Byte bound the engine's `export_scene` validator enforces on `requestId`.
- *
- * Mirrors `MAX_EXPORT_REQUEST_ID_LEN` in `engine/src/core/commands/scene.rs`.
- * Exceeding it makes the engine reject the command outright, so an id minted
- * here must stay under it — a test pins that.
- */
-export const MAX_SCENE_EXPORT_REQUEST_ID_LENGTH = 64;
 
 /** Payload carried by the `forge:scene-exported` DOM event. */
 export interface SceneExportedDetail {
@@ -44,22 +37,6 @@ export interface SceneExportedDetail {
    * indistinguishable on the wire, which is exactly why absence means "accept".
    */
   requestId?: string | undefined;
-}
-
-/**
- * Mint a correlation id for one `export_scene` request.
- *
- * `crypto.randomUUID` throws outside a secure context, and an export that
- * cannot mint an id must still export rather than throw on the way to the
- * engine — so the fallback is a best-effort unique string of the same shape
- * class (ASCII, well under the byte bound).
- */
-export function newSceneExportRequestId(): string {
-  try {
-    return crypto.randomUUID();
-  } catch {
-    return `exp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  }
 }
 
 /**

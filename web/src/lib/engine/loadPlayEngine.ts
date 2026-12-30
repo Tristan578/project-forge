@@ -45,16 +45,20 @@ export interface PlayEngineRuntime {
  * The same-origin path is always last: it is what serves local dev and a
  * self-hosted deploy, and it is the fallback when the CDN load fails.
  */
-export function getPlayEngineBasePaths(backend: 'webgpu' | 'webgl2'): string[] {
+export function getPlayEngineBasePaths(
+  backend: 'webgpu' | 'webgl2',
+  cdnRoot: string | null = playEngineCdnRoot(),
+): string[] {
+  const sameOrigin = `/engine-pkg-${backend}/`;
+  return cdnRoot ? [`${cdnRoot}${sameOrigin}`, sameOrigin] : [sameOrigin];
+}
+
+/** The CDN directory of this deployment's engine, or `null` when no CDN is configured. */
+export function playEngineCdnRoot(): string | null {
   const cdnBase = (process.env.NEXT_PUBLIC_ENGINE_CDN_URL ?? '').replace(/\/+$/, '');
   const version = (process.env.NEXT_PUBLIC_ENGINE_VERSION ?? '').trim();
-  const paths: string[] = [];
-  if (cdnBase) {
-    const root = version ? `${cdnBase}/${version}` : `${cdnBase}/latest`;
-    paths.push(`${root}/engine-pkg-${backend}/`);
-  }
-  paths.push(`/engine-pkg-${backend}/`);
-  return paths;
+  if (!cdnBase) return null;
+  return version ? `${cdnBase}/${version}` : `${cdnBase}/latest`;
 }
 
 /**
@@ -83,6 +87,22 @@ export function describeOrigin(basePath: string): string {
   } catch {
     return 'cdn';
   }
+}
+
+/** The backend of the build at `basePath`, for error reports. The path names it. */
+export function backendOf(basePath: string): 'webgpu' | 'webgl2' | 'unknown' {
+  if (basePath.includes('engine-pkg-webgpu')) return 'webgpu';
+  return basePath.includes('engine-pkg-webgl2') ? 'webgl2' : 'unknown';
+}
+
+/**
+ * Say which origin was skipped and why. Browser import errors quote the full
+ * URL, which carries the build SHA; the loader's own messages use the host, and
+ * this scrub makes the text host-only whichever produced it.
+ */
+export function describeSkippedOrigin(basePath: string, err: unknown): string {
+  const reason = (err instanceof Error ? err.message : String(err)).replace(/https?:\/\/\S+/g, '<url>');
+  return `${describeOrigin(basePath)}: ${reason}`;
 }
 
 /**
@@ -122,6 +142,11 @@ const importGlue: GlueImporter = (specifier) =>
   import(/* webpackIgnore: true */ specifier) as Promise<GlueModule>;
 
 export interface PlayEngineLoadOptions {
+  /**
+   * The CDN directory to try first, or `null` for none. The page's own by default. The
+   * player's frame is built without these settings, so the page sends it this address.
+   */
+  cdnRoot?: string | null;
   /**
    * Called each time an origin is given up on (it failed or exceeded the
    * per-origin deadline) and the next one is about to be tried. This is the
@@ -199,7 +224,7 @@ export async function resolveAndInstantiate(
   options: PlayEngineLoadOptions = {},
 ): Promise<PlayEngineRuntime> {
   const backend = await selectPlayEngineBackend();
-  return instantiateFromPaths(getPlayEngineBasePaths(backend), options);
+  return instantiateFromPaths(getPlayEngineBasePaths(backend, options.cdnRoot), options);
 }
 
 /**

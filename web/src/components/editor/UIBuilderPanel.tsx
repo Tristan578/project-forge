@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect } from 'react';
 import { Settings } from 'lucide-react';
+import { EarlierSetsOffer } from './EarlierSetsOffer';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { ScreenList } from './ui-builder/ScreenList';
@@ -63,6 +64,9 @@ export function UIBuilderPanel() {
 
       {/* Content area */}
       <div className="flex-1 overflow-y-auto custom-scrollbar">
+        <div className="px-3 pt-3 empty:hidden">
+          <EarlierSetsOffer />
+        </div>
         {!activeScreenId ? (
           <div className="flex items-center justify-center h-32 text-zinc-400 text-sm">
             Select or create a screen to begin

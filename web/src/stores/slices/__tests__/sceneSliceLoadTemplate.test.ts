@@ -73,7 +73,8 @@ describe('sceneSlice.loadTemplate', () => {
       const { sceneGraph, nodeCount } = harness.store.getState();
       expect(nodeCount).toBeGreaterThan(0);
       expect(Object.keys(sceneGraph.nodes)).toContain('player');
-      if (result.success) expect(result.entityCount).toBe(nodeCount);
+      // The engine keeps its camera.
+      if (result.success) expect(nodeCount).toBe(result.entityCount + 1);
     });
 
     // #10058: a template never carries its own music arrangement, but a
@@ -367,7 +368,7 @@ describe('sceneSlice.loadTemplate', () => {
 
       const result = await harness.store.getState().loadTemplate('2d-platformer', { timeoutMs: 20 });
 
-      expect(result).toMatchObject({ success: false, error: expect.stringContaining('may appear without its scripts or gameplay setup') });
+      expect(result).toMatchObject({ success: false, error: expect.stringContaining('taking longer than usual') });
       expect(loadPrefabInstances()).toEqual([]);
     });
   });

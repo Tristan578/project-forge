@@ -10,6 +10,7 @@ import {
   bridgeCategoryPartition,
   BRIDGE_ALLOWED_CATEGORIES,
   BRIDGE_DENIED_CATEGORIES,
+  BRIDGE_DENIED_COMMANDS,
 } from '../bridgeAllowlist';
 
 interface ManifestCommand {
@@ -52,7 +53,7 @@ describe('the slim command index is behaviourally identical to the manifest', ()
       const unlisted = !BRIDGE_ALLOWED_CATEGORIES.has(command.category);
       const deniedScope =
         command.requiredScope === 'ai:generate' || command.requiredScope === 'project:manage';
-      const expected = !(denied || unlisted || deniedScope);
+      const expected = !(denied || unlisted || deniedScope || BRIDGE_DENIED_COMMANDS.has(command.name));
 
       expect(bridgeVerdict(command.name).allowed, command.name).toBe(expected);
       checked += 1;

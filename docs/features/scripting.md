@@ -38,7 +38,8 @@ function onStart(): void {
 }
 
 function onUpdate(dt: number): void {
-  // Called every frame. dt = seconds since last frame
+  // Called every frame. dt = seconds since last frame, at most 0.1.
+  // For a countdown use forge.time.elapsed, which stays real time on a slow device.
   forge.translate(entityId, 0, 0, -5 * dt);
 }
 
@@ -140,6 +141,7 @@ The Script panel includes a console that shows `forge.log()`, `forge.warn()`, an
 
 ## Tips
 - Scripts only run in **Play mode** — edit in Edit mode, test in Play mode
+- **Stop** puts the scene back as it was: what a script deleted, moved or changed returns to its place, also inside other objects, and what it made is removed. The audio mixer goes back too. Nothing a running game does can be undone or redone, and an undo or redo you ask for during Play or Pause is dropped: press Stop first
 - Each entity has its own script instance — `entityId` is unique per script
 - Use `forge.time.delta` to make movement frame-rate independent
 - `forge.state` lets scripts communicate (e.g., a collectible updates a score that the UI reads)
