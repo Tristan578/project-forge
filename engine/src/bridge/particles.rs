@@ -51,6 +51,8 @@ pub(super) fn apply_particle_updates(
             entity_id: update.entity_id.clone(),
             old_particle,
             new_particle: Some(new_particle.clone()),
+            old_enabled: played,
+            new_enabled: plays,
         });
         events::emit_particle_changed(&update.entity_id, Some(&new_particle), plays);
         changed.insert(entity, (new_particle, plays));
@@ -95,11 +97,11 @@ pub(super) fn apply_particle_toggles(
 pub(super) fn apply_particle_removals(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ParticleData>)>,
+    query: Query<(Entity, &EntityId, Option<&ParticleData>, Has<ParticleEnabled>)>,
     mut history: ResMut<HistoryStack>,
 ) {
     for removal in pending.particle_removals.drain(..) {
-        for (entity, entity_id, current_particle) in query.iter() {
+        for (entity, entity_id, current_particle, played) in query.iter() {
             if entity_id.0 == removal.entity_id {
                 let old_particle = current_particle.cloned();
 
@@ -113,6 +115,8 @@ pub(super) fn apply_particle_removals(
                     entity_id: removal.entity_id.clone(),
                     old_particle,
                     new_particle: None,
+                    old_enabled: played,
+                    new_enabled: false,
                 });
 
                 // Emit change event

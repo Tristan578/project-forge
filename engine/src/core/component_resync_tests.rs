@@ -21,7 +21,7 @@
 use bevy::prelude::*;
 
 use crate::core::animation_clip::AnimationClipData;
-use crate::core::audio::AudioData;
+use crate::core::audio::{AudioData, AudioEnabled};
 use crate::core::component_resync::{ComponentResync, ComponentResyncKind};
 use crate::core::entity_factory::{apply_redo_requests, apply_undo_requests};
 use crate::core::entity_id::{EntityId, EntityName, EntityVisible};
@@ -243,6 +243,8 @@ fn arm_cases() -> Vec<ArmCase> {
                 entity_id: id(),
                 old_particle: None,
                 new_particle: Some(ParticleData::default()),
+                old_enabled: false,
+                new_enabled: true,
             },
             kind: ComponentResyncKind::Particle,
             undo_present: false,
@@ -563,6 +565,9 @@ fn particle_and_2d_physics_enablement_are_read_from_their_markers() {
             entity_id: ENTITY.to_string(),
             old_particle: Some(ParticleData::default()),
             new_particle: None,
+            // The step did not change the mark, so the live one counts.
+            old_enabled: false,
+            new_enabled: false,
         });
     match &resyncs_from(|| undo(&mut world))[0] {
         ComponentResync::Particle { enabled, .. } => {
@@ -584,6 +589,58 @@ fn particle_and_2d_physics_enablement_are_read_from_their_markers() {
         }
         other => panic!("expected a Physics2d resync, got {other:?}"),
     }
+}
+
+/// Undo brought only the values back, so the effect was there and stood still (#10841).
+#[test]
+fn an_effect_and_a_sound_come_back_as_they_were() {
+    let mut world = loaded_world();
+    let entity = world.query_filtered::<Entity, With<EntityId>>().iter(&world).next().expect("the fixture entity");
+    let plays = |world: &World, resyncs: Vec<ComponentResync>| {
+        let live = world.get::<ParticleEnabled>(entity).is_some();
+        assert!(matches!(&resyncs[0], ComponentResync::Particle { enabled, .. } if *enabled == live), "the browser hears something else");
+        live
+    };
+    let change = |old: Option<bool>, new: Option<bool>| UndoableAction::ParticleChange {
+        entity_id: ENTITY.to_string(),
+        old_particle: old.map(|_| ParticleData::default()),
+        new_particle: new.map(|_| ParticleData::default()),
+        old_enabled: old == Some(true),
+        new_enabled: new == Some(true),
+    };
+
+    for played in [true, false] {
+        // Removed: the entity has neither the values nor the mark.
+        world.entity_mut(entity).remove::<(ParticleData, ParticleEnabled)>();
+        world.resource_mut::<HistoryStack>().push(change(Some(played), None));
+        let undone = resyncs_from(|| undo(&mut world));
+        assert_eq!(plays(&world, undone), played);
+        let redone = resyncs_from(|| redo(&mut world));
+        assert!(!plays(&world, redone));
+    }
+
+    // Added, and it plays.
+    world.entity_mut(entity).insert((ParticleData::default(), ParticleEnabled));
+    world.resource_mut::<HistoryStack>().push(change(None, Some(true)));
+    let undone = resyncs_from(|| undo(&mut world));
+    assert!(!plays(&world, undone));
+    let redone = resyncs_from(|| redo(&mut world));
+    assert!(plays(&world, redone));
+
+    // A value was changed, and the effect stopped since. Stopping it is no step.
+    world.resource_mut::<HistoryStack>().push(change(Some(true), Some(true)));
+    world.entity_mut(entity).remove::<ParticleEnabled>();
+    let undone = resyncs_from(|| undo(&mut world));
+    assert!(!plays(&world, undone));
+
+    world.entity_mut(entity).remove::<(AudioData, AudioEnabled)>();
+    world.resource_mut::<HistoryStack>().push(UndoableAction::AudioChange {
+        entity_id: ENTITY.to_string(),
+        old_audio: Some(AudioData::default()),
+        new_audio: None,
+    });
+    resyncs_from(|| undo(&mut world));
+    assert!(world.get::<AudioEnabled>(entity).is_some());
 }
 
 // ---------------------------------------------------------------- parity ----
