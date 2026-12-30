@@ -24,6 +24,7 @@ const mockScreens = [
 
 describe('ScreenList', () => {
   const mockSetActiveScreen = vi.fn();
+  const mockSelectWidget = vi.fn();
   const mockCreateScreen = vi.fn().mockReturnValue('new-screen-id');
 
   function setupStore({
@@ -36,6 +37,7 @@ describe('ScreenList', () => {
         screens,
         activeScreenId,
         setActiveScreen: mockSetActiveScreen,
+        selectWidget: mockSelectWidget,
         createScreen: mockCreateScreen,
       };
       return typeof selector === 'function' ? selector(state) : state;
@@ -108,25 +110,33 @@ describe('ScreenList', () => {
 
   it('calls createScreen with selected preset when preset is clicked', () => {
     setupStore();
-    // Mock window.prompt to return a name
-    vi.spyOn(window, 'prompt').mockReturnValue('My Screen');
     render(<ScreenList />);
     fireEvent.click(screen.getByTestId('plus-icon').closest('button')!);
+    fireEvent.change(screen.getByLabelText('Name of the new screen'), { target: { value: 'My Screen' } });
     // Click "Blank" preset
     const blankButton = screen.getAllByText('Blank')[0];
     fireEvent.click(blankButton);
     expect(mockCreateScreen).toHaveBeenCalledWith('My Screen', 'blank');
-    vi.restoreAllMocks();
   });
 
-  it('does not create screen when prompt is cancelled', () => {
+  it('names a screen after its preset when no name is typed, and creates none when the picker is closed', () => {
     setupStore();
-    vi.spyOn(window, 'prompt').mockReturnValue(null);
     render(<ScreenList />);
-    fireEvent.click(screen.getByTestId('plus-icon').closest('button')!);
-    const blankButton = screen.getAllByText('Blank')[0];
-    fireEvent.click(blankButton);
+    const plus = screen.getByTestId('plus-icon').closest('button')!;
+    fireEvent.click(plus);
+    fireEvent.change(screen.getByLabelText('Name of the new screen'), { target: { value: ' ' } });
+    fireEvent.click(plus);
+    expect(screen.queryByText('Blank')).toBeNull();
     expect(mockCreateScreen).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
+    fireEvent.click(plus);
+    fireEvent.click(screen.getByText('Pause Menu'));
+    expect(mockCreateScreen).toHaveBeenCalledWith('Pause Menu', 'pause_menu');
+  });
+
+  it('leads back to the settings of the screen with a click on its name', () => {
+    setupStore();
+    render(<ScreenList />);
+    fireEvent.click(screen.getByText('HUD'));
+    expect(mockSelectWidget).toHaveBeenCalledWith(null);
   });
 });

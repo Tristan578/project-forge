@@ -455,7 +455,7 @@ describe('unreadable game UI', () => {
     expect(warn).toHaveBeenCalledTimes(2);
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     vi.stubGlobal('CSS', { supports: () => true });
-    expect(() => render(<UIPreviewRenderer screen={read.screens[0]} onWidgetClick={() => {}} />)).not.toThrow();
+    expect(() => render(<UIPreviewRenderer screen={read.screens[0]} onWidgetClick={() => {}} onWidgetMove={() => {}} />)).not.toThrow();
     vi.unstubAllGlobals();
   });
 

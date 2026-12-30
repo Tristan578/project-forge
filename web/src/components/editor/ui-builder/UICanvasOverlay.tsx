@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect } from 'react';
+import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { UIPreviewRenderer } from './UIPreviewRenderer';
 
@@ -8,7 +10,16 @@ export function UICanvasOverlay() {
   const screens = useUIBuilderStore((s) => s.screens);
   const selectedWidgetId = useUIBuilderStore((s) => s.selectedWidgetId);
   const selectWidget = useUIBuilderStore((s) => s.selectWidget);
+  const moveWidget = useUIBuilderStore((s) => s.moveWidget);
   const showGrid = useUIBuilderStore((s) => s.showGrid);
+
+  // The view behind the screen stays usable, so a click beside the widgets goes there.
+  useEffect(() => {
+    const canvas = document.getElementById(EDITOR_CANVAS_ID);
+    const leave = () => selectWidget(null);
+    canvas?.addEventListener('click', leave);
+    return () => canvas?.removeEventListener('click', leave);
+  }, [selectWidget]);
 
   const activeScreen = screens.find((s) => s.id === activeScreenId);
 
@@ -29,7 +40,10 @@ export function UICanvasOverlay() {
       )}
 
       {/* Widget preview */}
-      <UIPreviewRenderer screen={activeScreen} selectedWidgetId={selectedWidgetId} onWidgetClick={selectWidget} />
+      <UIPreviewRenderer
+        screen={activeScreen} selectedWidgetId={selectedWidgetId} onWidgetClick={selectWidget}
+        onWidgetMove={(id, x, y) => moveWidget(activeScreen.id, id, x, y)}
+      />
     </div>
   );
 }
