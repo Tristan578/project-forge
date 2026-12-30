@@ -19,6 +19,8 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::{Shader, ShaderRef};
 use serde::{Deserialize, Serialize};
 
+use super::pending_commands::CustomWgslSourceUpdate;
+
 /// Maximum WGSL source code length in bytes (64KB).
 pub const MAX_WGSL_SOURCE_LENGTH: usize = 65_536;
 
@@ -426,6 +428,15 @@ fn validate_body(function: &str, code: &str) -> WgslValidation {
     }
 }
 
+/// What a scene that is opened draws its own objects with. Code that is refused leaves the last
+/// shader in place, which here is that of the scene before, so the one that does nothing goes first.
+pub fn shader_of_opened_scene(source: &CustomWgslSource) -> [CustomWgslSourceUpdate; 2] {
+    [&CustomWgslSource::default(), source].map(|CustomWgslSource { user_code, name, .. }| CustomWgslSourceUpdate {
+        user_code: user_code.clone(),
+        name: name.clone(),
+    })
+}
+
 /// Whether nothing is there but the function around the code. Code that closes that function
 /// early would otherwise bring its own beside it, which then stands in the real shader.
 fn is_one_function(module: &naga::Module) -> bool {
@@ -533,7 +544,7 @@ impl Plugin for CustomWgslPlugin {
 
 #[cfg(test)]
 mod effect_tests {
-    use super::{validate_slot_effect, validate_user_effect, CustomWgslSource, SLOT_EFFECT, USER_EFFECT};
+    use super::{shader_of_opened_scene, validate_slot_effect, validate_user_effect, CustomWgslSource, SLOT_EFFECT, USER_EFFECT};
 
     #[test]
     fn code_that_is_no_shader_is_refused_with_its_line() {
@@ -579,6 +590,20 @@ mod effect_tests {
         let own = "const HALF = 0.5;\nvar sum = 0.0;\nfor (var i = 0; i < 3; i++) { sum += HALF; }\nlet parts = modf(sum);\nreturn vec4<f32>(parts.fract, parts.whole, 0.0, 1.0); // }";
         let checked = validate_user_effect(own);
         assert!(checked.valid, "{:?}", checked.error);
+    }
+
+    /// Code that is refused changes no shader, so a scene saved with it was drawn with the one of
+    /// the scene before.
+    #[test]
+    fn a_scene_is_not_drawn_with_the_shader_of_the_scene_before() {
+        let own = "return vec4<f32>(0.0, 1.0, 0.0, 1.0);";
+        for (saved, drawn) in [(own, own), ("return base_colour;", "return base_color;")] {
+            let scene = CustomWgslSource { user_code: saved.to_string(), ..Default::default() };
+            let updates = shader_of_opened_scene(&scene);
+            let last_accepted = updates.iter().filter(|update| validate_user_effect(&update.user_code).valid).next_back();
+            assert_eq!(last_accepted.map(|update| update.user_code.as_str()), Some(drawn));
+            assert_eq!(updates[1].user_code, saved, "the author finds the code again, with what is wrong");
+        }
     }
 
     /// The code is checked in a function written here, and runs in the one of the shader.
