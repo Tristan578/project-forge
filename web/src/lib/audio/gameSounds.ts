@@ -3,15 +3,38 @@
  * and Stop ends them all (#10673). If the browser blocks sound until a click or a key,
  * `audioManager` waits for one and the sounds that were started begin then.
  */
-import { useEditorStore, type EditorState } from '@/stores/editorStore';
+import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from './audioManager';
+import type { SceneMusic } from './sceneMusic';
 
 let running = false;
 /** The music as its author set it up, by track. What a script sets up goes with the game. */
 let ownTracks: ReadonlyMap<string, Parameters<typeof audioManager.setAdaptiveMusic>> = new Map();
 /** What the inspector shows of it. */
-let ownShown: Partial<Pick<EditorState, 'adaptiveMusicIntensity' | 'musicSegments' | 'currentMusicSegment'>> = {};
+let ownShown: SceneMusic = { musicSegments: [], currentMusicSegment: '', adaptiveMusicIntensity: 0 };
+
+function shownMusic(): SceneMusic {
+  const { adaptiveMusicIntensity, musicSegments, currentMusicSegment } = useEditorStore.getState();
+  return { adaptiveMusicIntensity, musicSegments, currentMusicSegment };
+}
+
+/** The music to save: that of the author, whatever a running game has made of it. */
+export const authoredMusic = (): SceneMusic => (running ? ownShown : shownMusic());
+
+function rememberMusic(): void {
+  ownTracks = new Map(audioManager.getAdaptiveTracks().map((trackId) => [trackId, audioManager.getAdaptiveMusic(trackId)!]));
+  ownShown = shownMusic();
+}
+
+/** A scene was opened. Its music takes the place of the last one's, and is silent until Play or a click on a segment. */
+export function openSceneMusic(): void {
+  for (const trackId of audioManager.getAdaptiveTracks()) audioManager.stopAdaptiveMusic(trackId);
+  const { musicSegments: segments, currentMusicSegment: segment, adaptiveMusicIntensity: initialIntensity } = shownMusic();
+  const current = segments.find(({ name }) => name === segment);
+  if (current) audioManager.setAdaptiveMusic('default', current.stems, { initialIntensity, segments, segment, start: false });
+  if (running) rememberMusic();
+}
 
 type Sounds = Readonly<Record<string, AudioData>>;
 
@@ -50,9 +73,7 @@ export function startGameSounds(): void {
     return;
   }
   running = true;
-  ownTracks = new Map(audioManager.getAdaptiveTracks().map((trackId) => [trackId, audioManager.getAdaptiveMusic(trackId)!]));
-  const { adaptiveMusicIntensity, musicSegments, currentMusicSegment } = useEditorStore.getState();
-  ownShown = { adaptiveMusicIntensity, musicSegments, currentMusicSegment };
+  rememberMusic();
   begin(soundsOfOpenScene());
 }
 

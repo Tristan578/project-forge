@@ -74,6 +74,9 @@ export function setAudioDispatcher(dispatcher: (command: string, payload: unknow
 /** Every sound ends in "master", and one without a bus of its own plays on "sfx". The engine refuses both too. */
 export const PERMANENT_BUSES: ReadonlySet<string> = new Set(['master', 'sfx']);
 
+/** Without segments, the music is not saved. */
+const unsavedMusic = (state: AudioSlice & { engineMode?: EngineMode }) => (state.musicSegments.length > 0 ? unsaved(state) : {});
+
 /** Stop undoes a change that is made during Play, so it leaves nothing to save. */
 const unsaved = ({ engineMode }: { engineMode?: EngineMode }) =>
   engineMode === 'play' || engineMode === 'paused' ? {} : { sceneModified: true };
@@ -239,9 +242,12 @@ export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boole
       releaseMs: rule.releaseMs ?? 300,
     });
   },
-  setAdaptiveMusicIntensity: (intensity) => set({ adaptiveMusicIntensity: intensity }),
-  setCurrentMusicSegment: (segment) => set({ currentMusicSegment: segment }),
-  setMusicSegments: (musicSegments, current) => set({ musicSegments, currentMusicSegment: current }),
+  setAdaptiveMusicIntensity: (intensity) => set({ adaptiveMusicIntensity: intensity, ...unsavedMusic(get()) }),
+  setCurrentMusicSegment: (segment) => set({ currentMusicSegment: segment, ...unsavedMusic(get()) }),
+  setMusicSegments: (musicSegments, current) => set({
+    musicSegments, currentMusicSegment: current,
+    ...(musicSegments.length > 0 ? unsaved(get()) : unsavedMusic(get())),
+  }),
   listAudioSnapshots: () => {
     // Read from Zustand state (kept in sync by save/delete actions) to avoid
     // dual source-of-truth drift with audioManager's internal map.

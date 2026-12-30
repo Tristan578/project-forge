@@ -97,7 +97,7 @@ From a script, for example when a fight starts:
 ```js
 forge.audio.transitionMusic("combat", 2000);
 ```
-The new segment plays from its start. Stop puts back the segment that was playing before Play. Like all sound, this does not play in published games yet.
+The segments are saved with the scene, with the one that you chose last: that one plays first in a game. The new segment plays from its start. Stop puts back the segment that was playing before Play. Like all sound, this does not play in published games yet.
 
 ## Audio Layering
 Layer multiple audio sources on a single entity:

@@ -743,8 +743,13 @@ class AudioManager {
 
   /** Start the stems of a track that are not playing. */
   playAdaptiveMusic(trackId: string): void {
+    const track = this.adaptiveTracks.get(trackId);
+    if (!track) return;
     const entityId = `adaptive_${trackId}`;
-    for (const slot of this.getEntitySlots(entityId)) this.play(entityId, slot);
+    for (const [stemName, config] of track.stems) {
+      if (this.instances.has(this.instanceKey(entityId, stemName))) this.play(entityId, stemName);
+      else this.addLayer(entityId, stemName, config.assetId, { volume: this.computeStemVolume(config, track.intensity), loop: true, bus: track.bus });
+    }
   }
 
   /**
@@ -1319,6 +1324,8 @@ class AudioManager {
       bus?: string | undefined; initialIntensity?: number | undefined;
       /** What `transitionMusic` can change to, and which of them `stems` are of. */
       segments?: MusicSegment[] | undefined; segment?: string | undefined;
+      /** `false` to wait for `playAdaptiveMusic`. */
+      start?: boolean;
     }
   ): void {
     // Stop any existing track with this ID
@@ -1339,16 +1346,7 @@ class AudioManager {
 
     this.adaptiveTracks.set(trackId, track);
 
-    // Create audio layers for each stem
-    for (const [stemName, config] of stemMap) {
-      const entityId = `adaptive_${trackId}`;
-      const vol = this.computeStemVolume(config, track.intensity);
-      this.addLayer(entityId, stemName, config.assetId, {
-        volume: vol,
-        loop: true,
-        bus,
-      });
-    }
+    if (options?.start !== false) this.playAdaptiveMusic(trackId);
   }
 
   /**

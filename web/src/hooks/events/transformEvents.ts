@@ -11,6 +11,8 @@ import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
+import { authoredMusic, openSceneMusic } from '@/lib/audio/gameSounds';
+import { foldMusicIntoSceneJson } from '@/lib/audio/sceneMusic';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
 import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
@@ -273,7 +275,8 @@ export function handleTransformEvent(
       // music clears it, and a recovery copy is all that the project has after a crash.
       //
       // The scene's id goes in too, because a UI screen can be limited to a scene (#10571).
-      const json = foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(
+      // So do the segments of the music (#10679).
+      const json = foldMusicIntoSceneJson(foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(
         foldArrangementIntoSceneJson(
           foldGameUiIntoSceneJson(
             foldCompletionModeIntoSceneJson(
@@ -285,7 +288,7 @@ export function handleTransformEvent(
           useMusicArrangementStore.getState().serialize(),
         ),
         useDialogueStore.getState().dialogueTrees,
-      ), state.activeSceneId);
+      ), state.activeSceneId), authoredMusic());
 
       const editorDataEdited = editorDataEditedSinceLoad();
       // The first export after opening a project shows what was opened, although the engine has reported it like edits.
@@ -375,6 +378,7 @@ export function handleTransformEvent(
         // editorStore.ts.
       });
       resetEntityAudioGraphForScene(useEditorStore.getState().entityAudio);
+      openSceneMusic();
       invalidateSceneCache(); // PF-319: new scene = completely new context
       window.dispatchEvent(new CustomEvent(SCENE_LOADED_EVENT));
       return true;

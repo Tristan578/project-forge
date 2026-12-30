@@ -7,17 +7,8 @@ import { z } from 'zod';
 import type { ToolHandler, ExecutionResult } from './types';
 import { zEntityId, parseArgs } from './types';
 import { audioManager } from '@/lib/audio/audioManager';
+import { zSegments, zStem } from '@/lib/audio/sceneMusic';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
-
-const zStem = z.object({
-  name: z.string(),
-  assetId: z.string(),
-  baseVolume: z.number().optional(),
-  intensityRange: z.tuple([z.number(), z.number()]).optional(),
-});
-
-const zSegments = z.array(z.object({ name: z.string().min(1), stems: z.array(zStem).min(1) })).min(1)
-  .refine((segments) => new Set(segments.map(({ name }) => name)).size === segments.length, 'Each segment needs a name of its own');
 
 export const audioHandlers: Record<string, ToolHandler> = {
   set_adaptive_music: async (args, ctx): Promise<ExecutionResult> => {

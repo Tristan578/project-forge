@@ -12,6 +12,7 @@ import { create } from 'zustand';
 import { vi } from 'vitest';
 import { createSceneSlice, type SceneSlice, type SceneSliceDeps } from '../sceneSlice';
 import type { SceneNode } from '../types';
+import { readSceneMusic } from '@/lib/audio/sceneMusic';
 import { readPlayDataFromSceneData } from '@/lib/scenes/scenePlayData';
 
 export type SceneTestState = SceneSlice & SceneSliceDeps;
@@ -28,6 +29,7 @@ export function createSceneTestStore() {
     // The engine's default; a test that models a 2D project sets '2d'.
     projectType: '3d',
     ...readPlayDataFromSceneData(null),
+    ...readSceneMusic(null),
     setScript,
     setInputPreset,
     addGameComponent,

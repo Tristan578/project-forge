@@ -60,6 +60,7 @@ import {
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
+import { readSceneMusic, withSceneMusic, type SceneMusic } from '@/lib/audio/sceneMusic';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
 import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
@@ -695,7 +696,7 @@ export const TEMPLATE_APPLY_TIMEOUT_MS = 10_000;
  * Widening the generic is how a slice reaches a neighbour without depending on
  * its whole interface — `createScriptSlice` does the same for `primaryId`.
  */
-export type SceneSliceDeps = ScenePlayData & {
+export type SceneSliceDeps = ScenePlayData & SceneMusic & {
   sceneGraph: SceneGraph;
   nodeCount: number;
   /**
@@ -827,7 +828,7 @@ type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partia
 
 /** Replace the per-entity data with that of `scene`, which the engine now has instead of the last one. */
 function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
-  set((state) => ({ ...readPlayDataFromSceneData(scene), openedSceneCount: state.openedSceneCount + 1 }));
+  set((state) => ({ ...readPlayDataFromSceneData(scene), ...readSceneMusic(scene), openedSceneCount: state.openedSceneCount + 1 }));
 }
 
 /**
@@ -2006,11 +2007,11 @@ export const createSceneSlice: StateCreator<
       // (scene.FR-1 N1) — otherwise restoring silently discards them. The
       // completion mode (#9998) is omitted by the engine for the same reason and
       // this read-back skips the SCENE_EXPORTED fold, so it is added here too.
-      // So are the game UI (#10557) and the dialogue (#10562).
-      const captured = withDialogue(withGameUi(withCompletionMode(
+      // So are the game UI (#10557), the dialogue (#10562) and the music (#10679).
+      const captured = withSceneMusic(withDialogue(withGameUi(withCompletionMode(
         withCheckpointPrefabData(await captureCheckpointScene(requestSceneExport)),
         get().sceneGraph.completionMode,
-      ), useUIBuilderStore.getState().serialize()), useDialogueStore.getState().dialogueTrees);
+      ), useUIBuilderStore.getState().serialize()), useDialogueStore.getState().dialogueTrees), get());
       if (!isCurrent()) throw new Error('The project or scene changed while capturing. Try again in the intended scene.');
       const project = saveCurrentSceneData(loadProjectScenes(projectId), captured);
       // A checkpoint is independent of the active save. Failure must not alter
@@ -2118,7 +2119,7 @@ export const createSceneSlice: StateCreator<
       // legacy default.
       const edits = commitEditsBeforeCapture();
       if (edits) await edits;
-      prior = withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode);
+      prior = withSceneMusic(withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode), get());
       if (!isCurrent()) throw new Error('The project changed while restoring. Try again in the intended project.');
       const plan = planCheckpointSet(result.project, projectSet);
       const { project } = plan;

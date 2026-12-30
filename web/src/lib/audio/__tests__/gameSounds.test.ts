@@ -9,7 +9,9 @@ import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from '../audioManager';
 import { resetEntityAudioGraph, resetEntityAudioGraphForScene } from '../entityAudioGraph';
-import { pauseGameSounds, restartGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
+import {
+  authoredMusic, openSceneMusic, pauseGameSounds, restartGameSounds, startGameSounds, stopGameSounds,
+} from '../gameSounds';
 
 interface Sound { clip: string; gain: () => number; fadeEnd: () => number }
 let sounding: Set<Sound>;
@@ -315,4 +317,26 @@ it('ends the crossfade with the music that it is of', () => {
   audioManager.transitionMusic('own', 'combat', 5000);
   audioManager.stopAdaptiveMusic('own');
   expect(audible()).toEqual([]);
+});
+
+it('opens the music of a scene without a sound, and plays it from the first game on', () => {
+  audioManager.setAdaptiveMusic('last-scene', [{ name: 'pad', assetId: 'pad' }]);
+  useEditorStore.setState({ musicSegments: segments, currentMusicSegment: 'combat', adaptiveMusicIntensity: 1 });
+  openSceneMusic();
+  expect(audible()).toEqual([]);
+  expect(audioManager.getAdaptiveTracks()).toEqual(['default']);
+  startGameSounds();
+  expect(audible()).toEqual(['drums', 'song']);
+  expect(audioManager.transitionMusic('default', 'victory', 0)).toBeNull();
+  expect(audible()).toEqual(['bang', 'song']);
+  // What is saved now is still the music of the author.
+  useEditorStore.setState({ currentMusicSegment: 'victory' });
+  expect(authoredMusic().currentMusicSegment).toBe('combat');
+  stopGameSounds();
+  expect(authoredMusic()).toEqual({ musicSegments: segments, currentMusicSegment: 'combat', adaptiveMusicIntensity: 1 });
+
+  // A scene without music.
+  useEditorStore.setState({ musicSegments: [], currentMusicSegment: '' });
+  openSceneMusic();
+  expect(audioManager.getAdaptiveTracks()).toEqual([]);
 });

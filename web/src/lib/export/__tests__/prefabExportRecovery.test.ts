@@ -40,7 +40,7 @@ describe('game export and editor recovery isolation', () => {
     const expectedInstances = loadPrefabInstances();
     let requestId: string | undefined;
     const editor = {
-      autoSaveEnabled: false, allScripts: {}, mobileTouchConfig: null,
+      autoSaveEnabled: false, allScripts: {}, mobileTouchConfig: null, musicSegments: [],
       saveScene: vi.fn((id?: string) => {
         requestId = id;
         // The library changes before the engine answers the export request.
