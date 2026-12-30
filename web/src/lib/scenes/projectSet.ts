@@ -17,6 +17,7 @@ import { showPersistentInfo } from '@/lib/toast';
 import { screensWithoutScene, showsInScene } from '@/lib/ui/screenScenes';
 import { canonical } from '@/lib/utils/canonicalJson';
 import { nestsDeeperThan } from '@/lib/utils/nesting';
+import { openEditorData } from './editorData';
 import { readDialogueFromSceneData, withDialogue } from './sceneDialogue';
 import { readGameUiFromSceneData, withGameUi } from './sceneGameUi';
 import {
@@ -353,9 +354,7 @@ interface OpenedProject {
  * Never throws. A scene list that cannot be read or written costs the list, not the set.
  */
 export function openProjectSet({ projectId, sceneData, setScenes }: OpenedProject): void {
-  const { value: own, show } = holdSceneMessages(() => readSet(sceneData));
-  applySet(own, false);
-  show();
+  openEditorData(sceneData, 'project');
   useEarlierSetsStore.setState({ sets: [], hidden: false });
   let project: ProjectScenes;
   try {
@@ -400,9 +399,7 @@ export function openLocalSet(setScenes: SetScenes): void {
   } catch (error) {
     console.error('[Scenes] The menus and dialogue of the last session could not be opened:', error);
   }
-  const { value, show } = holdSceneMessages(() => readSet(project?.shared ?? null));
-  applySet(value, false);
-  show();
+  openEditorData(project?.shared ?? null, 'project');
   if (project) showList(project, setScenes);
 }
 

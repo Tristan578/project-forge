@@ -25,6 +25,13 @@ import { foldGameUiIntoSceneJson, GAME_UI_SCENE_KEY, readGameUiFromSceneData } f
 /** The part of the editor store that is saved here. The store imports this module, so it comes as an argument. */
 export interface EditorScene {
   sceneGraph?: { completionMode?: CompletionMode | undefined };
+  hydrateCompletionMode?: (mode: CompletionMode | undefined) => void;
+}
+
+interface EditorDataStore {
+  getState: () => { editedSinceLoad: () => boolean; markSaved: () => void };
+  setState: (state: object) => void;
+  subscribe: (listener: () => void) => () => void;
 }
 
 export interface OpenOptions {
@@ -50,10 +57,16 @@ interface EditorData {
    * @returns How to take that back, or `null` when the scene cannot be opened with what it has.
    */
   stage?: (scene: unknown, options: OpenOptions) => (() => void) | null;
-  /** Make what the scene has the live data. The scene is untrusted, and one without the data clears it. */
-  open?: (scene: unknown) => void;
-  /** Its own store, if it has one. */
-  store?: { getState: () => object; setState: (state: object) => void };
+  /**
+   * Make what the scene has the live data. The scene is untrusted, and one without the data clears it.
+   * @param editor Given when the author can edit a project before the engine is there. What `stage` puts
+   *   in place arrives with the engine's answer otherwise.
+   */
+  open?: (scene: unknown, editor?: EditorScene) => void;
+  /** Its own store, which knows whether it was edited. The editor store and the engine mark the scene themselves. */
+  store?: EditorDataStore;
+  /** What of its store is saved. The store holds more, such as what is selected. */
+  saved?: () => readonly unknown[];
   /**
    * Remember the live data without a store of its own, to put it back when a checkpoint did not
    * open. What `stage` takes back itself needs none.
@@ -72,6 +85,7 @@ export const EDITOR_DATA: Record<string, EditorData> = {
     keys: [COMPLETION_MODE_SCENE_KEY],
     write: (json, editor) => foldCompletionModeIntoSceneJson(json, editor.sceneGraph?.completionMode),
     stage: (scene, { edited }) => stageSceneCompletionMode(edited ? edited.completionMode : readCompletionModeFromSceneData(scene)),
+    open: (scene, editor) => editor?.hydrateCompletionMode?.(readCompletionModeFromSceneData(scene)),
     // The engine reports the scene that comes back as a new one, and that takes what is staged.
     keep: (editor) => {
       const mode = editor.sceneGraph?.completionMode;
@@ -83,6 +97,7 @@ export const EDITOR_DATA: Record<string, EditorData> = {
     write: (json) => foldArrangementIntoSceneJson(json, useMusicArrangementStore.getState().serialize()),
     open: (scene) => useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(scene)),
     store: useMusicArrangementStore,
+    saved: () => [useMusicArrangementStore.getState().arrangement],
   },
   gameUi: {
     keys: [GAME_UI_SCENE_KEY],
@@ -90,6 +105,7 @@ export const EDITOR_DATA: Record<string, EditorData> = {
     write: (json) => foldGameUiIntoSceneJson(json, useUIBuilderStore.getState().serialize()),
     open: (scene) => useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(scene)),
     store: useUIBuilderStore,
+    saved: () => [useUIBuilderStore.getState().screens, useUIBuilderStore.getState().globalTheme],
   },
   dialogue: {
     keys: [DIALOGUE_SCENE_KEY],
@@ -97,6 +113,7 @@ export const EDITOR_DATA: Record<string, EditorData> = {
     write: (json) => foldDialogueIntoSceneJson(json, useDialogueStore.getState().dialogueTrees),
     open: (scene) => useDialogueStore.getState().loadTrees(readDialogueFromSceneData(scene)),
     store: useDialogueStore,
+    saved: () => [useDialogueStore.getState().dialogueTrees],
   },
 };
 
@@ -157,11 +174,39 @@ export function stageEditorData(scene: unknown, options: OpenOptions = {}): Stag
   }
   const commit = () => {
     if (options.edited) return;
-    openEditorData(scene, ({ ofProject }) => !ofProject || options.isProject === true);
+    openEditorData(scene, 'scene');
+    if (options.isProject) openEditorData(scene, 'project');
   };
   return { commit, rollback };
 }
 
-function openEditorData(scene: unknown, which: (data: EditorData) => boolean): void {
-  for (const data of Object.values(EDITOR_DATA)) if (which(data)) data.open?.(scene);
+/**
+ * Make the data of a scene the live data.
+ * @param owner Whether to open what belongs to the whole project, or what belongs to the scene.
+ * @param editor Given when a project opens, to have everything there before the engine is.
+ */
+export function openEditorData(scene: unknown, owner: 'project' | 'scene', editor?: EditorScene): void {
+  for (const { ofProject, open } of Object.values(EDITOR_DATA)) if ((ofProject ? 'project' : 'scene') === owner) open?.(scene, editor);
+}
+
+const stores = () => Object.values(EDITOR_DATA).flatMap(({ store }) => store ?? []);
+
+/** Whether the author changed any of it since it was loaded or saved. */
+export const isEditorDataEdited = (): boolean => stores().some((store) => store.getState().editedSinceLoad());
+
+/** An export has all of it now. */
+export const editorDataSaved = (): void => { for (const store of stores()) store.getState().markSaved(); };
+
+/** Call `listener` when any of it changes. The engine knows nothing about that. @returns How to stop. */
+export function onEditorDataEdit(listener: () => void): () => void {
+  const stop = Object.values(EDITOR_DATA).map(({ store, saved = () => [] }) => {
+    let before = saved();
+    return store?.subscribe(() => {
+      const now = saved();
+      const isSame = now.every((value, index) => value === before[index]);
+      before = now;
+      if (!isSame) listener();
+    });
+  });
+  return () => { for (const unsubscribe of stop) unsubscribe?.(); };
 }

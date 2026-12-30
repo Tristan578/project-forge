@@ -12,10 +12,9 @@ import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
-import { writeEditorData } from '@/lib/scenes/editorData';
+import { editorDataSaved, isEditorDataEdited, writeEditorData } from '@/lib/scenes/editorData';
 import { foldSceneIdIntoSceneJson } from '@/lib/scenes/sceneSetKeys';
 import { useDialogueStore } from '@/stores/dialogueStore';
-import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import {
   forgetEntities, isGraphOfOpenScene, rememberEntitiesBeforePlay, sceneOpened, takeRemovedEntityIds,
 } from '@/lib/scenes/deletedEntities';
@@ -29,10 +28,6 @@ import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 
 const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
-
-/** Whether the project's game UI or dialogue was edited since they were loaded or saved. */
-const editorDataEditedSinceLoad = () =>
-  useUIBuilderStore.getState().editedSinceLoad() || useDialogueStore.getState().editedSinceLoad();
 
 // Debounced auto-save: triggers export_scene command after inactivity
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -257,7 +252,7 @@ export function handleTransformEvent(
       // The scene's id goes in too, because a UI screen can be limited to a scene (#10571).
       const json = foldSceneIdIntoSceneJson(writeEditorData(rawJson, state, requestId), state.activeSceneId);
 
-      const editorDataEdited = editorDataEditedSinceLoad();
+      const editorDataEdited = isEditorDataEdited();
       // The first export after opening a project shows what was opened, although the engine has reported it like edits.
       const isAsOpened = isRecoverySettling() && !editorDataEdited;
       // Before `sceneModified` is cleared below, because it decides whether to write.
@@ -282,8 +277,7 @@ export function handleTransformEvent(
         ...((state.sceneModified || editorDataEdited) && !isAsOpened && state.projectId !== null ? { cloudModified: true } : {}),
         ...(state.sceneModified && !isAsOpened ? { openSceneModified: true } : {}),
       });
-      useUIBuilderStore.getState().markSaved();
-      useDialogueStore.getState().markSaved();
+      editorDataSaved();
       // Dispatch DOM event so SceneToolbar can trigger file download
       window.dispatchEvent(
         new CustomEvent<SceneExportedDetail>(SCENE_EXPORTED_EVENT, {
@@ -301,8 +295,9 @@ export function handleTransformEvent(
         sceneName: payload.name,
         sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
         // The game UI and dialogue belong to the project, and can hold edits that are
-        // not saved anywhere, whichever scene was opened (#10557, #10571).
-        sceneModified: editorDataEditedSinceLoad(),
+        // not saved anywhere, whichever scene was opened (#10557, #10571). So can the
+        // music, when it was edited before the engine had the project's scene.
+        sceneModified: isEditorDataEdited(),
         openSceneModified: false,
         primaryMaterial: null,
         primaryLight: null,

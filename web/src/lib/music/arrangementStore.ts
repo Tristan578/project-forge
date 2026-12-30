@@ -63,6 +63,12 @@ export interface AddGeneratedClipInput {
 
 export interface ArrangementSlice {
   arrangement: MusicArrangement;
+  /** The arrangement as it was loaded or last saved. */
+  loadedArrangement: MusicArrangement;
+  /** Whether the author has changed it since then. */
+  editedSinceLoad: () => boolean;
+  /** An export has it now. */
+  markSaved: () => void;
 
   /**
    * Undo/redo history for every arrangement mutation. `past`/`future` hold
@@ -201,10 +207,14 @@ export const createArrangementSlice: StateCreator<ArrangementSlice, [], [], Arra
     });
   };
 
+  const empty = createEmptyArrangement();
   return {
-    arrangement: createEmptyArrangement(),
+    arrangement: empty,
+    loadedArrangement: empty,
     past: [],
     future: [],
+    editedSinceLoad: () => get().arrangement !== get().loadedArrangement,
+    markSaved: () => set(({ arrangement }) => ({ loadedArrangement: arrangement })),
 
     undo: () =>
       set((s) => {
@@ -372,8 +382,10 @@ export const createArrangementSlice: StateCreator<ArrangementSlice, [], [], Arra
      * never step back into a different project's arrangement, so a load is a
      * fresh baseline, not an undoable mutation. `null` clears it.
      */
-    hydrate: (arrangement) =>
-      set({ arrangement: arrangement ?? createEmptyArrangement(), past: [], future: [] }),
+    hydrate: (saved) => {
+      const arrangement = saved ?? createEmptyArrangement();
+      set({ arrangement, loadedArrangement: arrangement, past: [], future: [] });
+    },
   };
 };
 

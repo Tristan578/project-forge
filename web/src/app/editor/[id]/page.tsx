@@ -11,8 +11,7 @@ const EditorLayout = dynamic(
 );
 import { useEditorStore } from '@/stores/editorStore';
 import { cancelDeferredSceneLoad } from '@/stores/slices/sceneSlice';
-import { useMusicArrangementStore, readArrangementFromSceneData } from '@/lib/music/arrangementStore';
-import { readCompletionModeFromSceneData } from '@/lib/scenes/sceneCompletionMode';
+import { openEditorData } from '@/lib/scenes/editorData';
 import { loadCloudScenes, openCloudScenes, type CloudProject } from '@/lib/projects/cloudScenes';
 import { sceneForProjectOpen } from '@/lib/scenes/sceneProjectType';
 import { recoveryProjectOpening } from '@/lib/storage/autoSave';
@@ -96,22 +95,13 @@ function EditorPageContent() {
           if (!(loadError instanceof EngineDispatchThrewError)) throw loadError;
           console.error('The engine threw while loading the project scene; saving is locked until a reload:', loadError);
         }
-        // Restore the music arrangement persisted alongside the scene (#9854).
-        // `loadScene` itself now does this too (#10058, for every OTHER
-        // caller of loadScene/newScene) — this direct call stays as a
-        // guarantee for the initial mount specifically, since it must still
-        // run even if `loadScene` bails out early on a dispatch that isn't
-        // ready yet.
-        useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(project.sceneData));
-        // And the project's menus, HUDs, dialogue and list of scenes (#10571).
+        // The project's menus, HUDs, dialogue and list of scenes (#10571).
         openCloudScenes(scenes, useEditorStore.getState().setScenes);
-        // Same guarantee for the completion mode (#9998). When `loadScene`
-        // reaches the engine it stages this very value for SCENE_LOADED, so
-        // the two agree. When it defers (the cold open, #10192) the mode is
-        // live from here on — the picker works before WASM attaches — and the
-        // replay hands SCENE_LOADED the store's current mode rather than this
-        // saved one, so an edit made while the engine loaded survives.
-        useEditorStore.getState().hydrateCompletionMode(readCompletionModeFromSceneData(project.sceneData));
+        // And what else the editor keeps itself, such as the music. `loadScene` does this
+        // too when it reaches the engine. When it defers (the cold open, #10192), the data is
+        // live from here on — it can be edited before WASM attaches — and the
+        // replay leaves it alone, so such an edit survives.
+        openEditorData(project.sceneData, 'scene', useEditorStore.getState());
         setLoading(false);
       } catch (err) {
         if (cancelled) return;
