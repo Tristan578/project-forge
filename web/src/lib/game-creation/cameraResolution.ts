@@ -20,7 +20,8 @@
 
 import {
   isCameraMode,
-  MODE_READS_DAMPING,
+  CAMERA_MODES,
+  modeReadsCameraField,
   NUMERIC_CAMERA_FIELDS,
 } from '@/lib/game/gameCameraPayload';
 import type { NumericCameraField } from '@/lib/game/gameCameraPayload';
@@ -251,39 +252,32 @@ function asCameraField(key: string): NumericCameraField | undefined {
   return fields.includes(key) ? (key as NumericCameraField) : undefined;
 }
 
-/** The modes that send `damping`, in table order, read off `MODE_READS_DAMPING`. */
-const EASING_MODES = (Object.keys(MODE_READS_DAMPING) as GameCameraMode[]).filter(
-  (mode) => MODE_READS_DAMPING[mode],
-);
-
 /**
  * Why `mode` makes no use of `field` at all, or `null` if it does.
  *
- * `buildSetGameCameraPayload` writes `damping` only for the modes in
- * `MODE_READS_DAMPING`, so a `followSmoothing` on any other mode, and a GDD
- * `smoothing` converted into one, reaches the engine as nothing. Without this
- * the step reported `applied: true` for it with no warning. On `main` before
- * PF-1134, `smoothing` was at least reported as an unknown key, so the
- * conversion had made it silent.
+ * `buildSetGameCameraPayload` writes only the fields a mode reads, so an
+ * `altitude` on a side-scroller, or a `smoothing` on an orbital camera, reaches
+ * the engine as nothing. Without this the step reported `applied: true` for it
+ * with no warning.
  *
  * Judged before the value and before alias precedence, by both
  * {@link filterCameraNumerics} and {@link classifyCameraConfigKeys}. On a mode
  * that cannot use the field, a range complaint would send the author to fix a
  * value that cannot matter, and "superseded by followSmoothing" would send them
  * to delete the wrong key.
- *
- * Only `followSmoothing` is judged here, because it is the one field that more
- * than one mode reads and so the one with a table to judge it by. The other
- * mode-specific fields (an `altitude` on a side-scroller, say) are dropped by
- * the builder's per-mode switch in the same way and are not reported yet.
  */
 function modeIgnoresFieldReason(mode: GameCameraMode, field: NumericCameraField): string | null {
-  if (field !== 'followSmoothing' || MODE_READS_DAMPING[mode]) return null;
-  const easing =
-    EASING_MODES.length > 1
-      ? `${EASING_MODES.slice(0, -1).join(', ')} and ${EASING_MODES[EASING_MODES.length - 1]}`
-      : EASING_MODES.join('');
-  return `a camera in ${mode} mode does not ease toward its target, so smoothing has no effect — only ${easing} do`;
+  if (modeReadsCameraField(mode, field)) return null;
+  const readers = (Object.keys(CAMERA_MODES) as GameCameraMode[]).filter((m) =>
+    modeReadsCameraField(m, field),
+  );
+  const list =
+    readers.length > 1
+      ? `${readers.slice(0, -1).join(', ')} and ${readers[readers.length - 1]} do`
+      : `${readers.join('')} does`;
+  return field === 'followSmoothing'
+    ? `a camera in ${mode} mode does not ease toward its target, so smoothing has no effect — only ${list}`
+    : `a camera in ${mode} mode has no such setting — only ${list}`;
 }
 
 /**
