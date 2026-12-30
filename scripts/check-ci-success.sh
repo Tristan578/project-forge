@@ -173,6 +173,24 @@ check_triggered "observatory-tests"         "needs-observatory" "needs-ci" "need
 # caller's own `if:` (ci.yml), so this entry is one-armed by construction, and a
 # docs-only PR leaves it unfired rather than false-positive. PF-1010.
 check_triggered "quality-gates"             "needs-any-code"
+# A job inside quality-gates that is skipped does not show in its result above. The engine
+# build is the one that is left out by a decision of its own (#10758), so it needs its own
+# proof: ci-gate has to say, in so many words, that nothing changed that it is made of.
+engine_build="$(jq -r '(."ci-gate".outputs // {})["needs-engine-build"] // "missing"' "$needs_file")"
+engine_build_result="$(jq -r '(."quality-gates".outputs // {})["build-wasm-result"] // "absent"' "$needs_file")"
+case "$engine_build" in
+  false)
+    if [ "$engine_build_result" = "skipped" ]; then
+      echo "WASM Build was left out, and that is right: nothing changed that it is made of (scripts/engine-build-changes.mjs has the list)."
+    fi
+    ;;
+  true)
+    if [ "$engine_build_result" != "success" ]; then
+      tamper="$tamper"$'\n'"  - quality-gates / WASM Build (trigger needs-engine-build=true but result=$engine_build_result)"
+    fi
+    ;;
+  *) drift="$drift"$'\n'"  - quality-gates / WASM Build: trigger output 'needs-engine-build' missing from ci-gate outputs or not true or false" ;;
+esac
 # player-tests is the only pre-merge proof that a published game cannot leave its frame,
 # and the only run of the player in Chromium, Firefox and WebKit (#10605).
 check_triggered "player-tests"              "needs-player"

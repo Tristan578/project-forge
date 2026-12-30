@@ -48,11 +48,11 @@ Enhances edge detail without amplifying noise.
 
 ## MCP Commands
 ```json
-{"command": "set_post_processing", "params": {
-  "bloom": {"enabled": true, "intensity": 0.3, "threshold": 1.0},
+{"command": "update_post_processing", "params": {
+  "bloom": {"enabled": true, "intensity": 0.3, "prefilterThreshold": 1.0},
   "chromaticAberration": {"enabled": true, "intensity": 0.01},
-  "colorGrading": {"enabled": true, "exposure": 0.5, "saturation": 1.2},
-  "sharpening": {"enabled": true, "strength": 0.5}
+  "colorGrading": {"enabled": true, "global": {"exposure": 0.5, "postSaturation": 1.2}},
+  "sharpening": {"enabled": true, "sharpeningStrength": 0.5}
 }}
 ```
 

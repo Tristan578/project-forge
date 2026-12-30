@@ -22,7 +22,8 @@ const EXPECTED_CATEGORIES = [
  *   1. it deletes or overwrites authored content — an entity, scene, prefab,
  *      cutscene, dialogue tree, tilemap layer (or the tiles painted into one,
  *      including a resize that discards what falls outside the new bounds),
- *      UI screen or widget, library asset, animation clip, or script source;
+ *      UI screen or widget, library asset, animation clip, script source, or the
+ *      model of an object (`import_gltf` with `targetEntityId`);
  *   2. it wholesale replaces the current scene — `new_scene`, `load_scene`,
  *      `switch_scene`, `load_template`, and the `*_from_description` /
  *      `start_from_idea` scaffolders;
@@ -91,6 +92,7 @@ const EXPECTED_DESTRUCTIVE_COMMANDS = [
   'delete_scene',
   'delete_ui_screen',
   'despawn_entity',
+  'import_gltf',
   'load_scene',
   'load_scene_with_transition',
   'load_template',

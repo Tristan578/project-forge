@@ -3,62 +3,72 @@
  */
 
 import { z } from 'zod';
-import type { ToolHandler, MaterialData, LightData } from './types';
-import { zEntityId, zVec3, parseArgs } from './types';
+import type { ToolHandler } from './types';
+import { zEntityId, zF32, zVec2, zVec3, zVec4, parseArgs } from './types';
+import { changeObject, changeResult } from './objectTools';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import { parseHandlerArgs } from '@/lib/validation/parseArgs';
 import { entityId, boundedString } from '@/lib/validation/validators';
 import { getPresetById } from '@/lib/materialPresets';
 
-// Accepted update keys follow the declared engine schema, even for partial snapshots.
-const MATERIAL_UPDATE_FIELDS = {
-  baseColor: true,
-  metallic: true,
-  perceptualRoughness: true,
-  reflectance: true,
-  emissive: true,
-  emissiveExposureWeight: true,
-  alphaMode: true,
-  alphaCutoff: true,
-  doubleSided: true,
-  unlit: true,
-  baseColorTexture: true,
-  normalMapTexture: true,
-  metallicRoughnessTexture: true,
-  emissiveTexture: true,
-  occlusionTexture: true,
-  uvOffset: true,
-  uvScale: true,
-  uvRotation: true,
-  depthMapTexture: true,
-  parallaxDepthScale: true,
-  parallaxMappingMethod: true,
-  maxParallaxLayerCount: true,
-  parallaxReliefMaxSteps: true,
-  clearcoat: true,
-  clearcoatPerceptualRoughness: true,
-  clearcoatTexture: true,
-  clearcoatRoughnessTexture: true,
-  clearcoatNormalTexture: true,
-  specularTransmission: true,
-  diffuseTransmission: true,
-  ior: true,
-  thickness: true,
-  attenuationDistance: true,
-  attenuationColor: true,
-} satisfies Record<keyof MaterialData, true>;
-
-const LIGHT_UPDATE_FIELDS = {
-  lightType: true,
-  color: true,
-  intensity: true,
-  shadowsEnabled: true,
-  shadowDepthBias: true,
-  shadowNormalBias: true,
-  range: true,
-  radius: true,
-  innerAngle: true,
-  outerAngle: true,
-} satisfies Record<keyof LightData, true>;
+/** `z.strictObject`: a misspelled value inside an effect is named, not dropped. */
+const zBloom = z.strictObject({
+  enabled: z.boolean().optional(),
+  intensity: zF32.optional(),
+  lowFrequencyBoost: zF32.optional(),
+  lowFrequencyBoostCurvature: zF32.optional(),
+  highPassFrequency: zF32.optional(),
+  prefilterThreshold: zF32.optional(),
+  prefilterThresholdSoftness: zF32.optional(),
+  compositeMode: z.enum(['energy_conserving', 'additive']).optional(),
+  maxMipDimension: z.number().int().positive().max(8192).optional(),
+});
+const zGradingSection = z.strictObject({
+  saturation: zF32.optional(),
+  contrast: zF32.optional(),
+  gamma: zF32.optional(),
+  gain: zF32.optional(),
+  lift: zF32.optional(),
+});
+const zPostProcessing = z.object({
+  bloom: zBloom.optional(),
+  chromaticAberration: z.strictObject({
+    enabled: z.boolean().optional(),
+    intensity: zF32.optional(),
+    maxSamples: z.number().int().min(1).max(64).optional(),
+  }).optional(),
+  colorGrading: z.strictObject({
+    enabled: z.boolean().optional(),
+    global: z.strictObject({
+      exposure: zF32.optional(),
+      temperature: zF32.optional(),
+      tint: zF32.optional(),
+      hue: zF32.optional(),
+      postSaturation: zF32.optional(),
+    }).optional(),
+    shadows: zGradingSection.optional(),
+    midtones: zGradingSection.optional(),
+    highlights: zGradingSection.optional(),
+  }).optional(),
+  sharpening: z.strictObject({
+    enabled: z.boolean().optional(),
+    sharpeningStrength: zF32.optional(),
+    denoise: z.boolean().optional(),
+  }).optional(),
+  ssao: z.strictObject({ quality: z.enum(['low', 'medium', 'high', 'ultra']).optional() }).nullable().optional(),
+  depthOfField: z.strictObject({
+    mode: z.enum(['gaussian', 'bokeh']).optional(),
+    focalDistance: zF32.optional(),
+    apertureFStops: zF32.optional(),
+    sensorHeight: zF32.optional(),
+    maxCircleOfConfusionDiameter: zF32.optional(),
+    maxDepth: zF32.optional(),
+  }).nullable().optional(),
+  motionBlur: z.strictObject({
+    shutterAngle: zF32.optional(),
+    samples: z.number().int().min(1).max(64).optional(),
+  }).nullable().optional(),
+});
 
 /** Longest slice of a refused value echoed back in the error text. */
 const MAX_ECHOED_VALUE_CHARS = 64;
@@ -96,58 +106,45 @@ function attenuationDistanceError(value: unknown): string | null {
 }
 
 export const materialHandlers: Record<string, ToolHandler> = {
-  update_material: async (args, { store }) => {
-    const p = parseArgs(z.object({ entityId: zEntityId }), args);
+  update_material: async (args, ctx) => {
+    const p = parseArgs(z.object({
+      entityId: zEntityId,
+      baseColor: zVec4.optional(),
+      metallic: zF32.optional(),
+      perceptualRoughness: zF32.optional(),
+      reflectance: zF32.optional(),
+      emissive: zVec4.optional(),
+      emissiveExposureWeight: zF32.optional(),
+      alphaMode: z.enum(['opaque', 'blend', 'mask']).optional(),
+      alphaCutoff: zF32.optional(),
+      doubleSided: z.boolean().optional(),
+      unlit: z.boolean().optional(),
+      uvOffset: zVec2.optional(),
+      uvScale: zVec2.optional(),
+      uvRotation: zF32.optional(),
+      parallaxDepthScale: zF32.optional(),
+      parallaxMappingMethod: z.enum(['occlusion', 'relief']).optional(),
+      maxParallaxLayerCount: zF32.optional(),
+      parallaxReliefMaxSteps: z.number().int().min(0).max(64).optional(),
+      clearcoat: zF32.optional(),
+      clearcoatPerceptualRoughness: zF32.optional(),
+      specularTransmission: zF32.optional(),
+      diffuseTransmission: zF32.optional(),
+      ior: zF32.optional(),
+      thickness: zF32.optional(),
+      // Checked below, with the engine's own rule and its text.
+      attenuationDistance: z.unknown().optional(),
+      attenuationColor: zVec3.optional(),
+    }), args);
     if (p.error) return p.error;
-    // Build a partial material, merge with current if available
-    const matInput = { ...args } as Record<string, unknown>;
-    delete matInput.entityId;
-
-    // An absent key (or `undefined`, which never reaches the engine) keeps the
-    // merged value; only a value the caller actually sent is checked.
-    if (matInput.attenuationDistance !== undefined) {
-      const error = attenuationDistanceError(matInput.attenuationDistance);
+    const { entityId, ...fields } = p.data;
+    if (fields.attenuationDistance !== undefined) {
+      const error = attenuationDistanceError(fields.attenuationDistance);
       if (error) return { success: false, error };
     }
-
-    // Get current material as base, overlay with provided fields
-    const baseMaterial: MaterialData = store.primaryMaterial ?? {
-      baseColor: [1, 1, 1, 1],
-      metallic: 0,
-      perceptualRoughness: 0.5,
-      reflectance: 0.5,
-      emissive: [0, 0, 0, 1],
-      emissiveExposureWeight: 1,
-      alphaMode: 'opaque',
-      alphaCutoff: 0.5,
-      doubleSided: false,
-      unlit: false,
-      uvOffset: [0, 0],
-      uvScale: [1, 1],
-      uvRotation: 0,
-      parallaxDepthScale: 0.1,
-      parallaxMappingMethod: 'occlusion',
-      maxParallaxLayerCount: 16,
-      parallaxReliefMaxSteps: 5,
-      clearcoat: 0,
-      clearcoatPerceptualRoughness: 0.5,
-      specularTransmission: 0,
-      diffuseTransmission: 0,
-      ior: 1.5,
-      thickness: 0,
-      attenuationDistance: null,
-      attenuationColor: [1, 1, 1],
-    };
-
-    const merged: MaterialData = { ...baseMaterial };
-    for (const [key, value] of Object.entries(matInput)) {
-      if (Object.hasOwn(MATERIAL_UPDATE_FIELDS, key)) {
-        (merged as unknown as Record<string, unknown>)[key] = value;
-      }
-    }
-
-    store.updateMaterial(p.data.entityId, merged);
-    return { success: true };
+    // Only the given values: the engine keeps the others of this object. A material
+    // completed here would carry the values of whatever is selected (#10661).
+    return changeResult(await changeObject(ctx, 'update_material', entityId, omitUndefinedValues(fields), 'material'));
   },
 
   // Uses shared validation framework (parseHandlerArgs) instead of Zod
@@ -166,11 +163,24 @@ export const materialHandlers: Record<string, ToolHandler> = {
   },
 
   set_custom_shader: async (args, { store }) => {
-    const p = parseArgs(z.object({ entityId: zEntityId, shaderType: z.string().min(1) }), args);
+    const p = parseArgs(z.object({
+      entityId: zEntityId,
+      shaderType: z.string().min(1),
+      customColor: zVec4.optional(),
+      noiseScale: zF32.optional(),
+      emissionStrength: zF32.optional(),
+      dissolveThreshold: zF32.optional(),
+      dissolveEdgeWidth: zF32.optional(),
+      scanLineFrequency: zF32.optional(),
+      scanLineSpeed: zF32.optional(),
+      scrollSpeed: zVec2.optional(),
+      distortionStrength: zF32.optional(),
+      toonBands: z.number().int().positive().optional(),
+      fresnelPower: zF32.optional(),
+    }), args);
     if (p.error) return p.error;
-    const params = { ...args } as Record<string, unknown>;
-    delete params.entityId;
-    store.updateShaderEffect(p.data.entityId, { shaderType: p.data.shaderType, ...params } as Parameters<typeof store.updateShaderEffect>[1]);
+    const { entityId: _entityId, ...params } = p.data;
+    store.updateShaderEffect(p.data.entityId, omitUndefinedValues(params));
     return { success: true, result: { message: `Applied ${p.data.shaderType} shader to ${p.data.entityId}` } };
   },
 
@@ -193,38 +203,28 @@ export const materialHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { shaders, count: shaders.length } };
   },
 
-  update_light: async (args, { store }) => {
-    const p = parseArgs(z.object({ entityId: zEntityId }), args);
+  update_light: async (args, ctx) => {
+    const p = parseArgs(z.object({
+      entityId: zEntityId,
+      color: zVec3.optional(),
+      intensity: zF32.optional(),
+      shadowsEnabled: z.boolean().optional(),
+      shadowDepthBias: zF32.optional(),
+      shadowNormalBias: zF32.optional(),
+      range: zF32.optional(),
+      radius: zF32.optional(),
+      innerAngle: zF32.optional(),
+      outerAngle: zF32.optional(),
+    }), args);
     if (p.error) return p.error;
-    const lightInput = { ...args } as Record<string, unknown>;
-    delete lightInput.entityId;
-
-    const baseLight: LightData = store.primaryLight ?? {
-      lightType: 'point',
-      color: [1, 1, 1],
-      intensity: 800,
-      shadowsEnabled: false,
-      shadowDepthBias: 0.02,
-      shadowNormalBias: 1.8,
-      range: 20,
-      radius: 0,
-      innerAngle: 0.4,
-      outerAngle: 0.8,
-    };
-
-    const merged: LightData = { ...baseLight };
-    for (const [key, value] of Object.entries(lightInput)) {
-      if (Object.hasOwn(LIGHT_UPDATE_FIELDS, key)) {
-        (merged as unknown as Record<string, unknown>)[key] = value;
-      }
-    }
-
-    store.updateLight(p.data.entityId, merged);
-    return { success: true };
+    const { entityId, ...fields } = p.data;
+    const change = await changeObject(ctx, 'update_light', entityId, omitUndefinedValues(fields), 'light');
+    // The engine changes a light in Edit mode only, and keeps the change until then.
+    return changeResult(change, ctx.store.engineMode === 'edit' ? undefined : { message: 'The game is running. The light changes when it stops.' });
   },
 
   update_ambient_light: async (args, { store }) => {
-    const p = parseArgs(z.object({ color: zVec3.optional(), brightness: z.number().optional() }), args);
+    const p = parseArgs(z.object({ color: zVec3.optional(), brightness: zF32.optional() }), args);
     if (p.error) return p.error;
     const partial: Record<string, unknown> = {};
     if (p.data.color !== undefined) partial.color = p.data.color;
@@ -234,16 +234,37 @@ export const materialHandlers: Record<string, ToolHandler> = {
   },
 
   update_environment: async (args, { store }) => {
-    store.updateEnvironment(args as Record<string, unknown>);
+    const p = parseArgs(z.object({
+      clearColor: zVec3.optional(),
+      fogEnabled: z.boolean().optional(),
+      fogColor: zVec3.optional(),
+      fogStart: zF32.optional(),
+      fogEnd: zF32.optional(),
+      skyboxBrightness: zF32.optional(),
+      iblIntensity: zF32.optional(),
+      iblRotationDegrees: zF32.optional(),
+    }), args);
+    if (p.error) return p.error;
+    store.updateEnvironment(omitUndefinedValues(p.data));
     return { success: true };
   },
 
   set_skybox: async (args, { store }) => {
-    const p = parseArgs(z.object({ preset: z.string().min(1).optional() }), args);
+    const p = parseArgs(z.object({
+      preset: z.string().min(1).optional(),
+      brightness: zF32.optional(),
+      iblIntensity: zF32.optional(),
+      rotation: zF32.optional(),
+    }), args);
     if (p.error) return p.error;
-    if (p.data.preset) {
-      store.setSkybox(p.data.preset);
+    const { preset, brightness, iblIntensity, rotation } = p.data;
+    const changes = omitUndefinedValues({ brightness, iblIntensity, rotation });
+    const hasChanges = Object.keys(changes).length > 0;
+    if (!preset && !hasChanges) {
+      return { success: false, error: 'Nothing to change: give a preset, brightness, iblIntensity or rotation.' };
     }
+    if (preset) store.setSkybox(preset);
+    if (hasChanges) store.updateSkybox(changes);
     return { success: true };
   },
 
@@ -253,7 +274,7 @@ export const materialHandlers: Record<string, ToolHandler> = {
   },
 
   update_skybox: async (args, { store }) => {
-    const p = parseArgs(z.object({ brightness: z.number().optional(), iblIntensity: z.number().optional(), rotation: z.number().optional() }), args);
+    const p = parseArgs(z.object({ brightness: zF32.optional(), iblIntensity: zF32.optional(), rotation: zF32.optional() }), args);
     if (p.error) return p.error;
     store.updateSkybox(p.data);
     return { success: true };
@@ -266,8 +287,12 @@ export const materialHandlers: Record<string, ToolHandler> = {
     return { success: true };
   },
 
-  update_post_processing: async (args, { store }) => {
-    store.updatePostProcessing(args as Record<string, unknown>);
+  update_post_processing: async (args, ctx) => {
+    const p = parseArgs(zPostProcessing, args);
+    if (p.error) return p.error;
+    // The engine keeps the values that are not given, and answers with an event.
+    const response = ctx.dispatchCommand('update_post_processing', p.data);
+    if (response && !response.success) return { success: false, error: response.error ?? 'The engine refused the change.' };
     return { success: true };
   },
 

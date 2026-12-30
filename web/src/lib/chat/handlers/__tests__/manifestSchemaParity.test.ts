@@ -20,14 +20,10 @@
  *
  * SCOPE
  * -----
- * Deliberately scoped to `PINNED_CATEGORIES`, not the whole manifest: a full
- * sweep reports 71 other drifted entries that predate this test (43 where the
- * handler requires a key the manifest never documents, 17 where the manifest
- * documents a key the handler passes through unvalidated, 11 that differ only
- * in required-ness). Widening the scope is a one-line change once those are
- * fixed — see the tracking note in the commit that added this file. The scope
- * is itself asserted non-empty per category, so a category rename cannot
- * quietly empty the pin instead of failing it.
+ * The NAMES of every tool are compared by `manifestToolParameters.test.ts`. This
+ * file goes further for `PINNED_CATEGORIES`: their `required` lists match exactly,
+ * and the number of commands is fixed. The scope is itself asserted non-empty per
+ * category, so a category rename cannot quietly empty the pin instead of failing it.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';

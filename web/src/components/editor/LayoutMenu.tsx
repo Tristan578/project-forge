@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { LayoutGrid, Check, Save, RotateCcw } from 'lucide-react';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { LAYOUT_PRESETS, type LayoutPresetId } from '@/lib/workspace/presets';
+import { fitInWindow } from '@/lib/dom/fitInWindow';
 
 export function LayoutMenu() {
   const [open, setOpen] = useState(false);
@@ -67,7 +68,7 @@ export function LayoutMenu() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded border border-zinc-700 bg-zinc-900 py-1 shadow-xl text-xs">
+        <div ref={fitInWindow} className="absolute right-0 top-full z-50 mt-1 w-52 rounded border border-zinc-700 bg-zinc-900 py-1 shadow-xl text-xs">
           {/* Built-in presets */}
           <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-400">
             Presets

@@ -15,6 +15,7 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 - Auto-save to browser storage happens on its own (see [Auto-Save](#auto-save))
 - While a game runs or is paused, every save, publish and export stores the scene as it was before you pressed Play. Changes made during Play are not saved: not what the game moves, makes or deletes, and not your own changes to objects or to the audio mixer. Stop undoes them. Quality, environment, ambient light, input and post-processing settings are different: a change you make to them during Play stays, and is saved
 - If you open another scene during Play, that scene is what is saved, and what Stop goes back to
+- When AI builds a game, the open scene is stored in the project's scene list before the new scene takes its place. That is in this browser: save the project to have it in the cloud, too
 
 ### MCP Commands
 ```json

@@ -48,7 +48,8 @@ interface ManifestEntry extends ManifestTool {
    *   1. it deletes or overwrites authored content — an entity, scene, prefab,
    *      cutscene, dialogue tree, tilemap layer (or the tiles painted into one,
    *      including a resize that discards what falls outside the new bounds),
-   *      UI screen or widget, library asset, animation clip, or script source;
+   *      UI screen or widget, library asset, animation clip, script source, or the
+   *      model of an object (`import_gltf` with `targetEntityId`);
    *   2. it wholesale replaces the current scene — `new_scene`, `load_scene`,
    *      `switch_scene`, `load_template`, and the `*_from_description` /
    *      `start_from_idea` scaffolders;
@@ -278,6 +279,8 @@ export interface SpawnforgeAgentOptions {
    * SDK has no credential-provider hook, so it cannot refresh mid-stream.
    */
   anthropicAuthOverride?: { apiKey?: string | undefined; authToken?: string };
+  /** False for a request that wants only text back. Default true. */
+  withTools?: boolean;
 }
 
 /**
@@ -312,7 +315,7 @@ export function buildAgentInstructions(
  * backend (BYOK direct vs gateway). Tools and step limit are shared.
  */
 export function createSpawnforgeAgent(options: SpawnforgeAgentOptions) {
-  const { isDirectBackend, model, instructions, thinking, effort, maxSteps = 10, userId, tags } = options;
+  const { isDirectBackend, model, instructions, thinking, effort, maxSteps = 10, userId, tags, withTools = true } = options;
 
   const toolApprovalSecret = resolveToolApprovalSecret();
 
@@ -393,6 +396,7 @@ export function createSpawnforgeAgent(options: SpawnforgeAgentOptions) {
     model: modelInstance,
     instructions: buildAgentInstructions(instructions, isDirectBackend),
     tools: AGENT_TOOLS,
+    ...(withTools ? {} : { toolChoice: 'none' as const }),
     // Server-side gate on which destructive calls the model may proceed past
     // (PF-8860). It stops the step loop; it does NOT stop the browser running
     // the tool — see the note on AGENT_TOOL_APPROVAL for where that happens.
