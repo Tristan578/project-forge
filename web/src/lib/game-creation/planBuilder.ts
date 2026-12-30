@@ -9,6 +9,7 @@
  */
 
 import type {
+  AssetNeed,
   OrchestratorGDD,
   OrchestratorPlan,
   PlanStep,
@@ -102,12 +103,16 @@ function topoSortSystems(
 }
 
 // --- Finding S2: Tier-based asset caps ---
-const ASSET_TIER_CAPS: Record<UserTier, number> = {
+export const ASSET_TIER_CAPS: Record<UserTier, number> = {
   starter: 5,
   hobbyist: 15,
   creator: 30,
   pro: 50,
 };
+
+/** The assets in the order that a build makes them, the required ones first. It leaves out what is past the cap of the tier. */
+export const inBuildOrder = <T extends { priority: AssetNeed['priority'] }>(assets: readonly T[]): T[] =>
+  [...assets].sort((a, b) => (a.priority === 'required' ? 0 : 1) - (b.priority === 'required' ? 0 : 1));
 
 // [FIX: NB5] buildPlan() is called by the orchestrator entry point
 // (web/src/lib/game-creation/index.ts :: createGame()) after decomposeIntoSystems().
@@ -577,13 +582,7 @@ export function buildPlan(
   // optional ones that precede it in the array.
   const allPriorStepIds = steps.filter(s => !s.optional).map(s => s.id);
   const tierCap = ASSET_TIER_CAPS[userTier];
-  // Copy before sorting to avoid mutating gdd.assetManifest in-place
-  const cappedAssets = [...gdd.assetManifest]
-    .sort(
-      (a, b) =>
-        (a.priority === 'required' ? 0 : 1) - (b.priority === 'required' ? 0 : 1),
-    )
-    .slice(0, tierCap);
+  const cappedAssets = inBuildOrder(gdd.assetManifest).slice(0, tierCap);
 
   for (const asset of cappedAssets) {
     // [S5] Validate fallback string

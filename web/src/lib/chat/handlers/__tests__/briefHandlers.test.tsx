@@ -60,6 +60,7 @@ const ON_A_LOCKED_PART: Record<string, Record<string, unknown>> = {
 const ON_NO_PART: Record<string, Record<string, unknown>> = {
   brief_set_fields: { title: 'Other' },
   brief_set_constraints: { index: 0, expected: winFixture.constraints[0], text: 'Other' },
+  brief_set_budgets: { maxScenes: 9 },
 };
 /** One system and one scene more, because the last one cannot be removed anyway. */
 const LOCKED = {
@@ -152,7 +153,7 @@ describe('the locks of the author (#10183)', () => {
 
 describe('the brief commands', () => {
   it('are all offered to the assistant', () => {
-    expect(commands).toHaveLength(15);
+    expect(commands).toHaveLength(16);
     const offered = new Set(getChatTools().map(({ name }) => name));
     expect(commands.filter(({ name }) => !offered.has(name))).toEqual([]);
   });
@@ -179,6 +180,7 @@ describe('the brief commands', () => {
     }
     for (const { id: _id, ...asset } of winFixture.assetManifest) await id('brief_upsert_asset', asset);
     for (const [index, text] of winFixture.constraints.entries()) expect((await run('brief_set_constraints', { index, text })).success).toBe(true);
+    await run('brief_set_budgets', winFixture.budgets);
     const done = await run('brief_set_fields', { styleDirective, completionMode, feelDirective });
     expect(done).toEqual({ success: true, result: { issues: [] } });
 
@@ -245,6 +247,28 @@ describe('the brief commands', () => {
       `Likely cost to build: ${result.totalEstimated} tokens, between ${result.totalVarianceLow} and ${result.totalVarianceHigh}.`,
     );
     expect(screen.getByText(/^Made with ElevenLabs/)).toHaveTextContent('A build cannot make these yet');
+  });
+
+  // idea.FR-1.OP-03 (#10185)
+  it('set limits that the author changes, over a save, and say when an asset goes over one', async () => {
+    s().hydrate(winFixture);
+    expect(await run('brief_set_budgets', { maxAssets: 1, maxScenes: 2 })).toEqual({ success: true, result: { issues: [] } });
+    s().setBudgets({ maxScenes: 4 });
+    const file = JSON.stringify(applyBriefToSceneData({}, s().serialize()));
+    s().hydrate(undefined);
+    openBrief(JSON.parse(file));
+    expect(brief().budgets).toEqual({ tokenCeiling: 100, maxAssets: 1, maxScenes: 4 });
+
+    // With one asset the most is 41 tokens. Each costs 15, give or take 6.
+    expect(await run('brief_set_budgets', { tokenCeiling: 45, maxAssets: null })).toMatchObject({ result: { issues: [] } });
+    expect(brief().budgets).not.toHaveProperty('maxAssets', 1);
+    const second = await run('brief_upsert_asset', { type: 'sound', description: 'wind', fallback: 'builtin:wind' });
+    expect(second).toMatchObject({ success: true, result: { issues: [{ code: 'BUDGET_EXCEEDED', path: ['budgets', 'tokenCeiling'], message: expect.stringMatching(/^This may cost \d+ to \d+ tokens, and the limit is 45\./) as string }] } });
+    expect((await run('brief_get')).result).toMatchObject({ issues: [{ code: 'BUDGET_EXCEEDED' }] });
+
+    const before = s().brief;
+    for (const tokenCeiling of [-1, NaN, '100']) expect((await run('brief_set_budgets', { tokenCeiling })).error).toContain('budgets.tokenCeiling: ');
+    expect(s().brief).toBe(before);
   });
 
   it('change one part and nothing beside it, one step of Undo each', async () => {

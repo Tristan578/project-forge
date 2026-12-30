@@ -269,6 +269,14 @@ const zBriefAsset = zAssetNeed.extend({ id: zItemId.optional() }).strict();
 // Reused whole, so a strict copy rather than an extension.
 const zBriefFeelDirective = zBriefContent.shape.feelDirective.strict();
 
+const zLimit = z.number({ error: 'This must be a whole number, 0 or more.' })
+  .int('This must be a whole number, 0 or more.').nonnegative('This must be a whole number, 0 or more.').optional();
+
+/** How big the author lets the game get (#10185). `briefBudgets.ts` compares the brief with it. */
+const zBudgets = z.object({
+  tokenCeiling: zLimit, maxSystems: zLimit, maxEntities: zLimit, maxAssets: zLimit, maxScenes: zLimit,
+}).strict();
+
 /** An open decision of the editable brief: the model's, with an id, and strict like the rest of the brief. */
 export const zOpenDecision = zAskedDecision.extend({ id: zItemId }).strict();
 
@@ -300,6 +308,7 @@ export const zGameBrief = z.object({
   openDecisions: z.array(zOpenDecision).max(BRIEF_LIMITS.openDecisions).optional(),
   // The systems, scenes, entities and assets that the assistant may not change (#10183).
   lockedIds: z.array(zItemId).max(BRIEF_LIMITS.lockedIds).optional(),
+  budgets: zBudgets.optional(),
 }).strict();
 
 export type GameBrief = z.infer<typeof zGameBrief>;

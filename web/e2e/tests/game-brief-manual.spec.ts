@@ -95,6 +95,8 @@ async function writeBrief(page: Page, panel: Locator) {
     await panel.getByLabel('New constraint', { exact: true }).fill(constraint);
     await page.keyboard.press('Enter');
   }
+  await open('Limits');
+  await write(panel, 'Tokens to spend, at most', String(fixture.budgets.tokenCeiling));
   await expect(panel.getByRole('button', { name: `Constraints (${fixture.constraints.length})`, exact: true })).toBeVisible();
   await expect(panel.getByText(/things? to settle/)).toHaveCount(0);
 }
@@ -193,6 +195,8 @@ test.describe('Game brief by hand @ui @dev', () => {
     await panel.getByLabel('New constraint', { exact: true }).fill('No enemies');
     await page.keyboard.press('Enter');
     await walk('constraints');
+    await open('Limits');
+    await walk('limits');
   });
 
   test('nothing is cut off at 320 pixels', async ({ page }) => {

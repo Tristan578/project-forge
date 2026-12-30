@@ -256,6 +256,11 @@
       "requiredScope": "scene:write"
     },
     {
+      "name": "brief_set_budgets",
+      "category": "design",
+      "requiredScope": "scene:write"
+    },
+    {
       "name": "brief_set_constraints",
       "category": "design",
       "requiredScope": "scene:write"

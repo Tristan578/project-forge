@@ -12,6 +12,7 @@ import { PANEL_TIER_REQUIREMENTS } from '@/lib/ai/tierAccess';
 import { PANEL_DEFINITIONS } from '@/lib/workspace/panelRegistry';
 import { TOKEN_COSTS } from '@/lib/tokens/pricing';
 import { useEditorStore } from '@/stores/editorStore';
+import { useUserStore } from '@/stores/userStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { openBrief } from '@/lib/game-creation/briefSceneData';
 import sandboxFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-sandbox.json';
@@ -68,7 +69,7 @@ describe('Game Brief panel', () => {
 
     s().createBrief(winFixture);
     const { container } = render(<GameBriefPanel />);
-    for (const name of ['Overview', /^Systems/, /^Scenes/, /^Assets/, 'How it ends', 'How it feels', /^Constraints/, 'Write it with AI']) {
+    for (const name of ['Overview', /^Systems/, /^Scenes/, /^Assets/, 'How it ends', 'How it feels', /^Constraints/, 'Limits', 'Write it with AI']) {
       if (screen.getByRole('button', { name }).getAttribute('aria-expanded') !== 'true') press(name);
       expect(container).not.toHaveTextContent(/genre/i);
     }
@@ -136,6 +137,8 @@ describe('Game Brief panel', () => {
       write('New constraint', constraint);
       press('Add');
     }
+    press('Limits');
+    write('Tokens to spend, at most', String(winFixture.budgets.tokenCeiling));
 
     expect(withoutIds(brief())).toEqual(withoutIds(winFixture));
     expect(s().issues).toEqual([]);
@@ -352,6 +355,34 @@ describe('Game Brief panel', () => {
     });
   });
 
+  // idea.FR-1.OP-03 (#10185)
+  it('says when the brief is over a limit, leads there, and takes a wrong or an empty one', () => {
+    s().createBrief(winFixture);
+    render(<GameBriefPanel />);
+    press('Limits');
+    write('Systems, at most', '3');
+    press('Overview');
+    press(/^The number of systems is 4, and the limit is 3/);
+    expect(document.activeElement).toBe(screen.getByLabelText('Systems, at most'));
+    write('Systems, at most', 'many');
+    expect(screen.getByLabelText('Systems, at most')).toHaveAccessibleDescription('This must be a whole number, 0 or more.');
+    expect(brief().budgets?.maxSystems).toBe(3);
+    write('Systems, at most', '');
+    expect(brief().budgets?.maxSystems).toBeUndefined();
+    expect(screen.queryByText(/to settle/)).toBeNull();
+  });
+
+  it('names the assets that are too many for the plan of the account, as soon as it is known', () => {
+    s().createBrief({ ...winFixture, budgets: undefined, assetManifest: Array.from({ length: 6 }, (_, i) => ({ ...winFixture.assetManifest[0], id: `a${i}`, description: `Lantern ${i}` })) });
+    render(<GameBriefPanel />);
+    expect(screen.queryByText(/to settle/)).toBeNull();
+    act(() => useUserStore.setState({ tier: 'starter', profileLoaded: true }));
+    expect(screen.getByRole('button', { name: /These would be left out: "Lantern 5"/ })).toBeInTheDocument();
+    act(() => useUserStore.setState({ tier: 'pro' }));
+    expect(screen.queryByText(/to settle/)).toBeNull();
+    useUserStore.setState(useUserStore.getInitialState(), true);
+  });
+
   it('locks a part against the AI, and a scene with what is in it', () => {
     s().createBrief(winFixture);
     render(<GameBriefPanel />);
@@ -472,7 +503,7 @@ describe('Game Brief panel', () => {
     const { container } = render(<><GameBriefPanel /><GameBriefPanel /></>);
     expect((await axe(container)).violations).toEqual([]);
     const panel = within(screen.getAllByTestId('game-brief-panel')[0]);
-    for (const names of [[/^Systems/, 'Movement: walk'], [/^Scenes/, 'Yard', 'Lantern (interactable)'], [/^Assets/, /^3D model/], ['How it ends'], ['How it feels'], [/^Constraints/], ['Write it with AI']]) {
+    for (const names of [[/^Systems/, 'Movement: walk'], [/^Scenes/, 'Yard', 'Lantern (interactable)'], [/^Assets/, /^3D model/], ['How it ends'], ['How it feels'], [/^Constraints/], ['Limits'], ['Write it with AI']]) {
       for (const name of names) fireEvent.click(panel.getAllByRole('button', { name })[0]);
       expect((await axe(container)).violations).toEqual([]);
     }

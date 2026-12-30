@@ -91,5 +91,6 @@
     "referenceGames": [],
     "oneLiner": "Every lantern lit is an evening remembered"
   },
-  "constraints": ["No enemies", "One scene"]
+  "constraints": ["No enemies", "One scene"],
+  "budgets": { "tokenCeiling": 100 }
 }

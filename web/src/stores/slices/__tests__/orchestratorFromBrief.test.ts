@@ -22,7 +22,8 @@ vi.mock('@/stores/editorStore', () => ({
   getCommandBatchDispatcher: () => null,
   useEditorStore: { getState: () => ({}) },
 }));
-vi.mock('@/stores/userStore', () => ({ useUserStore: { getState: () => ({ tier: 'starter', tokenBalance: { total: 1000 } }) } }));
+const user = vi.hoisted(() => ({ tier: 'starter', tokenBalance: { total: 1000 }, profileLoaded: false }));
+vi.mock('@/stores/userStore', () => ({ useUserStore: { getState: () => user } }));
 
 const fetchSpy = vi.fn(async (_url: string) => new Response(JSON.stringify({ reservationId: 'r1' })));
 const briefs = () => useBriefStore.getState();
@@ -37,6 +38,7 @@ const winSteps = () => s().currentPlan!.steps.filter(({ executor, input }) => ex
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchSpy);
   fetchSpy.mockClear();
+  user.profileLoaded = false;
   briefs().hydrate(undefined);
   store = createSliceStore(createOrchestratorSlice);
 });
@@ -83,6 +85,23 @@ describe('startFromBrief', () => {
     expect((await s().startFromBrief({})).length).toBeGreaterThan(0);
     expect(s()).toBe(before);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  // idea.FR-1.OP-03 (#10185)
+  it('builds up to the token ceiling and not over it, and asks the server for nothing then', async () => {
+    const [asset] = winFixture.assetManifest;
+    const brief = { ...winFixture, budgets: { tokenCeiling: 45 } };
+    const over = { ...brief, assetManifest: [asset, { ...asset, id: 'second' }] };
+    // Also when the run asks nothing.
+    for (const opts of [undefined, { autoApproveGateIds: ['gate_plan'] }]) {
+      expect(await s().startFromBrief(over, opts)).toEqual([expect.objectContaining({
+        code: 'BUDGET_EXCEEDED', path: ['budgets', 'tokenCeiling'], message: expect.stringContaining('Raise the limit or make the game smaller') as string,
+      })]);
+      expect(s().orchestratorStatus).toBe('idle');
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await s().startFromBrief(brief)).toEqual([]);
+    expect(s().orchestratorStatus).toBe('awaiting_approval');
   });
 
   it('waits for open decisions, but lists them when the run asks nothing', async () => {
@@ -153,6 +172,38 @@ describe('startDecomposition', () => {
     expect(s().orchestratorStatus).toBe('failed');
     expect(s().orchestratorError).toContain('could not be read');
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps the limits of the author, and a design that is over one, but does not build it (#10185)', async () => {
+    briefs().createBrief(sandboxFixture);
+    briefs().setBudgets({ maxSystems: 1 });
+    answer(design);
+    await s().startDecomposition('a yard', '3d');
+    expect(briefs().brief!.budgets).toEqual({ tokenCeiling: 100, maxSystems: 1 });
+    expect(briefs().brief!.title).toBe(winFixture.title);
+    expect(s().orchestratorStatus).toBe('failed');
+    expect(s().orchestratorError).toContain('The number of systems is 4, and the limit is 1.');
+    expect(s().orchestratorError).toContain('press Build game there');
+    // Nothing can be started, and no tokens are reserved.
+    expect(s().currentPlan).toBeNull();
+    await s().runPipelineFromPlan();
+    expect(urls()).toEqual(['/api/game/decompose']);
+    // With the limit raised, the same design is planned without paying for another one.
+    briefs().setBudgets({ maxSystems: 4 });
+    expect(await s().startFromBrief(briefs().brief)).toEqual([]);
+    expect(s().orchestratorStatus).toBe('awaiting_approval');
+    expect(urls()).toEqual(['/api/game/decompose']);
+  });
+
+  it('names the assets of the design that the plan of the account leaves out (#10185)', async () => {
+    user.profileLoaded = true;
+    answer({ ...design, budgets: undefined, assetManifest: Array.from({ length: 6 }, (_, i) => ({ ...design.assetManifest[0], description: `Lantern ${i}` })) });
+    await s().startDecomposition('a yard', '3d');
+    expect(s().orchestratorStatus).toBe('awaiting_approval');
+    const told = [{ message: expect.stringContaining('These would be left out: "Lantern 5"') as string }];
+    expect(s().orchestratorWarnings).toEqual(told);
+    expect(s().currentPlan!.warnings).toEqual(expect.arrayContaining(told.map(({ message }) => message)));
+    expect(s().currentPlan!.steps.filter(({ executor }) => executor === 'asset_generate')).toHaveLength(5);
   });
 
   it('asks for no design while a part of the brief is locked, and names the lock (#10183)', async () => {

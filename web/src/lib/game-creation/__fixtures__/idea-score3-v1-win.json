@@ -91,5 +91,6 @@
     "referenceGames": [],
     "oneLiner": "Walk the yard and bring the lanterns to life"
   },
-  "constraints": ["No enemies", "One scene"]
+  "constraints": ["No enemies", "One scene"],
+  "budgets": { "tokenCeiling": 100 }
 }

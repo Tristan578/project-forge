@@ -40,6 +40,7 @@ export const briefHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(z.object({ part: z.enum(['systems', 'scenes', 'assetManifest']).optional(), sceneId: zId.optional() }), args);
     if (p.error) return p.error;
     const { part, sceneId } = p.data;
+    store().recheck();
     const { brief, issues, unreadable } = store();
     if (unreadable !== null) return { success: false, error: 'The stored game brief could not be read. The creator decides about it in the Game Brief panel.' };
     if (!brief) return { success: true, result: { brief, message: 'This project has no game brief. brief_create starts one.' } };
@@ -146,6 +147,13 @@ export const briefHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(z.object({ index: z.number().int().min(0), expected: z.string().optional(), text: z.string().optional() }), args);
     if (p.error) return p.error;
     return answer(store().ai.setConstraint(p.data.index, p.data.expected, p.data.text));
+  },
+
+  brief_set_budgets: async (args) => {
+    const p = parseArgs(z.object({ tokenCeiling: zValue, maxSystems: zValue, maxScenes: zValue, maxEntities: zValue, maxAssets: zValue }), args);
+    if (p.error) return p.error;
+    // null takes a limit away.
+    return answer(store().ai.setBudgets(Object.fromEntries(Object.entries(p.data).map(([limit, value]) => [limit, value ?? undefined]))));
   },
 
   brief_resolve_decision: async (args) => {

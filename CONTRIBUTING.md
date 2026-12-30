@@ -49,7 +49,7 @@ For web-only changes (TypeScript, React), you can skip step 3 — the editor wil
 ## Architecture Overview: The Sandwich
 
 ```
-MCP Server (398 commands, 42 categories)
+MCP Server (399 commands, 42 categories)
     | JSON commands
 React Shell (Next.js 16, Zustand, Tailwind)   <- Editor UI + AI chat
     | JSON events via wasm-bindgen
