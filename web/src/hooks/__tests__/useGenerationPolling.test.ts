@@ -121,8 +121,8 @@ vi.mock('@/lib/sprites/sheetImporter', () => ({
     { index: 2, x: 128, y: 0, width: 64, height: 64 },
     { index: 3, x: 192, y: 0, width: 64, height: 64 },
   ]),
-  buildSpriteSheetData: vi.fn((_assetId: string, _result: unknown, _name: string) => ({
-    assetId: 'SpriteSheet_test',
+  buildSpriteSheetData: vi.fn((assetId: string) => ({
+    assetId,
     sliceMode: { type: 'grid', columns: 4, rows: 1, tileSize: [64, 64], padding: [0, 0], offset: [0, 0] },
     frames: [
       { index: 0, x: 0, y: 0, width: 64, height: 64 },
@@ -1578,12 +1578,14 @@ describe('useGenerationPolling', () => {
         'TestAsset',
         'entity-ss1',
         'base_color',
+        expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
       );
 
+      // The engine cuts the texture that it has under the id in the sheet (#10408).
       expect(mockSetSpriteSheet).toHaveBeenCalledWith(
         'entity-ss1',
         expect.objectContaining({
-          assetId: 'SpriteSheet_test',
+          assetId: mockLoadTexture.mock.calls[0]![4],
           frames: expect.arrayContaining([
             expect.objectContaining({ index: 0, x: 0, y: 0 }),
           ]),
@@ -2419,9 +2421,7 @@ describe('useGenerationPolling', () => {
     });
 
     it('sprite sheet: aimed at a 2D sprite, the texture goes to the sprite slot (#10399)', async () => {
-      // The image now reaches the sprite instead of a material the sprite does
-      // not have. The sheet is still not cut into frames - it names its texture
-      // by the job's display name, which the engine never registers (#10408).
+      // The image reaches the sprite instead of a material the sprite does not have.
       mockSprites['ent-sheet'] = { textureAssetId: null };
       const cleanup = setupImageCompletion('rss2', 'sprite_sheet', {
         targetEntityId: 'ent-sheet',
@@ -2446,8 +2446,8 @@ describe('useGenerationPolling', () => {
         await runToCompletion();
 
         expect(mockLoadTexture).toHaveBeenCalledTimes(1);
-        expect(mockLoadTexture).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'ent-sheet', 'sprite');
-        expect(mockSetSpriteSheet).toHaveBeenCalledWith('ent-sheet', expect.anything());
+        expect(mockLoadTexture).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'ent-sheet', 'sprite', expect.any(String));
+        expect(mockSetSpriteSheet).toHaveBeenCalledWith('ent-sheet', expect.objectContaining({ assetId: mockLoadTexture.mock.calls[0]![4] }));
       } finally {
         globalThis.Image = OriginalImage;
         globalThis.URL.createObjectURL = origCreateObjectURL;
