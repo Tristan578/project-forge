@@ -2,11 +2,15 @@
 
 /** The controls that the sections of the Game Brief panel are made of (#10177). */
 import { useState, type ReactNode } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { Input, Label, Select, Textarea, cn } from '@spawnforge/ui';
+import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { Button, Checkbox, Input, Label, Select, Textarea, cn } from '@spawnforge/ui';
+import type { BriefList } from '@/lib/game-creation/briefOps';
 import type { BriefIssuePath } from '@/lib/game-creation/briefSchema';
 import { useBriefStore, type BriefEditResult } from '@/lib/game-creation/briefStore';
 import { refusalOf, useBriefView, wordsFor } from './briefView';
+
+/** `projectile_fire` as a person writes it. */
+export const inWords = (value: string): string => (value.charAt(0).toUpperCase() + value.slice(1)).replaceAll('_', ' ');
 
 /** Makes a change to the brief, or says why not. */
 export type Save<T> = (value: T) => BriefEditResult;
@@ -88,6 +92,30 @@ export function SelectField({ label, path, value, options, save }: SelectFieldPr
   );
 }
 
+interface CheckGroupProps<T extends string> extends FieldProps {
+  chosen: readonly T[];
+  offered: readonly T[];
+  save: Save<T[]>;
+}
+
+/** Any number of values from a list. What was chosen first stays first. */
+export function CheckGroup<T extends string>({ label, path, chosen, offered, save }: CheckGroupProps<T>) {
+  const { idOf, say } = useBriefView();
+  return (
+    <fieldset id={idOf(path)} tabIndex={-1} className="min-w-0">
+      <legend className="mb-1.5 text-sm font-medium leading-none text-[var(--sf-text)]">{label}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        {offered.map((value) => (
+          <Checkbox
+            key={value} label={inWords(value)} checked={chosen.includes(value)}
+            onChange={({ target }) => say(refusalOf(save(target.checked ? [...chosen, value] : chosen.filter((other) => other !== value))) ?? '')}
+          />
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 interface FoldProps {
   title: string;
   path: BriefIssuePath;
@@ -119,6 +147,59 @@ export function Fold({ title, path, id, children }: FoldProps) {
         </button>
       </Heading>
       {isOpen && <div className="space-y-4 px-3 pb-4 pt-1">{children}</div>}
+    </>
+  );
+}
+
+interface ItemsProps<T> {
+  /** What one item is called: "Add system". */
+  noun: string;
+  list: BriefList;
+  path: BriefIssuePath;
+  items: readonly T[];
+  titleOf: (item: T) => string;
+  /** A new item. The author fills it in after it was added. */
+  fresh: () => object;
+  children: (item: T, path: BriefIssuePath, id: string) => ReactNode;
+}
+
+/** A list of systems, scenes or entities: one open at a time, with Add and Remove. */
+export function Items<T extends { id?: string | undefined }>({ noun, list, path, items, titleOf, fresh, children }: ItemsProps<T>) {
+  const { goTo, idOf, say } = useBriefView();
+  const { addItem, removeItem } = useBriefStore.getState();
+  const addId = `${idOf(path)}-add`;
+  const add = () => {
+    const refusal = refusalOf(addItem(list, fresh()));
+    say(refusal ?? `The new ${noun} is open.`);
+    if (refusal === null) goTo([...path, items.length]);
+  };
+  const remove = (item: T, id: string) => {
+    const refusal = refusalOf(removeItem(list, id));
+    if (refusal !== null) say(items.length === 1 ? `A brief needs at least one ${noun}.` : refusal);
+    else say(`Removed ${titleOf(item)}. Undo brings it back.`);
+    if (refusal === null) document.getElementById(addId)?.focus();
+  };
+  return (
+    <>
+      <ul className="divide-y divide-[var(--sf-border)] rounded-[var(--sf-radius-md)] border border-[var(--sf-border)] empty:hidden">
+        {items.map((item, index) => {
+          // The store gives every item an id.
+          const id = item.id ?? String(index);
+          return (
+            <li key={id}>
+              <Fold title={titleOf(item)} path={[...path, index]} id={id}>
+                {children(item, [...path, index], id)}
+                <Button type="button" variant="ghost" size="sm" onClick={() => remove(item, id)}>
+                  <Trash2 size={14} aria-hidden="true" /> Remove {noun}
+                </Button>
+              </Fold>
+            </li>
+          );
+        })}
+      </ul>
+      <Button type="button" variant="outline" size="sm" id={addId} onClick={add}>
+        <Plus size={14} aria-hidden="true" /> Add {noun}
+      </Button>
     </>
   );
 }
