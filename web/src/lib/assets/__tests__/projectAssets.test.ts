@@ -244,14 +244,24 @@ describe('importing', () => {
     expect(toast.showPersistentError).toHaveBeenCalledOnce();
   });
 
-  it('says that a file which was deleted while it was sent is stored after all', async () => {
+  it('deletes the stored copy of a file which was deleted while it was sent, or says that it could not', async () => {
     await open();
     let id = '';
-    assets.importProjectFile(png(), 'texture', (given) => { id = given!; return { success: true }; });
-    assets.forgetAsset(id);
-    await assets.uploadsSettled();
+    const importAndDelete = async () => {
+      assets.importProjectFile(png(), 'texture', (given) => { id = given!; return { success: true }; });
+      assets.forgetAsset(id);
+      await assets.uploadsSettled();
+    };
+    fetchMock.mockImplementation(async (url, init) => (init?.method === 'DELETE' ? answer(200) : respond(url, init)));
+    await importAndDelete();
+    expect(fetchMock).toHaveBeenLastCalledWith(`/api/projects/${PROJECT}/assets/${id}`, { method: 'DELETE' });
+    await vi.waitFor(() => expect(state().stored.size).toBe(0));
+    expect(toast.showInfo).not.toHaveBeenCalled();
+
+    fetchMock.mockImplementation(async (url, init) => (init?.method === 'DELETE' ? answer(500) : respond(url, init)));
+    await importAndDelete();
+    await vi.waitFor(() => expect(toast.showInfo).toHaveBeenCalledExactlyOnceWith(assets.STILL_STORED_NOTICE));
     expect(state().stored).toEqual(new Set([id]));
-    expect(toast.showInfo).toHaveBeenCalledExactlyOnceWith(assets.STILL_STORED_NOTICE);
   });
 
   it('does not take the end of an upload for the list', async () => {

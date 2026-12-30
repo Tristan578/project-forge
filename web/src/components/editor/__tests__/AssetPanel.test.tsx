@@ -6,13 +6,13 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@/test/utils/componentTestUtils';
 import { AssetPanel } from '../AssetPanel';
 import { useEditorStore } from '@/stores/editorStore';
 import { useProjectAssets } from '@/lib/assets/projectAssets';
 
-vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showInfo: vi.fn() }));
-import { showInfo } from '@/lib/toast';
+vi.mock('@/lib/assets/freeStoredFile', () => ({ freeStoredFile: vi.fn(async () => true) }));
+import { freeStoredFile } from '@/lib/assets/freeStoredFile';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -351,7 +351,7 @@ describe('AssetPanel', () => {
     expect(mockPlaceAsset).toHaveBeenCalledWith('asset-1');
   });
 
-  it('delete button calls deleteAsset', () => {
+  it('delete button calls deleteAsset', async () => {
     setupStore({
       assets: {
         'asset-1': { id: 'asset-1', name: 'hero.glb', kind: 'gltf_model', fileSize: 1024 },
@@ -360,21 +360,25 @@ describe('AssetPanel', () => {
     render(<AssetPanel />);
     const deleteBtn = screen.getByLabelText('Delete asset hero.glb');
     fireEvent.click(deleteBtn);
-    expect(mockDeleteAsset).toHaveBeenCalledWith('asset-1');
+    await waitFor(() => expect(mockDeleteAsset).toHaveBeenCalledWith('asset-1'));
   });
 
-  it('says that a deleted file still takes storage, if it is stored', () => {
-    vi.mocked(showInfo).mockClear();
+  it('asks before it deletes a file that is still used, and places nothing', async () => {
     setupStore({ assets: { 'asset-1': { id: 'asset-1', name: 'hero.glb', kind: 'gltf_model', fileSize: 1024 } } });
+    vi.mocked(freeStoredFile).mockImplementation(async (_id, _name, ask) => ask('"hero.glb" is still used in the recovery copy.'));
     render(<AssetPanel />);
     fireEvent.click(screen.getByLabelText('Delete asset hero.glb'));
-    expect(showInfo).not.toHaveBeenCalled();
-    cleanup();
-    useProjectAssets.setState({ stored: new Set(['asset-1']) });
-    render(<AssetPanel />);
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('still used in the recovery copy. Delete it?');
+    const [cancel] = within(dialog).getAllByRole('button');
+    fireEvent.click(cancel);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
+
     fireEvent.click(screen.getByLabelText('Delete asset hero.glb'));
-    expect(showInfo).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('still stored with your project, and counts'));
-    useProjectAssets.setState({ stored: new Set() });
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getAllByRole('button').at(-1)!);
+    await waitFor(() => expect(mockDeleteAsset).toHaveBeenCalledExactlyOnceWith('asset-1'));
+    expect(mockPlaceAsset).not.toHaveBeenCalled();
   });
 
   // ── AI Generate dropdown ──────────────────────────────────────────────

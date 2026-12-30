@@ -5,7 +5,8 @@
  * Store    : crash-backups
  *
  * All operations return gracefully (boolean/null) rather than throwing,
- * so callers can treat IndexedDB as a best-effort fallback.
+ * so callers can treat IndexedDB as a best-effort fallback. A caller that has to tell
+ * "nothing is stored" from "it could not be read" asks for the error.
  */
 
 const DB_NAME = 'forge-backup';
@@ -57,12 +58,12 @@ export async function saveToIndexedDB(key: string, data: string): Promise<boolea
 
 /**
  * Load the value stored under `key`.
- * Returns the string on success, `null` if not found or on error.
+ * Returns the string on success, `null` if not found. An error gives `null` too, unless `unreadable` is `'throw'`.
  */
-export async function loadFromIndexedDB(key: string): Promise<string | null> {
+export async function loadFromIndexedDB(key: string, unreadable: 'empty' | 'throw' = 'empty'): Promise<string | null> {
   try {
     const db = await openDB();
-    return new Promise((resolve) => {
+    return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.get(key);
@@ -73,10 +74,11 @@ export async function loadFromIndexedDB(key: string): Promise<string | null> {
       };
       req.onerror = () => {
         db.close();
-        resolve(null);
+        reject(req.error);
       };
     });
-  } catch {
+  } catch (error) {
+    if (unreadable === 'throw') throw error;
     return null;
   }
 }

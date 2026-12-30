@@ -15,7 +15,8 @@ interface MockStore {
   data: Record<IDBKey, unknown>;
 }
 
-function createIDBMock(shouldFail = false) {
+/** @param shouldFail `'requests'`: the database opens, and its requests fail. */
+function createIDBMock(shouldFail: boolean | 'requests' = false) {
   const stores: Record<string, MockStore> = {};
 
   function getOrCreateStore(name: string): MockStore {
@@ -103,7 +104,7 @@ function createIDBMock(shouldFail = false) {
     };
 
     queueMicrotask(() => {
-      if (shouldFail) {
+      if (shouldFail === true) {
         req.error = new DOMException('Open failed', 'UnknownError');
         req.onerror?.({} as Event);
       } else {
@@ -131,7 +132,7 @@ describe('indexedDBFallback', () => {
     vi.unstubAllGlobals();
   });
 
-  function installMock(shouldFail = false) {
+  function installMock(shouldFail: boolean | 'requests' = false) {
     const idb = createIDBMock(shouldFail);
     vi.stubGlobal('indexedDB', { open: idb.open });
     return idb;
@@ -183,6 +184,18 @@ describe('indexedDBFallback', () => {
       vi.stubGlobal('indexedDB', undefined);
       const result = await loadFromIndexedDB('k');
       expect(result).toBeNull();
+    });
+
+    it('gives the error to a caller that asks for it, and null when nothing is stored', async () => {
+      installMock(true);
+      await expect(loadFromIndexedDB('k', 'throw')).rejects.toThrow('Open failed');
+      installMock('requests');
+      await expect(loadFromIndexedDB('k', 'throw')).rejects.toThrow('Mock IDB failure');
+      expect(await loadFromIndexedDB('k')).toBeNull();
+      vi.stubGlobal('indexedDB', undefined);
+      await expect(loadFromIndexedDB('k', 'throw')).rejects.toThrow('not available');
+      installMock(false);
+      expect(await loadFromIndexedDB('k', 'throw')).toBeNull();
     });
   });
 

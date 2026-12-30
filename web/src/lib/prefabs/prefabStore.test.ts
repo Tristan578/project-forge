@@ -310,6 +310,7 @@ describe('Edge Cases', () => {
     storage['forge-prefabs'] = 'not json';
     const prefabs = loadPrefabs();
     expect(prefabs).toEqual([]);
+    expect(() => listAllPrefabs('throw')).toThrow();
   });
 
   it('searchPrefabs handles whitespace-only query', () => {

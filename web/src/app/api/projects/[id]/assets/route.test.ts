@@ -4,13 +4,14 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { AssetRefusedError } from '@/lib/projectAssets/inspect';
 
 const mocks = vi.hoisted(() => ({
-  enabled: true, denied: null as Response | null, begin: vi.fn(), complete: vi.fn(), list: vi.fn(),
+  enabled: true, denied: null as Response | null, begin: vi.fn(), complete: vi.fn(), list: vi.fn(), remove: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/config/projectAssetStorage', () => ({ isProjectAssetStorageEnabled: () => mocks.enabled }));
 vi.mock('@/lib/monitoring/sentry-server', () => ({ captureException: vi.fn() }));
 vi.mock('@/lib/projectAssets/store', () => ({
   beginAssetUpload: mocks.begin, completeAssetUpload: mocks.complete, listProjectAssets: mocks.list,
+  deleteProjectAsset: mocks.remove,
 }));
 vi.mock('@/lib/auth/api-auth', () => ({
   authenticateRequest: async () => mocks.denied
@@ -23,6 +24,7 @@ vi.mock('@/lib/rateLimit', async (importOriginal) => ({
 }));
 
 import { GET, POST } from './route';
+import { DELETE } from './[assetId]/route';
 import { POST as COMPLETE } from './uploads/[uploadId]/route';
 
 const PROJECT = '0b9f3a52-6d0c-4b1e-9c0e-000000000001';
@@ -36,6 +38,8 @@ const request = (body?: unknown) => new NextRequest('http://localhost:3000/api/p
 const at = (id = PROJECT) => ({ params: Promise.resolve({ id }) });
 const upload = (id = PROJECT, uploadId = UPLOAD) => ({ params: Promise.resolve({ id, uploadId }) });
 
+const one = (id = PROJECT, assetId = file.assetId) => ({ params: Promise.resolve({ id, assetId }) });
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.enabled = true;
@@ -44,7 +48,7 @@ beforeEach(() => {
 
 it('answers nothing without a sign-in', async () => {
   mocks.denied = NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  for (const answer of [await GET(request(), at()), await POST(request(file), at()), await COMPLETE(request({}), upload())]) {
+  for (const answer of [await GET(request(), at()), await POST(request(file), at()), await COMPLETE(request({}), upload()), await DELETE(request(), one())]) {
     expect(answer.status).toBe(401);
   }
   expect(mocks.begin).not.toHaveBeenCalled();
@@ -52,7 +56,7 @@ it('answers nothing without a sign-in', async () => {
 
 it('says that files are not stored here when that is off', async () => {
   mocks.enabled = false;
-  for (const answer of [await GET(request(), at()), await POST(request(file), at()), await COMPLETE(request({}), upload())]) {
+  for (const answer of [await GET(request(), at()), await POST(request(file), at()), await COMPLETE(request({}), upload()), await DELETE(request(), one())]) {
     expect(answer.status).toBe(503);
     expect((await answer.json()).code).toBe('ASSET_STORAGE_UNAVAILABLE');
   }
@@ -83,7 +87,7 @@ it('explains a full plan and a full project', async () => {
   const full = await POST(request(file), at());
   expect(full.status).toBe(403);
   expect(await full.json()).toMatchObject({
-    code: 'STORAGE_LIMIT', error: 'Your plan stores 500 MB, and 490 MB are in use. Delete projects you do not need, or upgrade.',
+    code: 'STORAGE_LIMIT', error: 'Your plan stores 500 MB, and 490 MB are in use. Delete files or projects you do not need, or upgrade.',
   });
   mocks.begin.mockResolvedValue({ status: 'too_many_files' });
   expect((await (await POST(request(file), at())).json()).error).toBe('A project can hold 2000 files.');
@@ -108,4 +112,16 @@ it('gives the reason when a file is refused, and hides any other failure', async
   const failed = await COMPLETE(request({}), upload());
   expect(failed.status).toBe(500);
   expect(await failed.text()).not.toContain('db.internal');
+});
+
+it('deletes one file of the person who asks', async () => {
+  mocks.remove.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('secret'));
+  expect((await DELETE(request(), one())).status).toBe(200);
+  expect(mocks.remove).toHaveBeenCalledExactlyOnceWith('user-1', PROJECT, file.assetId);
+  expect((await DELETE(request(), one())).status).toBe(404);
+  const failed = await DELETE(request(), one());
+  expect(failed.status).toBe(500);
+  expect(await failed.text()).not.toContain('secret');
+  expect((await DELETE(request(), one(PROJECT, 'x'))).status).toBe(404);
+  expect(mocks.remove).toHaveBeenCalledTimes(3);
 });

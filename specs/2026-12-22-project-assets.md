@@ -211,7 +211,7 @@ If step 2 fails, the row remains and a daily cron tries again. An object is ther
 
 | Event | What happens |
 |---|---|
-| File deleted in the Assets panel | The row goes. The panel first says which entities use it, and that other scenes and checkpoints may too |
+| File deleted in the Assets panel | The row goes, then the unused blob. The panel first looks in all scenes, prefabs, checkpoints and the recovery copy of this browser, names where the file is used, and asks |
 | Project deleted | Its rows go, then unused blobs |
 | Game republished or unpublished | Republishing replaces its rows. Unpublishing keeps them, because it can be published again |
 | Account deleted | All of the user's rows go in the existing transaction, then unused blobs and uploads. Files over the sweep limit stay marked, and the cron finishes them |

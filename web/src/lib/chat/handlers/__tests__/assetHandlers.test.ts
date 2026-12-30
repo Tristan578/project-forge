@@ -1,4 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('@/lib/assets/freeStoredFile', () => ({ freeStoredFile: vi.fn(async () => true) }));
+
+import { freeStoredFile } from '@/lib/assets/freeStoredFile';
 import { assetHandlers } from '../assetHandlers';
 import { invokeHandler } from './handlerTestUtils';
 
@@ -174,6 +178,14 @@ describe('assetHandlers', () => {
   });
 
   describe('delete_asset', () => {
+    it('deletes nothing that is still used, and says where it is', async () => {
+      vi.mocked(freeStoredFile).mockImplementationOnce(async (_id, _name, ask) => ask('"wood.png" is still used in the recovery copy.'));
+      const { result, store } = await invokeHandler(assetHandlers, 'delete_asset', { assetId: 'asset_old' });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('still used in the recovery copy');
+      expect(store.deleteAsset).not.toHaveBeenCalled();
+    });
+
     it('calls store.deleteAsset', async () => {
       const { result, store } = await invokeHandler(assetHandlers, 'delete_asset', {
         assetId: 'asset_old',

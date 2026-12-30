@@ -621,9 +621,10 @@ export function readPrefabDefinitions(sceneData: SceneFileData | null | undefine
  * unsaved namespace; legacy cloud-project records are never adopted.
  *
  * @param projectId Project namespace; null selects local unassigned recovery points.
- * @returns Stored records in newest-first order with invalid records filtered out; an unreadable store yields an empty list.
+ * @param unreadable What an unreadable store gives: an empty list, or its error.
+ * @returns Stored records in newest-first order with invalid records filtered out.
  */
-export function listCheckpoints(projectId: string | null = null): SceneCheckpoint[] {
+export function listCheckpoints(projectId: string | null = null, unreadable: 'empty' | 'throw' = 'empty'): SceneCheckpoint[] {
   try {
     const key = storageKey(CHECKPOINTS_STORAGE_KEY, projectId);
     let stored = localStorage.getItem(key);
@@ -646,7 +647,10 @@ export function listCheckpoints(projectId: string | null = null): SceneCheckpoin
       }
       return checkpoints;
     }
-  } catch { /* ignore corrupt checkpoint store */ }
+    throw new Error('The stored checkpoints are not a list.');
+  } catch (error) {
+    if (unreadable === 'throw') throw error;
+  }
   return [];
 }
 

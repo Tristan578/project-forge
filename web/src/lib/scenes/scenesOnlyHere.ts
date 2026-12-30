@@ -13,11 +13,13 @@ import { generateSceneId, isStoredSceneEntry, loadProjectScenes, saveProjectScen
 
 const storageKey = (projectId: string) => `forge-scenes-only-here:v1:project:${encodeURIComponent(projectId)}`;
 
-function read(projectId: string): SceneEntry[] {
+/** @returns What this browser has kept. An unreadable store gives nothing, or its error. */
+export function readScenesOnlyHere(projectId: string, unreadable: 'empty' | 'throw' = 'empty'): SceneEntry[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(storageKey(projectId)) ?? '[]');
     return Array.isArray(stored) ? stored.filter(isStoredSceneEntry) : [];
   } catch (error) {
+    if (unreadable === 'throw') throw error;
     console.error('[Scenes] The scenes that only this browser has could not be read:', error);
     return [];
   }
@@ -32,12 +34,12 @@ function write(projectId: string, scenes: SceneEntry[]): void {
 
 /** Show what is stored for a project that is being opened. `null` for the workspace without one. */
 export function showScenesOnlyHere(projectId: string | null): void {
-  useScenesOnlyHereStore.setState({ scenes: projectId === null ? [] : read(projectId), withoutRoom: [] });
+  useScenesOnlyHereStore.setState({ scenes: projectId === null ? [] : readScenesOnlyHere(projectId), withoutRoom: [] });
 }
 
 /** Keep these, unless the same content is kept already. @throws When the browser cannot store it. */
 export function keepScenesHere(projectId: string, scenes: SceneEntry[]): void {
-  const kept = read(projectId);
+  const kept = readScenesOnlyHere(projectId);
   const contents = new Set(kept.map(({ data }) => canonical(data)));
   const more = scenes.filter(({ data }) => !contents.has(canonical(data)));
   // One scene can be kept in several versions, so each gets an id of its own.
@@ -74,7 +76,7 @@ export function retryKeepingScenes(projectId: string): boolean {
 
 /** Delete one for good. @throws When the browser cannot store it. */
 export function deleteSceneHere(projectId: string, keptId: string): void {
-  write(projectId, read(projectId).filter(({ id }) => id !== keptId));
+  write(projectId, readScenesOnlyHere(projectId).filter(({ id }) => id !== keptId));
 }
 
 /**
@@ -84,7 +86,7 @@ export function deleteSceneHere(projectId: string, keptId: string): void {
  * @throws When the engine does not accept it, or the browser cannot store it.
  */
 export function addSceneFromHere(projectId: string, keptId: string): string {
-  const entry = read(projectId).find(({ id }) => id === keptId);
+  const entry = readScenesOnlyHere(projectId).find(({ id }) => id === keptId);
   if (!entry) throw new Error('The scene is not there any more');
   const project = loadProjectScenes(projectId);
   const taken = new Set(project.scenes.map(({ name }) => name));

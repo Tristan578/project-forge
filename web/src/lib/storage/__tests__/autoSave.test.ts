@@ -25,7 +25,7 @@ const mockDelete = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('@/lib/storage/indexedDBFallback', () => ({
   saveToIndexedDB: (...args: [string, string]) => mockSave(...args),
-  loadFromIndexedDB: (...args: [string]) => mockLoad(...args),
+  loadFromIndexedDB: (...args: [string, string?]) => mockLoad(...args),
   deleteFromIndexedDB: (...args: [string]) => mockDelete(...args),
 }));
 
@@ -130,6 +130,17 @@ describe('autoSave', () => {
       mockLoad.mockResolvedValueOnce(JSON.stringify({ sceneJson: 'x' }));
       const result = await loadAutoSaveEntry('proj-123');
       expect(result).toBeNull();
+    });
+
+    it('gives the error to a caller that asks for it', async () => {
+      mockLoad.mockRejectedValueOnce(new Error('unreadable'));
+      await expect(loadAutoSaveEntry('proj-123', 'throw')).rejects.toThrow('unreadable');
+      expect(mockLoad).toHaveBeenLastCalledWith('forge:autosave:proj-123', 'throw');
+      for (const damaged of ['not-json', '{"sceneJson":"x"}']) {
+        mockLoad.mockResolvedValueOnce(damaged);
+        await expect(loadAutoSaveEntry('proj-123', 'throw')).rejects.toThrow();
+      }
+      expect(await loadAutoSaveEntry('proj-123', 'throw')).toBeNull();
     });
   });
 

@@ -45,11 +45,11 @@ export async function saveAutoSaveEntry(entry: AutoSaveEntry): Promise<boolean> 
 
 /**
  * Load the most recent auto-save for a project.
- * Returns `null` if none exists or on error.
+ * Returns `null` if none exists. An error gives `null` too, unless `unreadable` is `'throw'`.
  */
-export async function loadAutoSaveEntry(projectId: string): Promise<AutoSaveEntry | null> {
+export async function loadAutoSaveEntry(projectId: string, unreadable: 'empty' | 'throw' = 'empty'): Promise<AutoSaveEntry | null> {
   const key = autoSaveKey(projectId);
-  const raw = await loadFromIndexedDB(key);
+  const raw = await loadFromIndexedDB(key, unreadable);
   if (!raw) return null;
 
   try {
@@ -64,8 +64,9 @@ export async function loadAutoSaveEntry(projectId: string): Promise<AutoSaveEntr
     ) {
       return parsed as AutoSaveEntry;
     }
-    return null;
-  } catch {
+    throw new Error('The recovery copy is damaged.');
+  } catch (error) {
+    if (unreadable === 'throw') throw error;
     return null;
   }
 }

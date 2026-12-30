@@ -313,6 +313,28 @@ export async function listProjectAssets(userId: string, projectId: string): Prom
 }
 
 /**
+ * Take a file out of a project, and delete its content if nothing else uses it.
+ * @returns False when this person has no such file.
+ */
+export async function deleteProjectAsset(userId: string, projectId: string, assetId: string): Promise<boolean> {
+  const sql = getNeonSql();
+  const file = sql`FROM project_assets pa JOIN projects p ON p.id = pa.project_id JOIN asset_blobs b ON b.id = pa.blob_id
+    WHERE pa.project_id = ${projectId}::uuid AND pa.asset_id = ${assetId}::uuid AND p.user_id = ${userId}::uuid`;
+  const results = await queryWithResilience(() => sql.transaction([
+    sql`SELECT pg_advisory_xact_lock(hashtextextended('asset-blob:' || b.sha256, 0)) ${file}`,
+    // Before the row goes, so that the content is known to be unused if the function dies here.
+    sql`UPDATE asset_blobs SET deleting_at = now()
+      WHERE deleting_at IS NULL AND id IN (SELECT b.id ${file})
+        AND (SELECT count(*) FROM project_assets WHERE blob_id = asset_blobs.id) = 1`,
+    sql`DELETE FROM project_assets WHERE (project_id, asset_id) IN (SELECT pa.project_id, pa.asset_id ${file}) RETURNING blob_id`,
+  ]));
+  const [removed] = results[2];
+  if (!removed) return false;
+  await releaseAssetBlobs([removed.blob_id as string]);
+  return true;
+}
+
+/**
  * For the transaction that deletes projects: put `lock` first and `mark` before the
  * projects go. `target` selects the ids of those projects.
  *

@@ -26,8 +26,8 @@ import {
 import { defaultTextureSlot } from '@/lib/engine/textureSlot';
 import { importProjectFile } from '@/lib/assets/projectAssets';
 import { textureKindForSlot } from '@/lib/assets/textureKinds';
-import { STILL_STORED_NOTICE, useProjectAssets } from '@/lib/assets/projectAssets';
-import { showInfo } from '@/lib/toast';
+import { freeStoredFile } from '@/lib/assets/freeStoredFile';
+import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { ProjectFilesStatus } from './ProjectFilesStatus';
 import { createBatchFailureReporter, type BatchFailureReporter } from '@/lib/assets/batchFailureReporter';
 
@@ -81,12 +81,13 @@ function formatFileSize(bytes: number): string {
 function AssetCard({ asset }: { asset: AssetMetadata }) {
   const placeAsset = useEditorStore((s) => s.placeAsset);
   const deleteAsset = useEditorStore((s) => s.deleteAsset);
-  const isStored = useProjectAssets((s) => s.stored.has(asset.id));
+  const { confirm, ConfirmDialogPortal } = useConfirmDialog();
 
   const icon = asset.kind === 'gltf_model' ? <Box size={20} /> : asset.kind === 'audio' ? <Music size={20} /> : <ImageIcon size={20} />;
   const canPlace = asset.kind === 'gltf_model';
 
-  return (
+  // The dialog is beside the card, not in it, where a click would also place the asset.
+  return (<>
     <div
       className={`group relative flex flex-col items-center gap-1 rounded border border-zinc-700 bg-zinc-800/50 p-2 hover:border-zinc-500 hover:bg-zinc-800 ${canPlace ? 'cursor-pointer' : ''}`}
       onClick={() => canPlace && placeAsset(asset.id)}
@@ -96,8 +97,8 @@ function AssetCard({ asset }: { asset: AssetMetadata }) {
         className="absolute right-1 top-1 hidden rounded p-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-red-400 group-hover:block"
         onClick={(e) => {
           e.stopPropagation();
-          deleteAsset(asset.id);
-          if (isStored) showInfo(STILL_STORED_NOTICE);
+          void freeStoredFile(asset.id, asset.name, (question) => confirm(`${question} Delete it?`))
+            .then((mayGo) => { if (mayGo) deleteAsset(asset.id); });
         }}
         aria-label={`Delete asset ${asset.name}`}
         title="Delete asset"
@@ -110,7 +111,8 @@ function AssetCard({ asset }: { asset: AssetMetadata }) {
       <span className="max-w-full truncate text-[10px] text-zinc-400">{asset.name}</span>
       <span className="text-[9px] text-zinc-400">{formatFileSize(asset.fileSize)}</span>
     </div>
-  );
+    <ConfirmDialogPortal />
+  </>);
 }
 
 type AssetPanelTab = 'assets' | 'materials' | 'prefabs';

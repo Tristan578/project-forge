@@ -125,12 +125,15 @@ function notifyPrefabsChanged(): void {
   for (const listener of prefabChangeListeners) listener();
 }
 
-/** Load user-created prefabs from localStorage */
-export function loadPrefabs(): Prefab[] {
+/** Load user-created prefabs from localStorage. An unreadable store gives none, or its error. */
+export function loadPrefabs(unreadable: 'empty' | 'throw' = 'empty'): Prefab[] {
   try {
     const stored = localStorage.getItem(PREFAB_STORAGE_KEY);
     return stored ? JSON.parse(stored) : [];
-  } catch { return []; }
+  } catch (error) {
+    if (unreadable === 'throw') throw error;
+    return [];
+  }
 }
 
 /** Save prefabs to localStorage */
@@ -217,8 +220,8 @@ export function updatePrefab(id: string, snapshot: PrefabSnapshot): boolean {
 }
 
 /** List all prefabs (user + built-in) */
-export function listAllPrefabs(): Prefab[] {
-  return [...getBuiltInPrefabs(), ...loadPrefabs()];
+export function listAllPrefabs(unreadable: 'empty' | 'throw' = 'empty'): Prefab[] {
+  return [...getBuiltInPrefabs(), ...loadPrefabs(unreadable)];
 }
 
 /** Search prefabs by name (case-insensitive) */

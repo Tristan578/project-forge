@@ -329,6 +329,12 @@ describe('checkpoints — create/list/restore round-trip', () => {
 // ---------------------------------------------------------------------------
 
 describe('checkpoints — cap/eviction', () => {
+  it.each(['not json', '{}'])('an unreadable store (%s) is empty, or its error for a caller that asks for it', (stored) => {
+    localStorage.setItem(CHECKPOINTS_STORAGE_KEY, stored);
+    expect(listCheckpoints()).toEqual([]);
+    expect(() => listCheckpoints(null, 'throw')).toThrow();
+  });
+
   it('caps stored checkpoints and never drops the most recent valid one', () => {
     let latestId = '';
     for (let i = 0; i < MAX_CHECKPOINTS + 5; i++) {

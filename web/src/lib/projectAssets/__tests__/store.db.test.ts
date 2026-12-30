@@ -47,7 +47,7 @@ vi.mock('@/lib/storage/r2', async (importOriginal) => ({
 
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { AssetRefusedError } from '../inspect';
-import { beginAssetUpload, completeAssetUpload, listProjectAssets, releaseAssetBlobs, type NewAsset } from '../store';
+import { beginAssetUpload, completeAssetUpload, deleteProjectAsset, listProjectAssets, releaseAssetBlobs, type NewAsset } from '../store';
 import { deleteUserAccount } from '@/lib/auth/user-service';
 import { deleteProject } from '@/lib/projects/service';
 import { png } from './files';
@@ -275,6 +275,39 @@ describe('deleting', () => {
     expect(await deleteProject(ben.id, theirs)).toBe('deleted');
     expect(objects()).toBe(0);
     expect(await blobs()).toHaveLength(0);
+  });
+
+  it('frees the storage of one deleted file', async () => {
+    const project = await seedProject(ana);
+    const [wood, stone] = [await store(ana, project, png(4, 4)), await store(ana, project, png(5, 5))];
+    expect(await deleteProjectAsset(ben.id, project, wood)).toBe(false);
+    expect(await blobs()).toHaveLength(2);
+
+    expect(await deleteProjectAsset(ana.id, project, wood)).toBe(true);
+    expect((await listProjectAssets(ana.id, project))!.map(({ assetId }) => assetId)).toEqual([stone]);
+    expect(objects()).toBe(1);
+    expect(await blobs()).toHaveLength(1);
+    expect(await deleteProjectAsset(ana.id, project, wood)).toBe(false);
+  });
+
+  it('keeps the content of a deleted file that another file still has', async () => {
+    const [here, other] = [await seedProject(ana), await seedProject(ana)];
+    const deleted = await store(ana, here, png(4, 4));
+    const twin = await store(ana, here, png(4, 4));
+    const kept = await store(ana, other, png(4, 4));
+    expect(await deleteProjectAsset(ana.id, here, deleted)).toBe(true);
+    expect(await deleteProjectAsset(ana.id, here, twin)).toBe(true);
+    expect((await listProjectAssets(ana.id, other))!.map(({ assetId }) => assetId)).toEqual([kept]);
+    expect(await blobs()).toMatchObject([{ deleting_at: null }]);
+    expect(objects()).toBe(1);
+  });
+
+  it('knows the object of a deleted file that the storage did not delete', async () => {
+    const project = await seedProject(ana);
+    const wood = await store(ana, project, png(4, 4));
+    state.failDeletes = true;
+    expect(await deleteProjectAsset(ana.id, project, wood)).toBe(true);
+    expect((await blobs())[0].deleting_at).not.toBeNull();
   });
 
   it('remembers an object that could not be deleted, and does not use it again', async () => {
