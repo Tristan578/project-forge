@@ -148,13 +148,17 @@ const ADVANCED_GATE_EXEMPT = new Set(['build-with-ai']);
 
 const STORAGE_KEY = 'forge-checklist-dismissed';
 
+const finishedTasks = (state: ReturnType<typeof useEditorStore.getState>): Set<string> =>
+  new Set(CHECKLIST_TASKS.filter((task) => task.checkCompletion(state)).map((task) => task.id));
+
 export function OnboardingChecklist() {
   const [dismissed, setDismissed] = useState(() => {
     if (typeof window === 'undefined') return true;
     return !!window.localStorage.getItem(STORAGE_KEY);
   });
-  const [collapsed, setCollapsed] = useState(false);
-  const [completedTasks, setCompletedTasks] = useState<Set<string>>(new Set());
+  // Closed at first: open, it covers a good part of a small view.
+  const [collapsed, setCollapsed] = useState(true);
+  const [completedTasks, setCompletedTasks] = useState(() => finishedTasks(useEditorStore.getState()));
 
   const tutorialCompleted = useOnboardingStore((s) => s.tutorialCompleted);
   // Only a hands-on tutorial counts. Any completed tutorial used to dismiss
@@ -175,21 +179,7 @@ export function OnboardingChecklist() {
   }
 
   // Check task completion on editor state changes
-  useEffect(() => {
-    const unsubscribe = useEditorStore.subscribe((state) => {
-      const newCompleted = new Set<string>();
-
-      CHECKLIST_TASKS.forEach((task) => {
-        if (task.checkCompletion(state)) {
-          newCompleted.add(task.id);
-        }
-      });
-
-      setCompletedTasks(newCompleted);
-    });
-
-    return unsubscribe;
-  }, []);
+  useEffect(() => useEditorStore.subscribe((state) => setCompletedTasks(finishedTasks(state))), []);
 
   const handleDismiss = useCallback(() => {
     setDismissed(true);
@@ -217,7 +207,7 @@ export function OnboardingChecklist() {
   const progressPercent = Math.round((totalCompleted / totalTasks) * 100);
 
   return (
-    <div className="fixed bottom-4 left-4 z-30 w-80 rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="absolute bottom-2 left-2 z-10 w-72 max-w-[calc(100%-1rem)] rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2">
         <div className="flex items-center gap-2">
@@ -261,7 +251,7 @@ export function OnboardingChecklist() {
           </div>
 
           {/* Task lists */}
-          <div className="max-h-96 overflow-y-auto px-3 py-2">
+          <div className="max-h-[min(24rem,50vh)] overflow-y-auto px-3 py-2">
             {/* Basics */}
             <div className="mb-3">
               <div className="mb-2 flex items-center gap-2">

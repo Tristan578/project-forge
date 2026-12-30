@@ -46,6 +46,7 @@ export interface GameSlice {
   activeGameCameraId: string | null;
   mobileTouchConfig: MobileTouchConfig;
   hudElements: HudElement[];
+  /** Only `ENGINE_MODE_CHANGED` sets this. An editor that shows another mode than the engine is in loses work (#10615). */
   engineMode: EngineMode;
   loadingScreenConfig: LoadingScreenConfig | null;
   accessibilityProfile: AccessibilityProfile | null;
@@ -91,7 +92,6 @@ export interface GameSlice {
   stop: () => void;
   pause: () => void;
   resume: () => void;
-  setEngineMode: (mode: EngineMode) => void;
 }
 
 let dispatchCommand: ((command: string, payload: unknown) => void) | null = null;
@@ -418,5 +418,4 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   resume: () => {
     if (dispatchCommand) dispatchCommand('resume', {});
   },
-  setEngineMode: (mode) => set({ engineMode: mode }),
 });

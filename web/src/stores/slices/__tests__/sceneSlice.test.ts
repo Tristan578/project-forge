@@ -615,7 +615,7 @@ describe('sceneSlice', () => {
       // Malformed JSON is now caught by `restorePrefabInstances`'s own parse
       // BEFORE `dispatchSceneLoad` ever runs (#10056), so the load is rejected
       // outright and the scene on screen — and its arrangement — is unchanged.
-      // `syncArrangementFromLoadedScene` never runs on a rejected load.
+      // `syncEditorDataFromLoadedScene` never runs on a rejected load.
       useMusicArrangementStore.getState().hydrate(null); // known starting state
       useMusicArrangementStore.getState().addTrack('Live');
 
@@ -1440,6 +1440,32 @@ describe('sceneSlice', () => {
       store.getState().csgIntersect('a', 'b');
       expect(mockDispatch).toHaveBeenCalledWith('csg_intersect', { entityIdA: 'a', entityIdB: 'b', deleteSources: undefined });
     });
+  });
+
+  it('merges and cuts say whether the engine took them, and send a request id only when there is one', () => {
+    const { csgSubtract, combineMeshes } = store.getState();
+    expect(csgSubtract('a', 'b', true, 'Door', 'id-1')).toEqual({ success: true });
+    expect(mockDispatch).toHaveBeenLastCalledWith('csg_subtract', { entityIdA: 'a', entityIdB: 'b', deleteSources: true, name: 'Door', requestId: 'id-1' });
+    for (const [action, command] of [['csgUnion', 'csg_union'], ['csgIntersect', 'csg_intersect']] as const) {
+      store.getState()[action]('a', 'b', true, 'Door', 'id-1');
+      expect(mockDispatch).toHaveBeenLastCalledWith(command, { entityIdA: 'a', entityIdB: 'b', deleteSources: true, name: 'Door', requestId: 'id-1' });
+    }
+    combineMeshes(['a', 'b']);
+    expect(mockDispatch.mock.lastCall?.[1]).not.toHaveProperty('requestId');
+    mockDispatch.mockReturnValueOnce({ success: false, error: 'no' });
+    expect(combineMeshes(['a', 'b'])).toEqual({ success: false, error: 'no' });
+  });
+
+  it.each(['play', 'paused'] as const)('merges and cuts are refused in mode %s, because the engine would keep them until Stop', (engineMode) => {
+    store.setState({ engineMode } as never);
+    const { csgUnion, csgSubtract, csgIntersect, combineMeshes } = store.getState();
+    const refusal = { success: false, error: expect.stringContaining('Stop the game first') };
+    expect(csgUnion('a', 'b')).toEqual(refusal);
+    expect(toastModule.showError).toHaveBeenCalledExactlyOnceWith(refusal.error);
+    // The assistant tells the author itself.
+    expect([csgSubtract('a', 'b', true, undefined, 'id'), csgIntersect('a', 'b', true, undefined, 'id'), combineMeshes(['a', 'b'], true, 'c', 'id')]).toEqual([refusal, refusal, refusal]);
+    expect(toastModule.showError).toHaveBeenCalledOnce();
+    expect(mockDispatch).not.toHaveBeenCalled();
   });
 
   describe('procedural modeling', () => {

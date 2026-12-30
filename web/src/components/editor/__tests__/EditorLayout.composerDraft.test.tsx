@@ -51,7 +51,7 @@ vi.mock('@/hooks/useResponsiveLayout', async (importOriginal) => ({
 vi.mock('@/hooks/useGenerationPolling', () => ({ useGenerationPolling: vi.fn() }));
 vi.mock('@/lib/storage/autoSave', () => ({
   startAutoSave: vi.fn(() => ({ stop: vi.fn() })),
-  setLastExportedScene: vi.fn(),
+  keepRecoveryCopy: vi.fn(),
 }));
 vi.mock('@clerk/nextjs', () => ({ UserButton: () => null }));
 
@@ -87,8 +87,6 @@ vi.mock('../WorkspaceProvider', () => ({ WorkspaceProvider: () => null }));
 vi.mock('../SceneTransitionOverlay', () => ({ SceneTransitionOverlay: () => null }));
 vi.mock('../../game/DialogueOverlay', () => ({ DialogueOverlay: () => null }));
 vi.mock('../TutorialOverlay', () => ({ TutorialOverlay: () => null }));
-vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => null }));
-vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
 vi.mock('@/hooks/useCelebrations', () => ({
   useCelebrations: () => ({ activeCelebration: null, dismissCelebration: vi.fn(), triggerMilestone: vi.fn() }),
 }));

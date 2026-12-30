@@ -12,6 +12,7 @@ export const SHMUP_2D_TEMPLATE: GameTemplate = {
   description: 'Vertical scrolling shooter. Dodge bullets, defeat waves of enemies.',
   category: '2d_shmup',
   difficulty: 'intermediate',
+  completionMode: 'endless',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #ef4444, #b91c1c)',
     icon: 'Target',

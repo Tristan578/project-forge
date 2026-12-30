@@ -379,3 +379,31 @@ describe('generateUIRuntimeCode: script injection prevention', () => {
     expect(count).toBeGreaterThanOrEqual(2);
   });
 });
+// ── finding a screen ──────────────────────────────────────────────────────────
+
+describe('generateUIRuntimeCode: which screen a script means', () => {
+  it('finds it by id or name, and a second version before the first in its scene (#10571)', () => {
+    document.body.innerHTML = '<div id="forge-ui-root"></div>';
+    const screen = (id: string, name: string, extra = {}) => ({ id, name, widgets: [], visible: false, ...extra });
+    const forge = { ui: {} as Record<string, (name: string) => void> };
+    Object.assign(window, { forge });
+    new Function(generateUIRuntimeCode(JSON.stringify({
+      sceneId: 's',
+      screens: [
+        screen('one', 'HUD'), screen('two', 'HUD (from the file)', { standsFor: [{ sceneId: 's', id: 'one', name: 'HUD' }] }),
+        screen('four', 'Moved', { sceneIds: ['other'], standsFor: [{ sceneId: 's', id: 'three', name: 'Menu' }] }),
+        screen('three', 'Menu', { standsFor: [{ sceneId: 'other', id: 'one', name: 'HUD' }] }),
+      ],
+    })))();
+    const shown = () => ['one', 'two', 'three', 'four'].filter((id) => document.getElementById(`ui-screen-${id}`)!.style.display === 'block');
+    forge.ui.showScreen('HUD');
+    expect(shown()).toEqual(['two']);
+    forge.ui.showScreen('Menu');
+    forge.ui.hideScreen('one');
+    expect(shown()).toEqual(['three']);
+    forge.ui.toggleScreen('three');
+    expect(shown()).toEqual([]);
+    expect(() => forge.ui.showScreen('nothing')).not.toThrow();
+    Reflect.deleteProperty(window, 'forge');
+  });
+});

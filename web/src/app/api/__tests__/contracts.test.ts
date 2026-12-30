@@ -1162,11 +1162,13 @@ describe('OpenAPI contract — real route responses', () => {
 
     expect(res.status).toBe(200);
     // DRIFT: the spec says each item is a full `Project`, but `listProjects`
-    // selects 5 columns — `sceneData` and `createdAt` are never sent. Callers
+    // selects 5 columns — `sceneData`, `scenes` and `createdAt` are never sent. Callers
     // reading `project.sceneData` off this list get `undefined`.
     expectContract('get', '/api/projects', 200, await res.json(), [
       'missing $[0].createdAt',
+      'missing $[0].saveRevision',
       'missing $[0].sceneData',
+      'missing $[0].scenes',
     ]);
   });
 

@@ -68,6 +68,25 @@
 #     file-only reporters (e.g. ['json-summary'] alone), coverage mode fails
 #     closed on EVERY vitest#3077 hang. That is the fail-safe direction, but
 #     the fix is to restore a terminal reporter — never to loosen this gate.
+#
+# Usage: ... [--coverage] --repeat-after-node-crash <command> [args...]
+#   Repeat the run ONCE when Node itself crashed and no test failed (#10664).
+#   <command> is the same vitest invocation the caller just ran; its output
+#   replaces <output_file> and its exit code gets the full verdict above, with
+#   no further repeat. All of these must hold, or the first verdict stands:
+#     - the exit code is a crash signal: 132 (SIGILL), 133 (SIGTRAP),
+#       134 (SIGABRT) or 139 (SIGSEGV). Not 124 (timeout), 137 (killed) or 1.
+#     - the output holds no failed test, no unhandled error and no missed
+#       coverage threshold. Failures count both in the closing summary and in
+#       the per-file lines vitest prints as it goes, because a crash comes
+#       before the summary.
+#     - it is not an exhausted heap, which also aborts with 134 but is a fault
+#       of the code under test.
+#   The output of the crashed run is kept as <output_file>.node-crash, and the
+#   Web Tests jobs upload it as "vitest-node-crash", so crashes can be counted.
+#   A test that was still running when Node crashed has reported nothing. The
+#   repeat runs it again, so a real failure is reported there.
+#   Why Node crashes at all: web/vitest.wasm-code-gc.ts.
 # Exit: 0 = treat as success; the original code = real failure; 2 = usage error.
 #
 # Fail-closed contract: if the exit code is non-zero and the evidence file is
@@ -76,19 +95,26 @@
 set -uo pipefail
 
 usage() {
-  echo "usage: $(basename "$0") <vitest_exit_code> <output_file> [--coverage]" >&2
+  echo "usage: $(basename "$0") <vitest_exit_code> <output_file> [--coverage] [--repeat-after-node-crash <command> [args...]]" >&2
   exit 2
 }
 
-[ "$#" -eq 2 ] || [ "$#" -eq 3 ] || usage
+[ "$#" -ge 2 ] || usage
 EXIT_CODE="$1"
 OUTPUT_FILE="$2"
+shift 2
 COVERAGE_MODE=0
-if [ "$#" -eq 3 ]; then
-  # Only the exact mode flag is valid — anything else is a misconfigured call
-  # site and must surface as a usage error, never silently change behavior.
-  [ "$3" = "--coverage" ] || usage
+REPEAT_COMMAND=()
+if [ "$#" -gt 0 ] && [ "$1" = "--coverage" ]; then
   COVERAGE_MODE=1
+  shift
+fi
+# Only the exact flags are valid — anything else is a misconfigured call site and
+# must surface as a usage error, never silently change behavior.
+if [ "$#" -gt 0 ]; then
+  if [ "$1" != "--repeat-after-node-crash" ] || [ "$#" -lt 2 ]; then usage; fi
+  shift
+  REPEAT_COMMAND=("$@")
 fi
 
 # Exit code must be a non-negative integer.
@@ -132,6 +158,37 @@ fi
 #     (or future config) that sets a max-uncovered threshold.
 if grep -qiE "coverage for .*does not meet .*threshold|uncovered .*exceed .*threshold" <<< "$CLEAN"; then
   echo "::error::vitest coverage thresholds not met — failing the build (this was previously swallowed: #8598)"
+  exit "$EXIT_CODE"
+fi
+
+# (4a) Node itself crashed and no test failed → repeat the run once. A crash
+#      after a complete green run is left to (3): there is nothing to repeat.
+node_crashed_without_failed_test() {
+  case "$EXIT_CODE" in 132 | 133 | 134 | 139) ;; *) return 1 ;; esac
+  if grep -qE "JavaScript heap out of memory" <<< "$CLEAN"; then return 1; fi
+  # " ❯ file.test.ts (3 tests | 1 failed)", "   × test name" and " FAIL  file".
+  if grep -qE "\\| *[1-9][0-9]* failed|^[[:space:]]*(×|✗|FAIL[[:space:]])" <<< "$CLEAN"; then return 1; fi
+  return 0
+}
+
+run_is_complete() {
+  grep -qE "Test Files.*passed" <<< "$CLEAN" || return 1
+  [ "$COVERAGE_MODE" -eq 0 ] || grep -qiE "coverage report from" <<< "$CLEAN"
+}
+
+if [ "${#REPEAT_COMMAND[@]}" -gt 0 ] && node_crashed_without_failed_test && ! run_is_complete; then
+  echo "::notice title=Node crashed, tests repeated::Node itself crashed (exit $EXIT_CODE) and no test had failed, so the tests run once more. A failed test is never repeated (#10664)."
+  cp "$OUTPUT_FILE" "$OUTPUT_FILE.node-crash" || echo "::warning::could not keep the output of the crashed run"
+  "${REPEAT_COMMAND[@]}" 2>&1 | tee "$OUTPUT_FILE"
+  REPEAT_EXIT=${PIPESTATUS[0]}
+  SECOND_VERDICT=("$REPEAT_EXIT" "$OUTPUT_FILE")
+  [ "$COVERAGE_MODE" -eq 0 ] || SECOND_VERDICT+=(--coverage)
+  FIRST_NODE_CRASH="$EXIT_CODE" exec bash "${BASH_SOURCE[0]}" "${SECOND_VERDICT[@]}"
+fi
+
+# The repeat crashed too. Say so: "killed mid-run" below would hide the cause.
+if [ -n "${FIRST_NODE_CRASH:-}" ] && node_crashed_without_failed_test && ! run_is_complete; then
+  echo "::error::Node itself crashed twice (exit $FIRST_NODE_CRASH, then $EXIT_CODE) and no test had failed. The tests are not repeated again: see web/vitest.wasm-code-gc.ts for the known cause (#10664)"
   exit "$EXIT_CODE"
 fi
 

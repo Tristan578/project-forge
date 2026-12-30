@@ -191,6 +191,20 @@ describe('AssetDetailModal', () => {
     });
   });
 
+  it('can be left with the keyboard while it loads and when there is no asset', async () => {
+    let answer = (_response: { ok: boolean }) => {};
+    global.fetch = vi.fn(() => new Promise((resolve) => { answer = resolve as typeof answer; })) as never;
+    render(<AssetDetailModal assetId="bad-id" onClose={mockOnClose} />);
+    for (const text of ['Loading...', 'Asset not found']) {
+      await screen.findByText(text);
+      mockOnClose.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(mockOnClose).toHaveBeenCalledTimes(2);
+      answer({ ok: false });
+    }
+  });
+
   it('calls onClose when X button clicked', async () => {
     render(<AssetDetailModal assetId="asset-1" onClose={mockOnClose} />);
     await waitFor(() => {

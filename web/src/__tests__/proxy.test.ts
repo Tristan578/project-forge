@@ -256,6 +256,28 @@ describe('proxy auth decision (applyAuthDecision, real matcher)', () => {
     expect(redirectToSignIn).not.toHaveBeenCalled();
   });
 
+  // A published game's page is public, and this is the request that loads the
+  // game into it (#10560).
+  it('lets an unauthenticated visitor load a published game (#10560)', async () => {
+    redirectToSignIn.mockClear();
+    const res = await applyAuthDecision(unauthed, reqFor('/api/play/user_1/my-game'), isPublicRoute, protectedPageSegments);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  it.each([
+    ['POST', '/api/play/user_1/my-game/remix'],
+    ['GET', '/api/play/user_1/my-game/leaderboard'],
+    ['POST', '/api/play/user_1/my-game/leaderboard'],
+    ['GET', '/api/play/user_1/my-game/anything/deeper'],
+    ['GET', '/api/play/user_1'],
+    ['GET', '/api/play'],
+    ['GET', '/api/playtest/user_1/my-game'],
+  ])('still answers 401 to an unauthenticated %s %s (#10560)', async (method, pathname) => {
+    const res = await applyAuthDecision(unauthed, reqFor(pathname, { method }), isPublicRoute, protectedPageSegments);
+    expect(res.status).toBe(401);
+  });
+
   it('returns 401 (not a redirect) for an unauthenticated protected API request (#8529)', async () => {
     const res = await applyAuthDecision(unauthed, reqFor('/api/generate/gdd'), isPublicRoute, protectedPageSegments);
     expect(res.status).toBe(401);
@@ -366,6 +388,30 @@ describe('proxy auth decision (applyAuthDecision, real matcher)', () => {
   it('protects /dev only in production (#7915)', () => {
     expect(buildProtectedPageSegments({ includeDev: false })).toContain('dev');
     expect(buildProtectedPageSegments({ includeDev: true })).not.toContain('dev');
+  });
+});
+
+/**
+ * `/api/play/:userId/:slug` matches by shape, so a new route file of the same
+ * shape (`api/play/featured/list`) would become public without anyone deciding
+ * it. This walks the real tree and pins the public set to one route.
+ */
+describe('exposes exactly one route under /api/play (#10560)', () => {
+  const playDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../app/api/play');
+  const isPublic = createRouteMatcher(buildPublicRoutes({ includeDev: false }));
+
+  const routes = readdirSync(playDir, { recursive: true, encoding: 'utf8' })
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => /(^|\/)route\.tsx?$/.test(file))
+    .map((file) => file.replace(/\/?route\.tsx?$/, ''));
+
+  it('finds the routes it is meant to check (vacuity guard)', () => {
+    expect(routes).toEqual(expect.arrayContaining(['[userId]/[slug]', '[userId]/[slug]/remix']));
+  });
+
+  it('is only the published game itself', () => {
+    const open = routes.filter((route) => isPublic(reqFor(`/api/play/${route.replace(/\[(\w+)\]/g, '$1')}`)));
+    expect(open).toEqual(['[userId]/[slug]']);
   });
 });
 

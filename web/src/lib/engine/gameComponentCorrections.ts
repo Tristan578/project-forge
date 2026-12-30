@@ -219,7 +219,7 @@ const FIELD_LABELS: { [K in GameComponentType]: { [F in keyof DataOf<K>]-?: stri
     treeId: 'dialogue tree',
     triggerRadius: 'radius',
     requireInteract: 'require interact',
-    interactKey: 'interact key',
+    interactKey: 'action',
     oneShot: 'one-shot',
   },
 };

@@ -54,7 +54,7 @@ vi.mock('@/hooks/useCelebrations', () => ({
 }));
 vi.mock('@/lib/storage/autoSave', () => ({
   startAutoSave: vi.fn(() => ({ stop: vi.fn() })),
-  setLastExportedScene: vi.fn(),
+  keepRecoveryCopy: vi.fn(),
 }));
 vi.mock('@clerk/nextjs', () => ({ UserButton: () => <div data-testid="user-button">User</div> }));
 
@@ -87,8 +87,6 @@ vi.mock('../WorkspaceProvider', () => ({ WorkspaceProvider: () => <div data-test
 vi.mock('../SceneTransitionOverlay', () => ({ SceneTransitionOverlay: () => null }));
 vi.mock('../../game/DialogueOverlay', () => ({ DialogueOverlay: () => null }));
 vi.mock('../TutorialOverlay', () => ({ TutorialOverlay: () => null }));
-vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => null }));
-vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
 vi.mock('../../ui/Celebration', () => ({ Celebration: () => null }));
 vi.mock('../GenerationStatus', () => ({ GenerationStatus: () => null }));
 vi.mock('../HelpMenu', () => ({ HelpMenu: () => <div data-testid="help-menu">Help</div> }));

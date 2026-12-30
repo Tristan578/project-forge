@@ -38,7 +38,6 @@ const mockUpdateNode = vi.fn();
 const mockRemoveNode = vi.fn();
 const mockAddNode = vi.fn();
 const mockSelectNode = vi.fn();
-const mockLoadFromLocalStorage = vi.fn();
 
 const textNode = { id: 'node-1', type: 'text' as const, speaker: 'NPC', text: 'Hello traveler, welcome to the village.', next: null };
 const choiceNode = { id: 'node-2', type: 'choice' as const, choices: [{ id: 'ch-1', text: 'Accept', nextNodeId: null }, { id: 'ch-2', text: 'Decline', nextNodeId: null }] };
@@ -81,7 +80,6 @@ function setupStore(overrides: {
       removeNode: mockRemoveNode,
       addNode: mockAddNode,
       selectNode: mockSelectNode,
-      loadFromLocalStorage: mockLoadFromLocalStorage,
     };
     return selector(state);
   });
@@ -102,12 +100,6 @@ describe('DialogueTreeEditor', () => {
     setupStore();
     render(<DialogueTreeEditor />);
     expect(screen.getByText('Dialogue Editor')).toBeInTheDocument();
-  });
-
-  it('calls loadFromLocalStorage on mount', () => {
-    setupStore();
-    render(<DialogueTreeEditor />);
-    expect(mockLoadFromLocalStorage).toHaveBeenCalled();
   });
 
   // ── No tree selected ──────────────────────────────────────────────────
