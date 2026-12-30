@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getRunningSession, onRunningSession } from '@/lib/gameSession/runningSession';
-import { createUiRenderer, type Insets, type UiRenderer } from '@/lib/gameUi/uiRenderer';
+import { createUiRenderer, type Insets, type TooSmall, type UiRenderer } from '@/lib/gameUi/uiRenderer';
 import { useEditorStore } from '@/stores/editorStore';
 
 const none = () => null;
@@ -14,7 +14,9 @@ const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
  * They can be a stranger's. So they stay in this box, which cuts them off and has a stacking
  * order of its own: put it before every control of the editor, and those are above it.
  */
-export function GameUi({ canvasId, insets = NO_INSETS }: { canvasId: string; insets?: Insets | undefined }) {
+export function GameUi({ canvasId, insets = NO_INSETS, onTooSmall = null }: {
+  canvasId: string; insets?: Insets | undefined; onTooSmall?: ((found: TooSmall[]) => void) | null;
+}) {
   const session = useSyncExternalStore(onRunningSession, getRunningSession, none);
   const stop = useEditorStore((s) => s.stop);
   const root = useRef<HTMLDivElement>(null);
@@ -41,6 +43,10 @@ export function GameUi({ canvasId, insets = NO_INSETS }: { canvasId: string; ins
   }, [session, canvasId, stop]);
   // After the renderer is made, and again for another device: a menu keeps its state and focus.
   useEffect(() => { drawn.current?.setInsets(insets); }, [session, canvasId, stop, insets]);
+  useEffect(() => {
+    drawn.current?.watchSizes(onTooSmall);
+    return () => onTooSmall?.([]);
+  }, [session, canvasId, stop, onTooSmall]);
 
   return (
     <div

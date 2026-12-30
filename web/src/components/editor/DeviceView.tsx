@@ -2,6 +2,10 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { DEVICES, type Device } from '@/lib/gameUi/devices';
+import { MIN_TEXT } from '@/lib/gameUi/safeStyle';
+import type { TooSmall } from '@/lib/gameUi/uiRenderer';
+import type { HudElement } from '@/stores/slices/types';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 
 /** Around a device, so that one sees where it ends. */
 const MARGIN = 12;
@@ -72,5 +76,41 @@ export function DevicePicker({ device, onChange }: DevicePickerProps) {
         {DEVICES.map(({ id: value, name }) => <option key={value} value={value}>{name}</option>)}
       </select>
     </div>
+  );
+}
+
+interface SizeHintsProps {
+  found: readonly TooSmall[];
+  /** What scripts write over the game. Its size is not scaled. */
+  hud: readonly HudElement[];
+  /** Whether a click can select the widget, to change it. */
+  canSelect: boolean;
+}
+
+/** Names what is too small to tap or to read on the device. */
+export function SizeHints({ found, hud, canSelect }: SizeHintsProps) {
+  const selectWidget = useUIBuilderStore((s) => s.selectWidget);
+  const hints = found.map(({ widgetId, name, what, size }) => ({
+    key: `${what} ${widgetId}`, widgetId, name,
+    why: what === 'control' ? `${size} px, and a finger needs 44` : `text of ${size} px, and below ${MIN_TEXT} is hard to read`,
+  }));
+  for (const { id, text, fontSize, visible } of hud) {
+    if (visible && fontSize && fontSize > 0 && fontSize < MIN_TEXT) hints.push({ key: `hud ${id}`, widgetId: '', name: text.slice(0, 40), why: `text of ${fontSize} px, and below ${MIN_TEXT} is hard to read` });
+  }
+  if (hints.length === 0) return null;
+  return (
+    <section aria-label="Too small on this device" className="absolute bottom-2 left-2 max-h-40 max-w-xs overflow-y-auto rounded border border-amber-700/50 bg-zinc-900/90 p-2 text-xs text-amber-200">
+      <h2 className="font-semibold">Too small on this device</h2>
+      <ul>
+        {hints.map(({ key, widgetId, name, why }) => (
+          <li key={key} className="break-words">
+            {canSelect
+              ? <button type="button" onClick={() => selectWidget(widgetId)} className="text-left underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-500">{name}</button>
+              : name}
+            : {why}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

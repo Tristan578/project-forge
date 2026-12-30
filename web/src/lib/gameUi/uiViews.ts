@@ -17,6 +17,8 @@ export interface View {
   /** What the visitor uses: a button, or the input of a slider. */
   control: HTMLElement | null;
   hit: HTMLElement | null;
+  /** How far a finger can be off, across and down: the size of `hit`. */
+  reach: [number, number];
   text: Text | null;
   textLength: number;
   /** The longest text since the last layout, to which the size was fitted. */
