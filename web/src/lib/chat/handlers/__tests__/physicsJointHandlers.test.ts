@@ -5,7 +5,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { invokeHandler } from './handlerTestUtils';
 import { physicsJointHandlers } from '../physicsJointHandlers';
+import { setCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 import { answerMeshOperation, MESH_OPERATION_TIMEOUT_MS } from '@/lib/engine/meshOperations';
+
+vi.mock('@vercel/analytics', () => ({ track: vi.fn() }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -748,6 +751,25 @@ describe('array_entity', () => {
     expect(result.success).toBe(true);
     const data = result.result as { message: string };
     expect(data.message).toContain('circle');
+  });
+});
+
+// Through the real store and its dispatcher (#10762).
+describe('a shape that the engine refuses', () => {
+  it.each([
+    ['extrude_shape', { shape: 'circle' }],
+    ['lathe_shape', { profile: [[0, 0], [1, 0]] }],
+    ['array_entity', { entityId: 'ent-1', pattern: 'grid' }],
+  ])('%s says that nothing was made, and why', async (tool, args) => {
+    const dispatch = vi.fn();
+    const run = () => physicsJointHandlers[tool](args, { store: useEditorStore.getState(), dispatchCommand: dispatch });
+    setCommandDispatcher(dispatch);
+    dispatch.mockReturnValue({ success: false, error: 'missing field `segments`' });
+    expect(await run()).toEqual({ success: false, error: 'Nothing was made. missing field `segments`' });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(tool, args);
+
+    dispatch.mockReturnValue({ success: true });
+    expect(await run()).toMatchObject({ success: true });
   });
 });
 

@@ -50,6 +50,11 @@ async function meshOperation(label: string, send: (requestId: string) => MeshOpe
   }
 }
 
+/** A shape that the engine refuses is not made, and nothing in the scene shows that (#10762). */
+const shapeResult = (sent: MeshOperationSent, message: string): ExecutionResult => (sent.success
+  ? { success: true, result: { message } }
+  : { success: false, error: `Nothing was made. ${sent.error ?? 'The engine did not accept the command.'}` });
+
 // ===== Handlers =====
 
 export const physicsJointHandlers: Record<string, ToolHandler> = {
@@ -374,8 +379,7 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
 
     const { shape, ...opts } = p.data;
-    ctx.store.extrudeShape(shape, opts);
-    return { success: true, result: { message: `Extruding ${shape} shape` } };
+    return shapeResult(ctx.store.extrudeShape(shape, opts), `Extruding ${shape} shape`);
   },
 
   lathe_shape: async (args, ctx) => {
@@ -391,8 +395,7 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
 
     const { profile, ...opts } = p.data;
-    ctx.store.latheShape(profile, opts);
-    return { success: true, result: { message: 'Lathing profile' } };
+    return shapeResult(ctx.store.latheShape(profile, opts), 'Lathing profile');
   },
 
   array_entity: async (args, ctx) => {
@@ -414,8 +417,7 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
 
     const { entityId, pattern, ...opts } = p.data;
-    ctx.store.arrayEntity(entityId, { pattern, ...opts });
-    return { success: true, result: { message: `Creating ${pattern} array` } };
+    return shapeResult(ctx.store.arrayEntity(entityId, { pattern, ...opts }), `Creating ${pattern} array`);
   },
 
   combine_meshes: async (args, ctx) => {

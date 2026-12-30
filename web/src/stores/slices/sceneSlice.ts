@@ -388,9 +388,9 @@ export interface SceneSlice {
   sculptTerrain: (entityId: string, position: [number, number], radius: number, strength: number) => void;
   /** Mirror terrain metadata received from the engine. */
   setTerrainData: (entityId: string, data: TerrainDataState) => void;
-  // `csgUnion`, `csgSubtract`, `csgIntersect` and `combineMeshes` answer
-  // whether the engine took the command. Whether it then did it comes on an event, which
-  // echoes `requestId`: see `lib/engine/meshOperations.ts`.
+  // The shape commands from here to `combineMeshes` answer whether the engine took the
+  // command. Whether it then did a merge or a cut comes on an event, which echoes
+  // `requestId`: see `lib/engine/meshOperations.ts`.
   /** Dispatch a union of two mesh entities. */
   csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch subtraction of the second mesh from the first. */
@@ -398,11 +398,11 @@ export interface SceneSlice {
   /** Dispatch intersection of two mesh entities. */
   csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch extrusion using the supplied shape parameters. */
-  extrudeShape: (shape: string, params: Record<string, unknown>) => void;
+  extrudeShape: (shape: string, params: Record<string, unknown>) => MeshOperationSent;
   /** Dispatch a lathe mesh from the supplied profile. */
-  latheShape: (profile: [number, number][], params: Record<string, unknown>) => void;
+  latheShape: (profile: [number, number][], params: Record<string, unknown>) => MeshOperationSent;
   /** Dispatch a procedural array of an entity. */
-  arrayEntity: (entityId: string, params: Record<string, unknown>) => void;
+  arrayEntity: (entityId: string, params: Record<string, unknown>) => MeshOperationSent;
   /** Dispatch mesh combination with optional source deletion. */
   combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Update the export UI progress flag. */
@@ -763,6 +763,14 @@ function watchForSceneApplied(
   return { applied, abandon: () => finish(false) };
 }
 
+/** Send a command and say whether the engine took it. */
+function sendToEngine(send: (dispatchCommand: SceneDispatcher) => DispatchResult): MeshOperationSent {
+  if (!dispatchCommand) return { success: false, error: 'The engine is not ready yet.' };
+  const answer = send(dispatchCommand);
+  if (answer?.success !== false) return { success: true };
+  return { success: false, error: answer.error === undefined ? undefined : boundEngineError(answer.error) };
+}
+
 /** The engine keeps a merge or a cut that is sent during Play until Stop. */
 const STOP_FIRST = 'Stop the game first. Shapes can be merged and cut only while you edit.';
 
@@ -776,10 +784,7 @@ function sendMeshOperation(
     if (!requestId) showError(STOP_FIRST);
     return { success: false, error: STOP_FIRST };
   }
-  if (!dispatchCommand) return { success: false, error: 'The engine is not ready yet.' };
-  const answer = send(dispatchCommand, requestId ? { requestId } : {});
-  if (answer?.success !== false) return { success: true };
-  return { success: false, error: answer.error === undefined ? undefined : boundEngineError(answer.error) };
+  return sendToEngine((dispatchCommand) => send(dispatchCommand, requestId ? { requestId } : {}));
 }
 
 /**
@@ -1586,15 +1591,12 @@ export const createSceneSlice: StateCreator<
   csgIntersect: (entityIdA, entityIdB, deleteSources, name, requestId) =>
     sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
       dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources, name, ...id })),
-  extrudeShape: (shape, params) => {
-    if (dispatchCommand) dispatchCommand('extrude_shape', { shape, ...params });
-  },
-  latheShape: (profile, params) => {
-    if (dispatchCommand) dispatchCommand('lathe_shape', { profile, ...params });
-  },
-  arrayEntity: (entityId, params) => {
-    if (dispatchCommand) dispatchCommand('array_entity', { entityId, ...params });
-  },
+  extrudeShape: (shape, params) =>
+    sendToEngine((dispatchCommand) => dispatchCommand('extrude_shape', { shape, ...params })),
+  latheShape: (profile, params) =>
+    sendToEngine((dispatchCommand) => dispatchCommand('lathe_shape', { profile, ...params })),
+  arrayEntity: (entityId, params) =>
+    sendToEngine((dispatchCommand) => dispatchCommand('array_entity', { entityId, ...params })),
   combineMeshes: (entityIds, deleteSources, name, requestId) =>
     sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
       dispatchCommand('combine_meshes', { entityIds, deleteSources, name, ...id })),
