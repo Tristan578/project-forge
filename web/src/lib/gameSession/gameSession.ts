@@ -301,7 +301,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
       return;
     }
     framesWithout += 1;
-    if (!wasAlive || framesWithout < FRAMES_WITHOUT_HEALTH) return;
+    // A script may count up from 0. The engine reports 0 only for a player who has lost it all.
+    const isOfScript = state?.get('health') !== undefined;
+    if ((isOfScript && !wasAlive) || framesWithout < FRAMES_WITHOUT_HEALTH) return;
     hasLost = true;
     if (!won) lostScreenShown = openFor?.('showOnNoHealth') ?? false;
   };
