@@ -21,6 +21,8 @@
     "scan.ts",
     "capabilityRules.ts",
     "edges.ts",
+    "operations.ts",
+    "fetchOperations.ts",
     "__tests__/**/*.ts",
     "vitest.config.ts"
   ]

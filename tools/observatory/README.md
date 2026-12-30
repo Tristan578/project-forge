@@ -116,11 +116,25 @@ A name that only one side has is a gap. It is `inferred`: it stands in the text,
 nothing confirms it. A command whose name is put together while the program runs is
 listed by file, and not guessed. A link does not prove that a feature works.
 
+## Operations
+
+`operations.json` holds what the product has to be able to do: the 31 domains of
+[#9773](https://github.com/Tristan578/project-forge/issues/9773), their requirements,
+and the 394 operations that those name, each with the issue that delivers it and the
+one that accepts it. `npm run observatory:operations` writes it from the tables in the
+issues, with the GitHub CLI, and stops when they do not agree. Do not edit it by hand.
+
+Each requirement is a planned capability, so it is in the inventory before a file is.
+For each operation, the inventory lists the files that name its ID: manual controls
+(`web/src/components/`), the assistant, other source, and tests. To connect a test or
+a control to an operation, write the ID there, as in `describe('... (ai.FR-1.OP-01)')`.
+An operation without a file is pending. A name proves nothing about its behaviour.
+
 ## Artifacts
 
 `inventory.json` contains the schema version, coverage scopes, accounting,
 capabilities, exclusions, uncovered paths, structural gaps, aliases, the links,
-and the commit that they were read from. `unmapped-report.md` summarizes those findings for review, including missing
+the operations, and the commit that they were read from. `unmapped-report.md` summarizes those findings for review, including missing
 or incorrectly attributed primary owners and alias problems.
 
 Reports render filenames and configuration strings as literal text so unusual
@@ -131,5 +145,6 @@ After a change to the rules, run the tests and inspect both artifacts.
 
 ## Remaining work
 
-The complete operation-family registry and enforcement of the inventory in CI remain part of #9752. Most capabilities are extracted from the
+Enforcement of the inventory in CI, and the named sub-operations of each operation with
+their schemas and fixtures, remain part of #9752. Most capabilities are extracted from the
 folders and are waiting for a review.
