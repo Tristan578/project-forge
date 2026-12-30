@@ -106,7 +106,9 @@ test.describe('2D Workflows @ui @dev', () => {
     expect(projectType).toBe('2d');
   });
 
-  test('sprite inspector section renders in inspector after setting 2D mode', async ({ page, editor }) => {
+  test('sprite inspector section renders in inspector after setting 2D mode [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
@@ -216,7 +218,9 @@ test.describe('2D Workflows @ui @dev', () => {
     }
   });
 
-  test('camera2d inspector section appears when camera entity in 2D mode is selected', async ({ page, editor }) => {
+  test('camera2d inspector section appears when camera entity in 2D mode is selected [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
@@ -235,7 +239,9 @@ test.describe('2D Workflows @ui @dev', () => {
     }
   });
 
-  test('physics2d inspector collider section appears for sprite entity in 2D mode', async ({ page, editor }) => {
+  test('physics2d inspector collider section appears for sprite entity in 2D mode [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
@@ -280,7 +286,9 @@ test.describe('2D Workflows @ui @dev', () => {
     }
   });
 
-  test('tilemap inspector section appears for tilemap entity in 2D mode', async ({ page, editor }) => {
+  test('tilemap inspector section appears for tilemap entity in 2D mode [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
@@ -303,7 +311,9 @@ test.describe('2D Workflows @ui @dev', () => {
     }
   });
 
-  test('skeleton inspector section available for sprite entity with skeleton in 2D mode', async ({ page, editor }) => {
+  test('skeleton inspector section available for sprite entity with skeleton in 2D mode [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
