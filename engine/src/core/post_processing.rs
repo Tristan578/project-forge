@@ -18,7 +18,7 @@ use super::camera::EditorCamera;
 use bevy::pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
 
 /// Serializable bloom configuration.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BloomSettings {
     pub enabled: bool,
@@ -57,7 +57,7 @@ impl Default for BloomSettings {
 }
 
 /// Serializable chromatic aberration configuration.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChromaticAberrationSettings {
     pub enabled: bool,
@@ -76,7 +76,7 @@ impl Default for ChromaticAberrationSettings {
 }
 
 /// Serializable color grading - global section.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColorGradingGlobalSettings {
     pub exposure: f32,
@@ -99,7 +99,7 @@ impl Default for ColorGradingGlobalSettings {
 }
 
 /// Serializable color grading - per-range section (shadows/midtones/highlights).
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColorGradingSectionSettings {
     pub saturation: f32,
@@ -122,7 +122,7 @@ impl Default for ColorGradingSectionSettings {
 }
 
 /// Serializable color grading configuration.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColorGradingSettings {
     pub enabled: bool,
@@ -145,7 +145,7 @@ impl Default for ColorGradingSettings {
 }
 
 /// Serializable contrast adaptive sharpening configuration.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SharpeningSettings {
     pub enabled: bool,
@@ -164,7 +164,7 @@ impl Default for SharpeningSettings {
 }
 
 /// Serializable SSAO configuration.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SsaoSettings {
     pub quality: String,  // "low", "medium", "high", "ultra"
@@ -179,7 +179,7 @@ impl Default for SsaoSettings {
 }
 
 /// Serializable depth of field configuration.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DepthOfFieldSettings {
     pub mode: String,         // "gaussian" or "bokeh"
@@ -204,7 +204,7 @@ impl Default for DepthOfFieldSettings {
 }
 
 /// Serializable motion blur configuration.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MotionBlurSettings {
     pub shutter_angle: f32,
@@ -221,7 +221,7 @@ impl Default for MotionBlurSettings {
 }
 
 /// Top-level post-processing resource that aggregates all effect settings.
-#[derive(Resource, Clone, Debug, Serialize, Deserialize)]
+#[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PostProcessingSettings {
     pub bloom: BloomSettings,

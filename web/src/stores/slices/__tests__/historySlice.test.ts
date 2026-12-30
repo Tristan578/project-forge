@@ -87,7 +87,9 @@ describe('historySlice', () => {
   });
 
   describe('history entries without a scene-node event', () => {
-    const steps = ['Quality Change', 'Ambient Light Change', 'Environment Change', 'Scene Settings Change'];
+    const steps = [
+      'Quality Change', 'Ambient Light Change', 'Environment Change', 'Effects Change', 'Controls Change', 'Scene Settings Change',
+    ];
 
     it.each(steps)('undoing a %s marks the scene modified', (step) => {
       store.getState().setHistoryState(true, false, step, null);

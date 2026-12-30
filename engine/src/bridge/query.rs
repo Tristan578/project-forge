@@ -467,6 +467,8 @@ pub(super) fn emit_quality_on_change(quality: Res<QualitySettings>) {
 pub(super) fn emit_settings_on_change(
     ambient: Res<GlobalAmbientLight>,
     environment: Res<crate::core::environment::EnvironmentSettings>,
+    effects: Res<PostProcessingSettings>,
+    controls: Res<InputMap>,
 ) {
     if ambient.is_changed() {
         let color = ambient.color.to_linear();
@@ -474,6 +476,12 @@ pub(super) fn emit_settings_on_change(
     }
     if environment.is_changed() {
         events::emit_environment_changed(&environment);
+    }
+    if effects.is_changed() {
+        events::emit_post_processing_changed(&effects);
+    }
+    if controls.is_changed() {
+        events::emit_input_bindings_changed(&controls);
     }
 }
 

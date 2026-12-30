@@ -23,7 +23,7 @@ pub enum InputSource {
 }
 
 /// Whether an action is a simple digital button or a composite axis.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ActionType {
     Digital,
@@ -34,7 +34,7 @@ pub enum ActionType {
 }
 
 /// Definition of a single named action.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionDef {
     pub name: String,
@@ -87,7 +87,7 @@ pub struct ActionValue {
 /// each slot binding its own keys (player 1 on WASD, player 2 on the arrows,
 /// say); `capture_input` evaluates every slot's map against the same key state
 /// into its own `InputState` slot, and nothing forces the two to agree.
-#[derive(Resource, Debug, Clone, Serialize, Deserialize)]
+#[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InputMap {
     pub actions: HashMap<String, ActionDef>,
@@ -101,7 +101,7 @@ pub struct InputMap {
 /// One local player's action map plus its preset provenance. Slot 0 lives on
 /// `InputMap` directly (`actions`/`preset`); slots 1+ are `PlayerBindings` so a
 /// second player's map is edited, rebound and persisted exactly like the first.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerBindings {
     pub actions: HashMap<String, ActionDef>,
