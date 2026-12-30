@@ -483,7 +483,7 @@ export function AudioInspector() {
           {/* Trim, gain, fades and loop points */}
           {audioBuffer && (
             <details>
-              <summary className="cursor-pointer py-1 text-xs text-zinc-400 hover:text-zinc-300">Trim and fade</summary>
+              <summary className="cursor-pointer py-1 text-xs text-[var(--sf-text-secondary)] hover:text-[var(--sf-text-primary)]">Trim and fade</summary>
               <ClipEditor
                 key={`${primaryId}:${selectedAssetId}`}
                 assetId={selectedAssetId}
