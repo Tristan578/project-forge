@@ -911,6 +911,7 @@ impl Plugin for SelectionPlugin {
                     .in_set(EditorApplySet)
                     .after(entity_factory::apply_spawn_requests)
                     .after(entity_factory::apply_terrain_spawn_requests))
+                .add_systems(Update, core::prefab_objects::apply_prefab_objects.in_set(EditorApplySet))
                 .add_systems(Update, material::apply_custom_wgsl_source_updates.in_set(EditorApplySet))
                 .add_systems(Update, material::apply_register_custom_shader_requests.in_set(EditorApplySet))
                 .add_systems(Update, material::apply_apply_custom_shader_requests.in_set(EditorApplySet))

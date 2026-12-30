@@ -65,6 +65,7 @@ pub(super) mod scan {
         ("core/entity_factory.rs", include_str!("../entity_factory.rs")),
         ("core/game_camera.rs", include_str!("../game_camera.rs")),
         ("core/physics.rs", include_str!("../physics.rs")),
+        ("core/prefab_objects.rs", include_str!("../prefab_objects.rs")),
         ("core/reparent.rs", include_str!("../reparent.rs")),
         ("core/simulation_clock.rs", include_str!("../simulation_clock.rs")),
     ];
@@ -537,6 +538,7 @@ mod tests {
         ("remove_texture_requests", "editor-authoring: remove_texture"),
         ("audio_import_requests", "editor-authoring: import_audio"),
         ("instantiate_prefab_requests", "editor-authoring: instantiate_prefab"),
+        ("prefab_objects_requests", "editor-authoring: write_prefab_objects"),
         ("enter_edit_mode_requests", "editor-authoring: enter_edit_mode (mesh editing)"),
         ("exit_edit_mode_requests", "editor-authoring: exit_edit_mode"),
         ("set_selection_mode_requests", "editor-authoring: set_selection_mode"),

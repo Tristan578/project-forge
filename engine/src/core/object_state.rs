@@ -11,10 +11,12 @@ use serde_json::{Value, json};
 
 use super::animation::{AnimationRegistry, graph_state, playback_state};
 use super::animation_clip::AnimationClipData;
+use super::audio::AudioData;
 use super::entity_id::{EntityId, EntityName};
 use super::lighting::LightData;
 use super::material::MaterialData;
 use super::particles::{ParticleData, ParticleEnabled};
+use super::pending_commands::EntityType;
 use super::physics::{JointData, PhysicsData, PhysicsEnabled};
 use super::physics_2d::{Physics2dData, Physics2dEnabled};
 use super::scripting::ScriptData;
@@ -45,6 +47,7 @@ pub fn object_state(world: &mut World, entity_id: &str) -> Value {
     json!({
         "entityId": entity_id,
         "found": true,
+        "entityType": world.get::<EntityType>(entity),
         "name": world.get::<EntityName>(entity).map(|name| name.0.clone()),
         "transform": transform,
         "material": part::<MaterialData>(world, entity),
@@ -56,6 +59,7 @@ pub fn object_state(world: &mut World, entity_id: &str) -> Value {
         "particle": part::<ParticleData>(world, entity),
         "particleEnabled": world.get::<ParticleEnabled>(entity).is_some(),
         "script": part::<ScriptData>(world, entity),
+        "audio": part::<AudioData>(world, entity),
         "shader": part::<ShaderEffectData>(world, entity),
         "animation": animation,
         "animationGraph": animation_graph,
@@ -76,6 +80,7 @@ mod tests {
         world.spawn((
             EntityId("a".into()),
             EntityName("Crate".into()),
+            EntityType::PointLight,
             Transform::from_xyz(1.0, 2.0, 3.0),
             PhysicsData { restitution: 0.75, ..Default::default() },
             PhysicsEnabled,
@@ -90,6 +95,7 @@ mod tests {
         let state = object_state(&mut world(), "a");
         assert_eq!(state["found"], true);
         assert_eq!(state["name"], "Crate");
+        assert_eq!(state["entityType"], "point_light");
         assert_eq!(state["transform"]["position"], json!([1.0, 2.0, 3.0]));
         assert_eq!(state["physics"]["restitution"], 0.75);
         assert_eq!(state["physicsEnabled"], true);
@@ -100,7 +106,7 @@ mod tests {
     fn says_none_for_every_part_that_the_object_does_not_have() {
         let state = object_state(&mut world(), "b");
         assert_eq!(state["found"], true);
-        for part in ["material", "light", "physics", "joint", "particle", "script", "shader", "animation", "animationGraph", "animationClip"] {
+        for part in ["entityType", "material", "light", "physics", "joint", "particle", "script", "audio", "shader", "animation", "animationGraph", "animationClip"] {
             assert!(state.as_object().unwrap().contains_key(part), "{part} must be in the answer");
             assert!(state[part].is_null(), "{part}: {}", state[part]);
         }
