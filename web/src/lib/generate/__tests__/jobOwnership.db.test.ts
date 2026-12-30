@@ -166,11 +166,22 @@ describe('migration 0015 binds the generations in flight when it runs (#10262)',
     await seedJob(b.id, 'job-tileset', 'tileset', 'pending');
     // Not bound: finished, too old, a type with no polled status route.
     await seedJob(a.id, 'job-done', 'texture', 'completed');
+    await seedJob(a.id, 'job-failed', 'texture', 'failed');
+    await seedJob(a.id, 'job-cancelled', 'texture', 'cancelled');
     await seedJob(a.id, 'job-old', 'model', 'processing', 30);
+    await seedJob(a.id, 'job-recent', 'model', 'processing', 23);
     await seedJob(a.id, 'job-sfx', 'sfx', 'processing');
     // Not bound: two users claim the same provider job id, so neither is trusted.
     await seedJob(a.id, 'job-claimed', 'model', 'processing');
     await seedJob(c.id, 'job-claimed', 'model', 'processing');
+    // The other claim counts too when it is finished or old.
+    await seedJob(a.id, 'job-claimed-done', 'model', 'processing');
+    await seedJob(c.id, 'job-claimed-done', 'model', 'completed');
+    await seedJob(a.id, 'job-claimed-old', 'model', 'processing');
+    await seedJob(c.id, 'job-claimed-old', 'model', 'processing', 30);
+    // Bound once: the same user reported the job twice.
+    await seedJob(a.id, 'job-same-user', 'model', 'processing');
+    await seedJob(a.id, 'job-same-user', 'model', 'pending');
     // Already bound before the backfill: the existing owner is kept.
     await bindProviderJob(c.id, 'meshy', 'job-bound');
     await seedJob(a.id, 'job-bound', 'model', 'processing');
@@ -188,6 +199,8 @@ describe('migration 0015 binds the generations in flight when it runs (#10262)',
     expect(rows.map((r) => [r.provider, r.provider_job_id, r.user_id])).toEqual([
       ['meshy', 'job-bound', c.id],
       [DB_PROVIDER.model3d, 'job-model', a.id],
+      [DB_PROVIDER.model3d, 'job-recent', a.id],
+      [DB_PROVIDER.model3d, 'job-same-user', a.id],
       [DB_PROVIDER.sprite, 'job-sheet', b.id],
       [DB_PROVIDER.texture, 'job-skybox', a.id],
       [DB_PROVIDER.sprite, 'job-sprite', b.id],
