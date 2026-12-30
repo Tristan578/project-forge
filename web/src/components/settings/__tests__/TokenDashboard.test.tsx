@@ -4,7 +4,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@/test/utils/componentTestUtils';
+import { render, screen, cleanup, fireEvent, waitFor } from '@/test/utils/componentTestUtils';
 import { TokenDashboard } from '../TokenDashboard';
 import { useUserStore } from '@/stores/userStore';
 
@@ -18,6 +18,9 @@ vi.mock('@/lib/tokens/pricing', () => ({
     blaze: { tokens: 5000, priceCents: 4900, label: 'Blaze' },
   },
 }));
+
+const keepPlanForCheckout = vi.hoisted(() => vi.fn((): string | null => null));
+vi.mock('@/stores/slices/orchestratorSlice', () => ({ keepPlanForCheckout }));
 
 vi.mock('lucide-react', () => ({
   Coins: (props: Record<string, unknown>) => <span data-testid="coins-icon" {...props} />,
@@ -59,6 +62,21 @@ describe('TokenDashboard', () => {
   afterEach(() => {
     cleanup();
   });
+
+  it.each([[null, { package: 'spark' }], ['p1', { package: 'spark', projectId: 'p1' }]])(
+    'keeps a waiting game plan before it goes to the checkout, and names its project (%s) (#10270)', async (projectId, body) => {
+      keepPlanForCheckout.mockReturnValueOnce(projectId);
+      const assign = vi.fn();
+      vi.stubGlobal('location', { ...window.location, assign });
+      setupStore();
+      render(<TokenDashboard />);
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ checkoutUrl: 'https://checkout.test' }));
+      fireEvent.click(screen.getByRole('button', { name: /Spark/ }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.test'));
+      const [url, init] = vi.mocked(fetch).mock.calls.at(-1)!;
+      expect([url, JSON.parse(String(init?.body))]).toEqual(['/api/tokens/purchase', body]);
+      vi.unstubAllGlobals();
+    });
 
   it('renders Token Balance heading', () => {
     setupStore();

@@ -28,10 +28,13 @@ export function TokenDashboard() {
   const handlePurchase = async (pkg: string) => {
     setPurchasing(true);
     try {
+      // Only here: the settings do not need what else is in it.
+      const { keepPlanForCheckout } = await import('@/stores/slices/orchestratorSlice');
+      const projectId = keepPlanForCheckout();
       const res = await fetch('/api/tokens/purchase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ package: pkg }),
+        body: JSON.stringify({ package: pkg, ...(projectId && { projectId }) }),
       });
       const data = await res.json();
       if (data.checkoutUrl) {

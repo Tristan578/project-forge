@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createSliceStore } from './sliceTestTemplate';
 import {
   _forgetProjectPlans,
+  keepPlanForCheckout,
   BUILD_LEFT_MESSAGE,
   createOrchestratorSlice,
   INSUFFICIENT_TOKENS_MESSAGE,
@@ -1128,7 +1129,10 @@ describe('orchestratorSlice', () => {
       _forgetProjectPlans();
       state().openOrchestratorProject('a');
     });
-    afterEach(() => { _forgetProjectPlans(); });
+    afterEach(() => {
+      _forgetProjectPlans();
+      vi.stubGlobal('sessionStorage', undefined);
+    });
 
     it('keeps a waiting plan out of another project, and has it again in its own', async () => {
       await state().startQuickStart('cats', '3d');
@@ -1145,6 +1149,51 @@ describe('orchestratorSlice', () => {
       expect(state().currentPlan).toBe(currentPlan);
       expect(state().tokenEstimate).toBe(tokenEstimate);
       expect(mockFetch.mock.calls.filter(([url]) => url === '/api/game/decompose')).toHaveLength(1);
+    });
+
+    // The checkout is a page of its own, and coming back loads ours anew (#10270).
+    const useStorage = (kept = new Map<string, string>()) => vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key),
+    });
+
+    it('has a plan that was refused for a low balance ready to build after a purchase, once, and in its own project', async () => {
+      useStorage();
+      await state().startQuickStart('cats', '3d');
+      const plan = state().currentPlan!;
+      store.setState({
+        orchestratorError: INSUFFICIENT_TOKENS_MESSAGE, tokenEstimate: { ...plan.tokenEstimate, sufficientBalance: false }, savesWhenBuilt: true,
+      });
+      expect(keepPlanForCheckout()).toBeNull();
+      state().openOrchestratorProject(null);
+      expect(keepPlanForCheckout()).toBe('a');
+
+      _forgetProjectPlans();
+      store = createSliceStore(createOrchestratorSlice);
+      state().openOrchestratorProject('b');
+      expect(state()).toMatchObject({ orchestratorStatus: 'idle', currentPlan: null, planReturned: false });
+      state().openOrchestratorProject('a');
+      expect(state()).toMatchObject({
+        orchestratorStatus: 'awaiting_approval', orchestratorError: null, autoApproveGateIds: ['gate_plan'], savesWhenBuilt: true, planReturned: true,
+      });
+      expect(state().currentPlan).toEqual(JSON.parse(JSON.stringify(plan)));
+      expect(state().tokenEstimate?.sufficientBalance).toBe(true);
+      expect(mockFetch.mock.calls.filter(([url]) => url === '/api/game/decompose')).toHaveLength(1);
+
+      // Dropped by the person, it does not come back.
+      state().resetOrchestrator();
+      state().openOrchestratorProject('b');
+      state().openOrchestratorProject('a');
+      expect(state()).toMatchObject({ orchestratorStatus: 'idle', currentPlan: null });
+    });
+
+    it.each(['no storage', 'something else in it'])('goes on without the plan when there is %s', async (what) => {
+      if (what === 'no storage') vi.stubGlobal('sessionStorage', { setItem: () => { throw new Error('full'); }, getItem: () => { throw new Error('denied'); } });
+      else useStorage(new Map([['forge-plan-at-checkout', '{']]));
+      state().openOrchestratorProject('b');
+      expect(state()).toMatchObject({ orchestratorStatus: 'idle', currentPlan: null });
+      await state().startQuickStart('cats', '3d');
+      state().openOrchestratorProject('c');
+      expect(keepPlanForCheckout()).toBe(what === 'no storage' ? null : 'b');
     });
 
     it.each(['while it is away', 'after it is back'] as const)('gives a design to its own project when it is ready %s', async (when) => {
