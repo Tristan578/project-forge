@@ -9,6 +9,9 @@
 import { readPlayDataFromSceneData } from '@/lib/scenes/scenePlayData';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
 
+/** The scene-file key of the creator's own choices. The engine drops it. */
+export const TOUCH_CONTROLS_KEY = 'touchControls';
+
 /** `value` is a browser's `event.code`, or `Left`, `Right` or `Middle` (`InputSource` in engine/src/core/input.rs). */
 export interface TouchKey { type: 'Key' | 'MouseButton'; value: string }
 export type StickDirection = 'up' | 'down' | 'left' | 'right';
@@ -67,9 +70,11 @@ function actionsInUse(scene: unknown, actions: Fields): string[] {
 
 /**
  * @param scene A stranger's scene.
- * @returns `null` for a game that reads no action.
+ * @returns `null` for a game that reads no action, or whose creator has turned the controls off.
  */
 export function readTouchLayout(scene: unknown): TouchLayout | null {
+  const chosen = isRecord(scene) ? scene[TOUCH_CONTROLS_KEY] : null;
+  if (isRecord(chosen) && chosen.enabled === false) return null;
   const bindings = isRecord(scene) ? scene.inputBindings : null;
   const actions = isRecord(bindings) && isRecord(bindings.actions) ? bindings.actions : {};
   const stick: TouchLayout['stick'] = { up: [], down: [], left: [], right: [] };

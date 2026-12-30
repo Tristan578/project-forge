@@ -9,20 +9,11 @@
 import { EXPORTED_SCENE_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import type { PlayEngineRuntime } from '@/lib/engine/loadPlayEngine';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
-import type { PlayFrame } from '@/lib/scripting/scriptRunner';
 import { createPlayedGame } from '../playedGame';
 import { createScreen, LOADING, STARTED } from '../screen';
 import page from '../index.html';
 import styles from '../player.css';
 import { loadWorkerFromText } from './textWorker';
-
-/** What the page's own touch controls hold down (`lib/export/touchControls.ts`). */
-interface TouchInput {
-  pressed: Record<string, boolean>;
-  justPressed: Record<string, boolean>;
-  justReleased: Record<string, boolean>;
-  axes: Record<string, number>;
-}
 
 export interface ExportedGame {
   /** What the engine draws on. */
@@ -42,12 +33,13 @@ export interface ExportedGame {
 }
 
 /** The parts of the published player's page that lie over the game. */
-const PARTS = ['ui', 'hud', 'won', 'notice', 'busy', 'stopped', 'status'];
+const PARTS = ['touch', 'ui', 'hud', 'won', 'notice', 'busy', 'stopped', 'status'];
 
 /** Put the canvas in a box of the same size, with everything that is drawn over it. */
 function addScreen(canvas: HTMLCanvasElement): void {
   const style = document.createElement('style');
-  style.textContent = `${styles}\n#spawnforge-game { position: relative; overflow: hidden; width: fit-content; }`;
+  // The controls are for the thumbs, also where the page shows only a part of the game.
+  style.textContent = `${styles}\n#spawnforge-game { position: relative; overflow: hidden; width: fit-content; }\n#touch { position: fixed; }`;
   // First, so that the page's own rules win.
   document.head.prepend(style);
   const box = document.createElement('div');
@@ -55,25 +47,6 @@ function addScreen(canvas: HTMLCanvasElement): void {
   canvas.replaceWith(box);
   const parts = new DOMParser().parseFromString(page, 'text/html');
   box.append(canvas, ...PARTS.map((id) => document.importNode(parts.getElementById(id)!, true)));
-}
-
-/** The engine knows nothing of the touch controls of the page. */
-function withTouch(frame: PlayFrame): PlayFrame {
-  const page = window as unknown as { __forgeTouchInput?: TouchInput; __forgeTouchFlush?: () => void };
-  const touch = page.__forgeTouchInput;
-  if (!touch) return frame;
-  const input = (frame.inputState ?? {}) as Partial<TouchInput>;
-  const held = (own: Record<string, boolean> | undefined, added: Record<string, boolean>) =>
-    ({ ...own, ...Object.fromEntries(Object.entries(added).filter(([, isOn]) => isOn)) });
-  const inputState = {
-    ...input,
-    pressed: held(input.pressed, touch.pressed),
-    justPressed: held(input.justPressed, touch.justPressed),
-    justReleased: held(input.justReleased, touch.justReleased),
-    axes: { ...input.axes, ...Object.fromEntries(Object.entries(touch.axes).filter(([, value]) => value !== 0)) },
-  };
-  page.__forgeTouchFlush?.();
-  return { ...frame, inputState };
 }
 
 /**
@@ -92,7 +65,6 @@ export async function play({ canvas, scene, projectType, reduceQuality = false, 
   const played = createPlayedGame(scene, canvas, () => engine, screen, () => {}, {
     place: 'an exported game',
     loadWorker: loadWorkerFromText,
-    frame: withTouch,
   });
   let mayPlay = true;
   try {

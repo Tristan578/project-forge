@@ -17,8 +17,8 @@ const DIAGONAL = Math.sin(Math.PI / 8);
 const HUD_GAP = 8;
 /** Scripts change the HUD at any time, and a phone is turned. */
 const LOOK_AT_HUD_MS = 250;
-/** The game's HUD, and the messages of ours that go away by themselves or stay. */
-const HUD = '#hud > div, #ui [role="group"] > div > *, #notice, #no-scripts';
+/** The game's HUD, and what we show at the bottom: messages, and in an exported game the badge. */
+const HUD = '#hud > div, #ui [role="group"] > div > *, #notice, #no-scripts, #forge-branding';
 
 type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
 

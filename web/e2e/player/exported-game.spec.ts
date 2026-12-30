@@ -10,7 +10,6 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test as base, type Page } from '@playwright/test';
 import { generateGameHTML } from '@/lib/export/gameTemplate';
-import type { MobileTouchConfig } from '@/lib/export/touchControls';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
 import { parseDeclaredMembers } from '@/lib/scripting/__tests__/declaredMembers';
 import { generateZipIndexHtml } from '@/lib/export/zipExporter';
@@ -67,11 +66,8 @@ const HUD = {
 const sceneWith = (source: string) => ({
   formatVersion: 3, metadata: { name: 'Game' }, sceneId: 'main', gameUi: JSON.stringify({ screens: [HUD] }),
   entities: [{ entityId: 'hero', name: 'Hero', scriptData: { source, enabled: true } }],
+  inputBindings: { actions: { jump: { name: 'jump', actionType: { type: 'Digital' }, sources: [{ type: 'Key', value: 'Space' }] } }, preset: null },
 });
-const TOUCH: MobileTouchConfig = {
-  enabled: true, autoShow: false, preset: 'platformer', autoReduceQuality: false,
-  buttons: [{ id: 'jump', action: 'jump', position: { bottom: 20, right: 20 }, size: 60 }],
-} as unknown as MobileTouchConfig;
 
 /** One HTML file from a server or a disk, or the files of a ZIP on a server. */
 type Way = 'server' | 'disk' | 'zip';
@@ -109,7 +105,7 @@ const test = base.extend<object, { world: World }>({
         const html = change(way === 'zip'
           ? generateZipIndexHtml({ ...look, loadingScreenHtml: '', loadingScript: '', hasWebGPU: false, hasWebGL2: true })
           : generateGameHTML({
-            ...look, sceneData: JSON.stringify(scene), player: code, mobileTouchConfig: JSON.stringify(TOUCH),
+            ...look, sceneData: JSON.stringify(scene), player: code,
             embeddedWasm: { webgl2: { jsBase64: base64(ENGINE), wasmBase64: '' } },
           }));
         if (way === 'disk') {
@@ -159,15 +155,18 @@ test('an exported game has every function of the script API, and says why some c
 
 test.describe('on a phone', () => {
   test.use({ hasTouch: true });
-  test('touch controls reach the scripts of an exported game', async ({ page: tab, world }) => {
-  await world.open(tab, 'server', SCRIPT);
-  await expect(tab.locator('#hud')).toHaveText('Hello from the script');
-  await tab.evaluate(() => {
-    const { pressed, justPressed } = (window as unknown as { __forgeTouchInput: Record<string, Record<string, boolean>> }).__forgeTouchInput;
-    pressed.jump = justPressed.jump = true;
-  });
-  await expect(tab.locator('#hud')).toHaveText('Jumps: 1');
-  });
+  for (const from of ['server', 'zip'] as const) {
+    test(`touch controls reach the scripts of an exported game (from a ${from})`, async ({ page: tab, world }) => {
+      await world.open(tab, from, SCRIPT);
+      await expect(tab.locator('#hud')).toHaveText('Hello from the script');
+      // Not every browser of a test says that its pointer is a finger, so the first touch does.
+      await tab.locator('#game-canvas').tap({ position: { x: 5, y: 5 } });
+      const jump = tab.locator('#touch').getByText('Jump');
+      await expect(jump).toBeInViewport({ ratio: 1 });
+      await jump.tap();
+      await expect(tab.locator('#hud')).toHaveText('Jumps: 1');
+    });
+  }
 });
 
 for (const from of ['server', 'disk', 'zip'] as const) {
