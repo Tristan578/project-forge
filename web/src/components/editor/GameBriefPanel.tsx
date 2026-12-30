@@ -19,6 +19,7 @@ import { AssetsSection } from './brief/AssetsSection';
 import { Fold, inWords, SelectField, TextField, TextList } from './brief/BriefFields';
 import { DecisionsSection } from './brief/DecisionsSection';
 import { BriefViewContext, useBriefView, useBriefViewState, wordsFor, type BriefView } from './brief/briefView';
+import { IdeaForm } from './brief/IdeaForm';
 import { ScenesSection } from './brief/ScenesSection';
 import { SystemsSection } from './brief/SystemsSection';
 import { CompletionModePicker } from './CompletionModeSection';
@@ -93,6 +94,7 @@ function Sections({ brief }: { brief: GameBrief }) {
         <p className="text-xs text-[var(--sf-text-secondary)]">What the game must have, or must not have.</p>
         <TextList noun="constraint" path={['constraints']} lines={constraints} change={setConstraint} />
       </Fold>
+      <Fold title="Write it with AI" path={['idea']} id="idea"><IdeaForm /></Fold>
     </div>
   );
 }
@@ -168,10 +170,14 @@ export function GameBriefPanel() {
           {brief !== null && <Issues goTo={view.goTo} />}
           {brief !== null && <Sections brief={brief} />}
           {brief === null && unreadable === null && (
-            <EmptyState
-              icon={ClipboardList} title="Plan your game first" action={{ label: 'Create brief', onClick: handleCreate }}
-              description="A brief says what your game is about: its systems, its scenes and what is in them. You can write all of it by hand."
-            />
+            <>
+              <EmptyState
+                icon={ClipboardList} title="Plan your game first" action={{ label: 'Create brief', onClick: handleCreate }}
+                description="A brief says what your game is about: its systems, its scenes and what is in them. You can write all of it by hand."
+              />
+              <h3 className="pt-2 text-sm font-semibold">Or start from an idea</h3>
+              <IdeaForm />
+            </>
           )}
           {brief === null && unreadable !== null && (
             <InlineAlert variant="error" className="space-y-2">

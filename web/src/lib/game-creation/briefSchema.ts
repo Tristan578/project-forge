@@ -12,7 +12,7 @@
  *     `decomposer.ts` field for field, and `decomposerProviderSchema.test.ts`
  *     pins the JSON schema the provider derives from it — a change here is a
  *     change to what the model is told, and must update that snapshot on
- *     purpose (#10180 does so when it adds `openDecisions`).
+ *     purpose (#10180 did so when it added `openDecisions`).
  *   - `zGameBrief` is the editable brief. It adds the fields the decomposer
  *     fills in afterwards (`id`, `description`, `projectType`), the schema
  *     version, an optional brief-local `id` on every system, scene, entity and
@@ -91,6 +91,8 @@ export const BRIEF_LIMITS = Object.freeze({
   assets: 100,
   constraints: 50,
   openDecisions: 20,
+  /** What the model may ask about one description. */
+  askedDecisions: 5,
   decisionOptions: 8,
   decisionPath: 200,
   decisionText: 300,
@@ -161,6 +163,21 @@ const zAssetNeed = z.object({
   fallback: FALLBACK_SCHEMA,
 });
 
+/**
+ * A choice that whoever wrote the design could not make: the model flags it rather
+ * than silently picking (#10180), and the editor shows it as a `decision` issue until
+ * it is resolved or dismissed (#10175). `path` names the part of the brief the question
+ * is about, in dotted form such as `systems.0.type`.
+ */
+const zAskedDecision = z.object({
+  path: z.string().min(1).max(BRIEF_LIMITS.decisionPath),
+  question: z.string().min(1).max(BRIEF_LIMITS.decisionText),
+  options: z
+    .array(z.string().min(1).max(BRIEF_LIMITS.decisionText))
+    .min(1)
+    .max(BRIEF_LIMITS.decisionOptions),
+});
+
 // ---------------------------------------------------------------------------
 // The provider-facing shape
 // ---------------------------------------------------------------------------
@@ -189,6 +206,8 @@ export const zBriefContent = z.object({
   // validation and the retry loop asks again instead of guessing. Optional:
   // omitted means the legacy `win`, which keeps every older brief valid.
   completionMode: z.enum(COMPLETION_MODES).optional(),
+  // What the description leaves open (#10180). Few, so that a person answers them.
+  openDecisions: z.array(zAskedDecision).max(BRIEF_LIMITS.askedDecisions).optional(),
 });
 
 export type BriefContent = z.infer<typeof zBriefContent>;
@@ -249,26 +268,8 @@ const zBriefAsset = zAssetNeed.extend({ id: zItemId.optional() }).strict();
 // Reused whole, so a strict copy rather than an extension.
 const zBriefFeelDirective = zBriefContent.shape.feelDirective.strict();
 
-/**
- * A choice the author of the brief could not make: the AI flags it rather
- * than silently picking (#10180 adds it to the provider shape), and the
- * editor shows it as a `decision` issue until it is resolved or dismissed
- * (#10175). `path` names the part of the brief the question is about, in
- * dotted form such as `systems.0.type`.
- *
- * Strict like the rest of the brief. Brief-only today; when #10180 puts it in
- * the provider shape, give that shape a stripping copy (the leaf rule above)
- * rather than loosening this one.
- */
-export const zOpenDecision = z.object({
-  id: zItemId,
-  path: z.string().min(1).max(BRIEF_LIMITS.decisionPath),
-  question: z.string().min(1).max(BRIEF_LIMITS.decisionText),
-  options: z
-    .array(z.string().min(1).max(BRIEF_LIMITS.decisionText))
-    .min(1)
-    .max(BRIEF_LIMITS.decisionOptions),
-}).strict();
+/** An open decision of the editable brief: the model's, with an id, and strict like the rest of the brief. */
+export const zOpenDecision = zAskedDecision.extend({ id: zItemId }).strict();
 
 export type OpenDecision = z.infer<typeof zOpenDecision>;
 

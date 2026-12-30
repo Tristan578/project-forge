@@ -13,6 +13,7 @@ import type { GddScope } from '@/lib/config/enums';
 import type { EditorState } from '@/stores/editorStore';
 import type { CompletionMode } from '@/stores/slices/types';
 import type { Behavior } from './behaviorVocabulary';
+import type { OpenDecision } from './briefSchema';
 
 // ---------------------------------------------------------------------------
 // Executor names (type-safe union — compile-time checked)
@@ -190,6 +191,8 @@ export interface OrchestratorGDD {
    * alike (`requiresWinCondition` reads both as `win`).
    */
   completionMode?: CompletionMode | undefined;
+  /** What the description left open (#10180). The plan is built with what the design has at those places. */
+  openDecisions?: OpenDecision[] | undefined;
 }
 
 // ---------------------------------------------------------------------------

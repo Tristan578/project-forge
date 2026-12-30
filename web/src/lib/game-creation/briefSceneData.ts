@@ -7,6 +7,7 @@ import { BRIEF_SCENE_DATA_KEY } from '@/lib/scenes/sceneSetKeys';
 import { showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { canonical } from '@/lib/utils/canonicalJson';
 import { validateBrief, type GameBrief } from './briefSchema';
+import { useBriefDraftStore } from './briefDraftStore';
 import { useBriefStore } from './briefStore';
 
 const TOAST = 'game-brief';
@@ -42,6 +43,8 @@ export function readBriefFromSceneData(sceneData: unknown): { brief: GameBrief |
 /** A project was opened: the store has its brief from here on, or none. */
 export function openBrief(sceneData: unknown): void {
   const found = readBriefFromSceneData(sceneData);
+  // What the assistant writes for the last project does not belong in this one.
+  useBriefDraftStore.getState().cancel();
   useBriefStore.getState().hydrate(found?.stored);
   if (found && !found.brief) {
     showPersistentError('The game brief of this project could not be read. It may be from a newer version of SpawnForge. '

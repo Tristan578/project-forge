@@ -10,6 +10,8 @@ import { PANEL_TIER_REQUIREMENTS } from '@/lib/ai/tierAccess';
 import { PANEL_DEFINITIONS } from '@/lib/workspace/panelRegistry';
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { openBrief } from '@/lib/game-creation/briefSceneData';
+import sandboxFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-sandbox.json';
 import winFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
 import type * as CompletionModeModule from '../CompletionModeSection';
 import { CompletionModePicker } from '../CompletionModeSection';
@@ -301,6 +303,77 @@ describe('Game Brief panel', () => {
     act(() => useEditorStore.getState().resetOrchestrator());
   });
 
+  describe('written by the assistant (idea.FR-1.OP-02)', () => {
+    /** As /api/game/decompose sends it: no ids on the parts. */
+    const design = { ...withoutIds(sandboxFixture) as object, id: 'from-ai' };
+    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    const ask = async () => {
+      fireEvent.change(screen.getByLabelText('Your idea'), { target: { value: 'A yard with lanterns' } });
+      await act(async () => press('Generate from idea'));
+    };
+    beforeEach(() => {
+      s().createBrief(winFixture);
+      render(<GameBriefPanel />);
+      press('Write it with AI');
+    });
+
+    it('takes the place of the draft as one step, and is edited like any other', async () => {
+      fetchSpy.mockResolvedValueOnce(reply({ gdd: design }));
+      await ask();
+      expect(fetchSpy).toHaveBeenCalledExactlyOnceWith('/api/game/decompose', expect.objectContaining({
+        body: JSON.stringify({ prompt: 'A yard with lanterns', projectType: '3d' }),
+      }));
+      expect(withoutIds(brief())).toEqual(withoutIds(design));
+      expect(s().issues.filter(({ severity }) => severity === 'error')).toEqual([]);
+      write('Title', 'Mine now');
+      expect(brief().title).toBe('Mine now');
+      press('Undo brief change');
+      press('Undo brief change');
+      expect(brief()).toEqual(winFixture);
+    });
+
+    it.each([
+      [403, { error: 'TIER_REQUIRED', message: 'This feature requires one of: hobbyist' }, 'You can write the whole brief by hand'],
+      [403, { error: 'We could not verify this request came from your browser. Please refresh the page and try again.', code: 'BOT_CHECK' }, 'We could not verify'],
+      [403, { error: 'ACCOUNT_BANNED', message: 'Your account has been suspended.' }, 'Your account has been suspended.'],
+      [402, { error: 'Not enough tokens' }, 'Not enough tokens'],
+      [500, { error: 'decomposition_failed', message: 'Failed to generate game design. Please try again.' }, 'Please try again.'],
+      [200, { gdd: { title: 'x' } }, 'could not be used'],
+    ])('says what to do after an answer of %i, and keeps the draft', async (status, body, words) => {
+      fetchSpy.mockResolvedValueOnce(reply(body, status));
+      await ask();
+      expect(screen.getByRole('alert')).toHaveTextContent(words);
+      expect(brief()).toEqual(winFixture);
+      expect(screen.getByRole('button', { name: 'Generate from idea' })).toBeEnabled();
+    });
+
+    it('shows at once that it works, and throws away what comes after Cancel', async () => {
+      let arrive!: (response: Response) => void;
+      fetchSpy.mockImplementationOnce(() => new Promise((resolve) => { arrive = resolve; }));
+      fireEvent.change(screen.getByLabelText('Your idea'), { target: { value: 'A yard' } });
+      press('Generate from idea');
+      expect(screen.getByRole('button', { name: 'Writing the brief…' })).toBeDisabled();
+      expect(screen.getByRole('status')).toHaveTextContent('is writing the brief');
+      press('Cancel');
+      expect((fetchSpy.mock.calls[0][1] as RequestInit).signal!.aborted).toBe(true);
+      await act(async () => arrive(reply({ gdd: design })));
+      expect(brief()).toEqual(winFixture);
+      expect(screen.getByRole('status')).toHaveTextContent('Stopped. Your brief is unchanged.');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('is thrown away when another project was opened meanwhile, also with the panel closed', async () => {
+      let arrive!: (response: Response) => void;
+      fetchSpy.mockImplementationOnce(() => new Promise((resolve) => { arrive = resolve; }));
+      fireEvent.change(screen.getByLabelText('Your idea'), { target: { value: 'A yard' } });
+      press('Generate from idea');
+      cleanup();
+      openBrief({ gameBrief: { ...winFixture, title: 'Another project' } });
+      await act(async () => arrive(reply({ gdd: design })));
+      expect(brief().title).toBe('Another project');
+    });
+  });
+
   it('keeps a brief that it cannot read until the author starts a new one', async () => {
     const stored = { ...winFixture, briefVersion: 9 };
     s().hydrate(stored);
@@ -319,7 +392,7 @@ describe('Game Brief panel', () => {
     const { container } = render(<><GameBriefPanel /><GameBriefPanel /></>);
     expect((await axe(container)).violations).toEqual([]);
     const panel = within(screen.getAllByTestId('game-brief-panel')[0]);
-    for (const names of [[/^Systems/, 'Movement: walk'], [/^Scenes/, 'Yard', 'Lantern (interactable)'], [/^Assets/, /^3D model/], ['How it ends'], ['How it feels'], [/^Constraints/]]) {
+    for (const names of [[/^Systems/, 'Movement: walk'], [/^Scenes/, 'Yard', 'Lantern (interactable)'], [/^Assets/, /^3D model/], ['How it ends'], ['How it feels'], [/^Constraints/], ['Write it with AI']]) {
       for (const name of names) fireEvent.click(panel.getAllByRole('button', { name })[0]);
       expect((await axe(container)).violations).toEqual([]);
     }

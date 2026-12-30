@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand';
 import type * as Executors from '@/lib/game-creation/executors';
 import type { ExecutorDefinition } from '@/lib/game-creation/types';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
 import winFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
 import sandboxFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-sandbox.json';
 import { createOrchestratorSlice, type OrchestratorSlice } from '../orchestratorSlice';
@@ -23,8 +24,10 @@ vi.mock('@/stores/editorStore', () => ({
 }));
 vi.mock('@/stores/userStore', () => ({ useUserStore: { getState: () => ({ tier: 'starter', tokenBalance: { total: 1000 } }) } }));
 
-const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ reservationId: 'r1' })));
-const urls = () => (fetchSpy.mock.calls as unknown as string[][]).map(([url]) => url);
+const fetchSpy = vi.fn(async (_url: string) => new Response(JSON.stringify({ reservationId: 'r1' })));
+const briefs = () => useBriefStore.getState();
+const answer = (gdd: unknown) => fetchSpy.mockImplementationOnce(async () => new Response(JSON.stringify({ gdd })));
+const urls = () => fetchSpy.mock.calls.map(([url]) => url);
 const DECISION = { id: 'd1', path: 'feelDirective.pacing', question: 'How fast?', options: ['slow', 'fast'] };
 
 let store: StoreApi<OrchestratorSlice>;
@@ -34,6 +37,7 @@ const winSteps = () => s().currentPlan!.steps.filter(({ executor, input }) => ex
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchSpy);
   fetchSpy.mockClear();
+  briefs().hydrate(undefined);
   store = createSliceStore(createOrchestratorSlice);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -120,5 +124,56 @@ describe('startFromBrief', () => {
     expect(step.error).toMatchObject({ code: 'ASSET_GENERATION_UNAVAILABLE', userFacingMessage: expect.stringContaining('Asset generation is not available') });
     expect(brief.title).toBe(winFixture.title);
     expect(s().currentPlan!.gdd).toEqual(brief);
+  });
+});
+
+// idea.FR-1.OP-02 (#10180)
+describe('startDecomposition', () => {
+  /** What the server sends: a design without ids on its parts. */
+  const design = (JSON.parse(JSON.stringify(winFixture), (key, item: unknown) => (key === 'id' && item !== winFixture.id ? undefined : item)));
+
+  it('makes the design the brief of the project, and plans exactly that brief', async () => {
+    briefs().createBrief(sandboxFixture);
+    answer({ ...design, openDecisions: [DECISION] });
+    await s().startDecomposition('a yard', '3d');
+    expect(s().orchestratorStatus).toBe('awaiting_approval');
+    expect(briefs().brief).toMatchObject({ title: winFixture.title, openDecisions: [DECISION] });
+    expect(briefs().brief!.systems.every(({ id }) => Boolean(id))).toBe(true);
+    expect(s().currentPlan!.gdd).toEqual(briefs().brief);
+    expect(s().orchestratorWarnings).toEqual([{ message: expect.stringContaining('How fast?') as string }]);
+    briefs().undo();
+    expect(briefs().brief).toEqual(sandboxFixture);
+  });
+
+  it('asks for no design that could not take the place of a brief that cannot be read', async () => {
+    briefs().hydrate({ briefVersion: 9 });
+    await s().startDecomposition('a yard', '3d');
+    expect(s().orchestratorStatus).toBe('failed');
+    expect(s().orchestratorError).toContain('could not be read');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['cancelled', () => s().cancelPipeline()],
+    ['another project was opened', () => store.setState({ projectRevision: 2 } as Partial<OrchestratorSlice>)],
+  ])('throws a late design away: %s', async (_why, meanwhile) => {
+    briefs().createBrief(sandboxFixture);
+    let arrive!: (response: Response) => void;
+    fetchSpy.mockImplementationOnce(() => new Promise((resolve) => { arrive = resolve; }));
+    const run = s().startDecomposition('a yard', '3d');
+    meanwhile();
+    arrive(new Response(JSON.stringify({ gdd: design })));
+    await run;
+    expect(briefs().brief).toEqual(sandboxFixture);
+    expect(s().currentPlan).toBeNull();
+    expect(s().orchestratorStatus).toBe('cancelled');
+  });
+
+  it('says so when the design is no brief, and leaves the brief alone', async () => {
+    briefs().createBrief(sandboxFixture);
+    answer({ title: 'x' });
+    await s().startDecomposition('a yard', '3d');
+    expect(s().orchestratorError).toContain('could not be used');
+    expect(briefs().brief).toEqual(sandboxFixture);
   });
 });

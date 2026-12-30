@@ -18,6 +18,16 @@ From a brief, **Build game** makes a plan with its cost. Nothing is built, and n
 
 **Undo** and **Redo** in the panel are for the brief alone. Undo in the toolbar is for the scene.
 
+## Writing It With AI
+
+Describe your idea in a few sentences and press **Generate from idea**. You find it under **Or start from an idea** when there is no brief yet, and under **Write it with AI** when there is one. The AI writes a whole brief, which you then change like one that you wrote yourself. It needs a paid plan or tokens, and shows what it costs.
+
+It replaces the brief that you had. One **Undo** brings yours back. **Cancel** stops it and leaves your brief as it was, but the tokens may be used all the same.
+
+What your idea leaves open becomes an [open question](#open-questions), so that you decide and not the AI. The AI fills in its best guess until you do.
+
+When you ask for a game in the chat, the game becomes the brief of the project in the same way.
+
 ## Sections
 
 | Section | What goes in it |
