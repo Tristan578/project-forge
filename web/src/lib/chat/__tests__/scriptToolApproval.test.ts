@@ -26,6 +26,9 @@ const SINKS = new Set([
 /** The engine commands behind them, for a handler that goes past the store. */
 const SINK_COMMANDS = new Set(['set_script', 'load_scene', 'apply_script_template']);
 
+/** They set a script that SpawnForge wrote, whatever the model sends. compoundHandlers.test.ts checks it. */
+const OWN_SCRIPT_ONLY = ['setup_character'];
+
 /** Files outside the handlers that use one of these, and why no tool needs a gate for it. */
 const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
   'stores/slices/scriptSlice.ts': 'defines the store actions',
@@ -130,9 +133,13 @@ describe('AI tools that can turn a script on', () => {
 
   it('all need approval, in the browser and on the server', () => {
     const hint = 'Set `destructive: true` in mcp-server/manifest/commands.json (and its two copies), and add it to destructiveCommands.ts';
-    expect(found.filter((name) => !isDestructiveCommand(name)), hint).toEqual([]);
-    // A tool that the agent is not offered has no entry.
-    expect(found.filter((name) => (AGENT_TOOL_APPROVAL[name] ?? 'user-approval') !== 'user-approval'), hint).toEqual([]);
+    expect(found.filter((name) => !isDestructiveCommand(name)), hint).toEqual(OWN_SCRIPT_ONLY);
+    // With a script in it, for the one tool whose input decides. A tool that the agent is not offered has no entry.
+    const input = { entityConfigs: [{ entityName: 'Door', script: { source: 'x' } }] };
+    expect(found.filter((name) => {
+      const status = AGENT_TOOL_APPROVAL[name] ?? 'user-approval';
+      return (typeof status === 'function' ? status(input) : status) !== 'user-approval';
+    }), hint).toEqual(OWN_SCRIPT_ONLY);
   });
 
   it('are the only way from a tool to a script', () => {

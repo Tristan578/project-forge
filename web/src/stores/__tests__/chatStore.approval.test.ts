@@ -250,6 +250,26 @@ describe('chatStore — server-side tool approval (PF-8860)', () => {
     expect(executeToolCall).toHaveBeenCalledExactlyOnceWith('create_script', { source: 'x', entityId: 'door' }, expect.any(Object));
   });
 
+  it('does not give an approved script to another object that got the name since (#10588)', async () => {
+    const input = { entityConfigs: [{ entityName: 'Door', script: { source: 'x' } }] };
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(mockSSEResponse(gatedTurn({ toolName: 'configure_game_mechanics', input })))
+      .mockResolvedValue(mockSSEResponse(makeApprovalResumeSSEEvents({
+        approvalId: 'ap-1', toolCallId: 'tc-del', approved: true, text: 'Done.', echoResponse: true,
+      })));
+    const { useChatStore: store } = await import('../chatStore');
+    store.setState(INITIAL);
+    const named = (entityId: string) => vi.spyOn(mockEditorState, 'getState').mockReturnValue({
+      ...mockEditorState.getState(), sceneGraph: { rootIds: [], nodes: { [entityId]: { entityId, name: 'Door', components: [] } } },
+    } as never);
+    named('door');
+    await store.getState().sendMessage('make it open');
+    named('wall');
+    await store.getState().resumeAfterApproval(store.getState().messages[1].id, [{ toolCallId: 'tc-del', approved: true }]);
+    expect(executeToolCall).not.toHaveBeenCalled();
+    expect(store.getState().messages[1].toolCalls?.[0]).toMatchObject({ status: 'error', error: expect.stringContaining('no longer the object') });
+  });
+
   it('approving executes locally and resumes with a correlatable history', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')

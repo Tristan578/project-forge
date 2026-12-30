@@ -55,6 +55,24 @@ describe('DESTRUCTIVE_COMMANDS', () => {
     expect(isDestructiveCommand('delete_entities', { deleteSources: false })).toBe(true);
   });
 
+  it('asks about game settings only when they bring a script (#10588)', () => {
+    const status = AGENT_TOOL_APPROVAL.configure_game_mechanics;
+    const door = { entityName: 'Door' };
+    for (const [input, asks] of [
+      [{}, false],
+      [{ inputPreset: 'fps', entityConfigs: [door, { ...door, physics: { mass: 2 } }, null] }, false],
+      [{ entityConfigs: [door, { ...door, script: { source: 'x' } }] }, true],
+      // Not a script that the handler sets, but not a call without one either.
+      [{ entityConfigs: [{ ...door, script: 'x' }] }, true],
+      [{ entityConfigs: { 0: { script: { source: 'x' } } } }, true],
+      [undefined, true],
+    ] as const) {
+      expect(isDestructiveCommand('configure_game_mechanics', input), JSON.stringify(input)).toBe(asks);
+      expect(typeof status === 'function' && status(input)).toBe(asks ? 'user-approval' : 'not-applicable');
+    }
+    expect(isDestructiveCommand('setup_character', { name: 'Hero' })).toBe(false);
+  });
+
   it('does not flag ordinary edits', () => {
     for (const name of ['spawn_entity', 'update_transform', 'set_visibility', 'remove_physics2d']) {
       expect(isDestructiveCommand(name)).toBe(false);

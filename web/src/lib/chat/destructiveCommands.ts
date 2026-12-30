@@ -61,7 +61,6 @@ export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'restore_checkpoint',
   'set_script',
   'set_visual_script',
-  'setup_character',
   'setup_game_from_description',
   'start_from_idea',
   'switch_scene',
@@ -76,11 +75,19 @@ export const DELETES_ITS_SOURCES: ReadonlySet<string> = new Set([
   'csg_union',
 ]);
 
+/** For these, the input says whether there is something to ask (#10588). The others always ask. */
+export const ASKS_BY_INPUT: ReadonlySet<string> = new Set([...DELETES_ITS_SOURCES, 'configure_game_mechanics']);
+
+const hasNoScripts = (entityConfigs: unknown) => entityConfigs === undefined
+  || (Array.isArray(entityConfigs) && entityConfigs.every((config: { script?: unknown } | null) => !config?.script));
+
 /**
  * Whether a call is gated server-side and must never run unapproved. The server asks the same
  * function (`AGENT_TOOL_APPROVAL`), so both agree about the calls that depend on their input.
  */
 export function isDestructiveCommand(name: string, input?: unknown): boolean {
-  if (DELETES_ITS_SOURCES.has(name) && (input as { deleteSources?: unknown } | null | undefined)?.deleteSources === false) return false;
+  const given = input as { deleteSources?: unknown; entityConfigs?: unknown } | null | undefined;
+  if (DELETES_ITS_SOURCES.has(name) && given?.deleteSources === false) return false;
+  if (name === 'configure_game_mechanics' && given && hasNoScripts(given.entityConfigs)) return false;
   return DESTRUCTIVE_COMMANDS.has(name);
 }

@@ -224,6 +224,16 @@ describe('tool approval — real SDK', () => {
     expect(parts.some((p) => p.type === 'tool-approval-request')).toBe(asks);
   });
 
+  it.each([[undefined, false], [{ source: 'x' }, true]])('blocks game settings with the script %s: %s (#10588)', async (script, asks) => {
+    const { parts, errors } = await drain(
+      toolCallingModel('configure_game_mechanics', { inputPreset: 'fps', entityConfigs: [{ entityName: 'Door', script }] }),
+      [{ role: 'user', content: 'make it a shooter' }],
+    );
+
+    expect(errorNames(errors)).toEqual([]);
+    expect(parts.some((p) => p.type === 'tool-approval-request')).toBe(asks);
+  });
+
   it('does NOT block an ordinary scene edit', async () => {
     const { parts, errors } = await drain(
       toolCallingModel('spawn_entity', { entityType: 'cube' }),

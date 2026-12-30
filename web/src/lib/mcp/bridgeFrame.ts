@@ -45,13 +45,14 @@ export async function handleBridgeFrame(
   }
   if (!isCommandFrame(parsed)) return;
   const { requestId, name } = parsed;
-  const verdict = bridgeVerdict(name);
+  const payload = parsed.payload ?? {};
+  const verdict = bridgeVerdict(name, payload);
   if (!verdict.allowed) {
     announceBridgeActivity(name, 'refused');
     send({ type: 'command_result', requestId, error: verdict.reason });
     return;
   }
-  const result = await executeToolCall(name, parsed.payload ?? {}, useEditorStore.getState());
+  const result = await executeToolCall(name, payload, useEditorStore.getState());
   // Announced whichever way it went: the point of the record is that the
   // person at the keyboard can see the agent acting on their scene.
   announceBridgeActivity(name, result.success ? 'ran' : 'failed');

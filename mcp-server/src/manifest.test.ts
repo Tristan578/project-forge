@@ -30,7 +30,8 @@ const EXPECTED_CATEGORIES = [
  *   3. it has an irreversible effect outside the editor session —
  *      `publish_game`, `delete_leaderboard`, `delete_asset`;
  *   4. it can turn a script on. That destroys nothing, but the script runs as
- *      the person who presses Play, so they decide (#10581).
+ *      the person who presses Play, so they decide (#10581). `setup_character` is not
+ *      one of them: it writes its one script itself (#10588).
  *      `web/src/lib/chat/__tests__/scriptToolApproval.test.ts` finds these.
  *
  * Detaching a COMPONENT from an entity is not destructive under this
@@ -111,7 +112,6 @@ const EXPECTED_DESTRUCTIVE_COMMANDS = [
   'restore_checkpoint',
   'set_script',
   'set_visual_script',
-  'setup_character',
   'setup_game_from_description',
   'start_from_idea',
   'switch_scene',

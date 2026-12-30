@@ -8438,7 +8438,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": true,
+      "destructive": false,
       "visibility": "public"
     },
     {
