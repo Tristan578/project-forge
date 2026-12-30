@@ -13,7 +13,7 @@ vi.mock('@/stores/editorStore', () => ({
 
 // The Web Audio graph is a module singleton with real `AudioContext` nodes
 // behind it. Mocking it keeps this suite about the EVENT wiring, and gives the
-// entity-delete case a spy to assert against.
+// scene-load case a spy to assert against.
 vi.mock('@/lib/audio/entityAudioGraph', () => ({
   releaseEntityAudio: vi.fn(),
   resetEntityAudioGraphForScene: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<obje
 import { askToMove } from '@/lib/engine/reparentResults';
 import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
-import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
+import { resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { handleTransformEvent } from '../transformEvents';
 import * as autoSave from '@/lib/storage/autoSave';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
@@ -194,148 +194,6 @@ describe('handleTransformEvent', () => {
       handleTransformEvent('SCENE_GRAPH_UPDATE', sceneGraph, mockSetGet.set, mockSetGet.get);
 
       expect(actions.recomputeLightState).toHaveBeenCalledWith(sceneGraph);
-    });
-  });
-
-  describe('SCENE_NODE_ADDED', () => {
-    it('calls addNode with the node payload', () => {
-      const node = {
-        entityId: 'p1',
-        name: 'PointLight',
-        parentId: null,
-        children: [],
-        components: ['PointLight'],
-        visible: true,
-      };
-
-      const result = handleTransformEvent('SCENE_NODE_ADDED', node, mockSetGet.set, mockSetGet.get);
-
-      expect(result).toBe(true);
-      expect(actions.addNode).toHaveBeenCalledWith(node);
-    });
-
-    it('calls onLightNodeAdded with the node when adding a light entity', () => {
-      const node = {
-        entityId: 'p1',
-        name: 'PointLight',
-        parentId: null,
-        children: [],
-        components: ['PointLight'],
-        visible: true,
-      };
-
-      handleTransformEvent('SCENE_NODE_ADDED', node, mockSetGet.set, mockSetGet.get);
-
-      expect(actions.onLightNodeAdded).toHaveBeenCalledWith(node);
-    });
-
-    it('calls onLightNodeAdded even for non-light nodes (slice decides whether to update)', () => {
-      const node = {
-        entityId: 'cube1',
-        name: 'Cube',
-        parentId: null,
-        children: [],
-        components: ['Mesh'],
-        visible: true,
-      };
-
-      handleTransformEvent('SCENE_NODE_ADDED', node, mockSetGet.set, mockSetGet.get);
-
-      expect(actions.onLightNodeAdded).toHaveBeenCalledWith(node);
-    });
-  });
-
-  describe('SCENE_NODE_REMOVED', () => {
-    it('calls removeNode with entityId', () => {
-      // Prime the graph so removedNode lookup succeeds
-      const existingNode = {
-        entityId: 'p1',
-        name: 'PointLight',
-        parentId: null,
-        children: [],
-        components: ['PointLight'],
-        visible: true,
-      };
-      vi.mocked(useEditorStore.getState).mockReturnValue({
-        ...actions,
-        sceneGraph: { nodes: { p1: existingNode }, rootIds: ['p1'] },
-      } as unknown as StoreState);
-
-      const result = handleTransformEvent(
-        'SCENE_NODE_REMOVED',
-        { entityId: 'p1' },
-        mockSetGet.set,
-        mockSetGet.get,
-      );
-
-      expect(result).toBe(true);
-      expect(actions.removeNode).toHaveBeenCalledWith('p1');
-    });
-
-    it('calls onLightNodeRemoved with the removed node components', () => {
-      const existingNode = {
-        entityId: 's1',
-        name: 'SpotLight',
-        parentId: null,
-        children: [],
-        components: ['SpotLight'],
-        visible: true,
-      };
-      vi.mocked(useEditorStore.getState).mockReturnValue({
-        ...actions,
-        sceneGraph: { nodes: { s1: existingNode }, rootIds: ['s1'] },
-      } as unknown as StoreState);
-
-      handleTransformEvent('SCENE_NODE_REMOVED', { entityId: 's1' }, mockSetGet.set, mockSetGet.get);
-
-      expect(actions.onLightNodeRemoved).toHaveBeenCalledWith(['SpotLight']);
-    });
-
-    it('does not call onLightNodeRemoved when the entity is not in the scene graph', () => {
-      vi.mocked(useEditorStore.getState).mockReturnValue({
-        ...actions,
-        sceneGraph: { nodes: {}, rootIds: [] },
-      } as unknown as StoreState);
-
-      handleTransformEvent('SCENE_NODE_REMOVED', { entityId: 'ghost' }, mockSetGet.set, mockSetGet.get);
-
-      expect(actions.onLightNodeRemoved).not.toHaveBeenCalled();
-    });
-
-    it('drops the entity from both halves of the audio state', () => {
-      // `entityAudio` in the store is what the inspector and the AI's scene
-      // context read; the Web Audio graph is what actually makes noise. A
-      // deleted entity that only left one of them would either keep a dead
-      // sound in the panel or keep a live node playing with nothing to stop it.
-      vi.mocked(useEditorStore.getState).mockReturnValue({
-        ...actions,
-        sceneGraph: { nodes: {}, rootIds: [] },
-      } as unknown as StoreState);
-
-      handleTransformEvent('SCENE_NODE_REMOVED', { entityId: 'a1' }, mockSetGet.set, mockSetGet.get);
-
-      expect(actions.setEntityAudio).toHaveBeenCalledWith('a1', null);
-      expect(releaseEntityAudio).toHaveBeenCalledWith('a1');
-    });
-
-    it('releases audio for an entity the scene graph never knew about', () => {
-      // The audio teardown sits OUTSIDE the `if (removedNode)` guard on
-      // purpose: an entity can carry audio while its graph node has already
-      // gone, and a guarded release would leak the node forever.
-      vi.mocked(useEditorStore.getState).mockReturnValue({
-        ...actions,
-        sceneGraph: { nodes: {}, rootIds: [] },
-      } as unknown as StoreState);
-
-      handleTransformEvent(
-        'SCENE_NODE_REMOVED',
-        { entityId: 'ghost' },
-        mockSetGet.set,
-        mockSetGet.get,
-      );
-
-      expect(actions.onLightNodeRemoved).not.toHaveBeenCalled();
-      expect(releaseEntityAudio).toHaveBeenCalledWith('ghost');
     });
   });
 

@@ -60,13 +60,13 @@ function rustFiles(dir: string): string[] {
  *
  * Matched on `emit_event("NAME"` so the three call spellings in the tree
  * (`emit_event`, `events::emit_event`, `crate::bridge::events::emit_event`) are all
- * covered by one pattern.
+ * covered by one pattern. A constant in its place (`emit_event(TERRAIN_CHANGED_EVENT`)
+ * is looked up by its name.
  *
- * Scope and its limit: this proves a name is emitted SOMEWHERE in the engine as a
- * string literal. Emit sites are spread across `bridge/` and `core/`
- * (`TRANSFORM_CHANGED` comes from `core/gizmo.rs` as well as
- * `bridge/core_systems.rs`), so the whole tree is scanned. Every emit in the tree
- * today passes a literal; a future dynamically-named emit would fail this scan
+ * Scope and its limit: this proves a name is emitted SOMEWHERE in the engine.
+ * Emit sites are spread across `bridge/` and `core/` (`TRANSFORM_CHANGED` comes from
+ * `core/gizmo.rs` as well as `bridge/core_systems.rs`), so the whole tree is
+ * scanned. A future emit with a name that is put together would fail this scan
  * rather than slip past it, which is the safe direction.
  */
 export function emittedEventNames(): Set<string> {
@@ -75,12 +75,12 @@ export function emittedEventNames(): Set<string> {
     throw new Error(`No .rs files found under ${ENGINE_SRC} — refusing to pass vacuously.`);
   }
 
+  const source = files.map((file) => readFileSync(file, 'utf8')).join('\n');
+  const constants = new Map([...source.matchAll(/const ([A-Z0-9_]+): &str = "([A-Z0-9_]+)";/g)].map(([, name, value]) => [name, value]));
   const names = new Set<string>();
-  for (const file of files) {
-    const source = readFileSync(file, 'utf8');
-    for (const match of source.matchAll(/emit_event\(\s*"([A-Z0-9_]+)"/g)) {
-      names.add(match[1]);
-    }
+  for (const [, literal, constant] of source.matchAll(/emit_event\(\s*(?:"([A-Z0-9_]+)"|(?:\w+::)*([A-Z0-9_]+)\s*,)/g)) {
+    const name = literal ?? constants.get(constant);
+    if (name !== undefined) names.add(name);
   }
 
   if (names.size === 0) {
