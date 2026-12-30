@@ -34,6 +34,7 @@ import { withRetryGuidance } from '@/lib/generate/retryGuidance';
 import { JOB_NOT_FOUND_MESSAGE } from '@/lib/generate/jobNotFound';
 import { ESTIMATED_TIMES } from '@/lib/generation/estimatedTimes';
 import { replaceDataUrlType, sniffImageMimeType } from '@/lib/engine/textureFormatGuard';
+import { place, type Placement } from '@/lib/engine/placement';
 import { defaultTextureSlot } from '@/lib/engine/textureSlot';
 
 const POLL_INTERVAL_MS = 3000;
@@ -496,7 +497,8 @@ export function useGenerationPolling() {
         // the model as a sibling root. Textures/audio already consume this id;
         // models were the only generated type that dropped it.
         const placement = shouldPlace
-          ? placementOf(useEditorStore.getState().importGltf(base64, assetName, job.targetEntityId))
+          ? await place((assetId) =>
+              useEditorStore.getState().importGltf(base64, assetName, job.targetEntityId, assetId))
           : { autoPlaced: false };
 
         updateJob(id, {
@@ -555,6 +557,8 @@ export function useGenerationPolling() {
         // One refused map means the material was not fully placed; every
         // refusal is kept, named by its map, so the record says which.
         const placementErrors: string[] = [];
+        // All maps are given to the engine before its answers are waited for.
+        const placements: { mapType: string; placement: Promise<Placement> }[] = [];
         for (const [mapType, url] of Object.entries(data.maps)) {
           const materialSlot = slotMap[mapType];
           if (!materialSlot) continue;
@@ -569,12 +573,15 @@ export function useGenerationPolling() {
 
           const blob = await downloadBinary(url);
           const base64 = await blobToTextureDataUrl(blob);
-          const placement = placementOf(
-            useEditorStore.getState().loadTexture(base64, `${mapType}_${entityId}`, entityId, slot),
-          );
-          if (placement.placementError !== undefined) {
-            placementErrors.push(`${mapType}: ${placement.placementError}`);
-          }
+          placements.push({
+            mapType,
+            placement: place((assetId) =>
+              useEditorStore.getState().loadTexture(base64, `${mapType}_${entityId}`, entityId, slot, assetId)),
+          });
+        }
+        for (const { mapType, placement } of placements) {
+          const { placementError } = await placement;
+          if (placementError !== undefined) placementErrors.push(`${mapType}: ${placementError}`);
         }
         // On a sprite, a job whose every map was material-only placed nothing.
         if (spriteTarget && appliedMaps === 0) {
@@ -618,7 +625,7 @@ export function useGenerationPolling() {
 
         const assetName = (ppResult.metadata.assetName as string) ?? `Music_${job.prompt.slice(0, 20)}`;
         const store = useEditorStore.getState();
-        store.importAudio(base64, assetName);
+        const imported = place((assetId) => store.importAudio(base64, assetName, assetId));
 
         // Async/jobId path parity with the sync branch (#9854): a track that
         // arrives via job polling (the durable QStash path, or any non-instant
@@ -642,7 +649,8 @@ export function useGenerationPolling() {
         // Attach looping music audio to target entity
         // Use targetEntityId (from autoPlace) or fall back to legacy entityId
         const entityId = job.targetEntityId ?? job.entityId;
-        if (entityId && job.autoPlace !== false) {
+        const shouldPlace = !!entityId && job.autoPlace !== false;
+        if (shouldPlace) {
           store.setAudio(entityId, {
             assetId: assetName,
             volume: 0.7,
@@ -663,7 +671,7 @@ export function useGenerationPolling() {
           metadata: {
             ...job.metadata,
             ...ppResult.metadata,
-            autoPlaced: !!entityId && job.autoPlace !== false,
+            ...(shouldPlace ? await imported : { autoPlaced: false }),
             targetEntityId: entityId,
           },
         });
@@ -680,7 +688,8 @@ export function useGenerationPolling() {
         const slot = job.materialSlot ?? defaultTextureSlot(entityId, useEditorStore.getState().sprites);
 
         const placement = entityId && job.autoPlace !== false
-          ? placementOf(useEditorStore.getState().loadTexture(base64, assetName, entityId, slot))
+          ? await place((assetId) =>
+              useEditorStore.getState().loadTexture(base64, assetName, entityId, slot, assetId))
           : { autoPlaced: false };
 
         updateJob(id, {
@@ -709,14 +718,14 @@ export function useGenerationPolling() {
         // The id is made here, because the sheet has to name the texture by it:
         // the engine cuts the texture that it has under that id (#10408).
         const textureId = crypto.randomUUID();
-        const placement = shouldPlace
-          ? placementOf(useEditorStore.getState().loadTexture(
+        const placed = shouldPlace
+          ? place((assetId) => useEditorStore.getState().loadTexture(
               base64,
               assetName,
               entityId,
               defaultTextureSlot(entityId, useEditorStore.getState().sprites),
-              textureId,
-            ))
+              assetId,
+            ), textureId)
           : { autoPlaced: false };
 
         // Slice the sprite sheet into individual frames
@@ -739,7 +748,7 @@ export function useGenerationPolling() {
           metadata: {
             ...job.metadata,
             ...ppResult.metadata,
-            ...placement,
+            ...(await placed),
             targetEntityId: entityId,
             spriteSheet: {
               columns: grid.columns,
@@ -764,7 +773,8 @@ export function useGenerationPolling() {
 
         // Apply as texture on the target entity
         const placement = entityId && job.autoPlace !== false
-          ? placementOf(useEditorStore.getState().loadTexture(base64, assetName, entityId, slot))
+          ? await place((assetId) =>
+              useEditorStore.getState().loadTexture(base64, assetName, entityId, slot, assetId))
           : { autoPlaced: false };
 
         updateJob(id, {
@@ -934,22 +944,6 @@ export function useGenerationPolling() {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Download failed: ${response.status}`);
     return response.blob();
-  }
-
-  /**
-   * What handing a generated asset to the editor came to.
-   *
-   * A refusal - the engine, or the format gate in front of it, turning the
-   * file away, reachable since #10396 - is recorded against the job as NOT
-   * placed, with the reason, rather than reported as `autoPlaced: true`. The
-   * generation itself succeeded, so the job still completes and nothing is
-   * refunded; the slice has already shown the person the refusal.
-   */
-  function placementOf(
-    outcome: { success: boolean; error?: string } | void,
-  ): { autoPlaced: boolean; placementError?: string } {
-    if (!outcome || outcome.success !== false) return { autoPlaced: true };
-    return { autoPlaced: false, placementError: outcome.error ?? 'the engine rejected it' };
   }
 
   async function blobToBase64(blob: Blob): Promise<string> {

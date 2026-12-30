@@ -66,6 +66,7 @@ vi.mock('@/stores/editorStore', () => ({
       setAudio: mockSetAudio,
       setSpriteSheet: mockSetSpriteSheet,
       sprites: mockSprites,
+      addAssetToRegistry: vi.fn(),
     }),
   },
 }));
@@ -135,6 +136,8 @@ vi.mock('@/lib/sprites/sheetImporter', () => ({
 }));
 
 import { useGenerationPolling } from '../useGenerationPolling';
+import { handleMaterialEvent } from '../events/materialEvents';
+import { handleAudioEvent } from '../events/audioEvents';
 // The REAL asset slice, for the tests that drive the poller against the
 // store's own answer when no engine is attached (#10396): no dispatcher is
 // ever set in this file, which is exactly that state.
@@ -146,6 +149,12 @@ import { RETRY_GUIDANCE } from '@/lib/generate/retryGuidance';
 // The real 404 sentence the status routes send (#10262), so the terminal-404
 // tests prove the route's wording is what reaches the person.
 import { JOB_NOT_FOUND_MESSAGE, JOB_OWNERSHIP_UNAVAILABLE_MESSAGE } from '@/lib/generate/jobNotFound';
+
+/** An event as the engine sends it, through the editor's own handlers. */
+function engineSays(type: string, data: Record<string, unknown>) {
+  const handled = handleMaterialEvent(type, data, vi.fn(), vi.fn()) || handleAudioEvent(type, data, vi.fn(), vi.fn());
+  expect(handled).toBe(true);
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1369,6 +1378,7 @@ describe('useGenerationPolling', () => {
       expect(mockImportAudio).toHaveBeenCalledWith(
         'data:audio/mpeg;base64,dGVzdA==',
         expect.any(String),
+        expect.any(String),
       );
     });
 
@@ -1884,6 +1894,7 @@ describe('useGenerationPolling', () => {
         'data:model/gltf-binary;base64,AAAA',
         'TestAsset',
         'ent-1',
+        expect.any(String),
       );
 
       expect(mockUpdateJob).toHaveBeenCalledWith('ap1', expect.objectContaining({
@@ -1917,6 +1928,32 @@ describe('useGenerationPolling', () => {
         metadata: expect.objectContaining({ autoPlaced: false }),
       }));
 
+      cleanup();
+    });
+
+    // The command is answered when it is queued; the engine loads the model later (#10409).
+    it.each([
+      ['MODEL_SHOWN', {}, { autoPlaced: true }],
+      ['MODEL_LOAD_FAILED', { reason: 'a part of it could not be read' }, { autoPlaced: false, placementError: 'a part of it could not be read' }],
+      ['ASSET_IMPORT_FAILED', { kind: 'gltf_model', reason: 'the file is too large' }, { autoPlaced: false, placementError: 'the file is too large' }],
+    ])('waits for the engine: %s', async (event, payload, recorded) => {
+      const cleanup = setupModelCompletion({ autoPlace: true, targetEntityId: 'ent-1' });
+      mockImportGltf.mockReturnValueOnce({ success: true });
+
+      renderHook(() => useGenerationPolling());
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const assetId = mockImportGltf.mock.calls[0]![3];
+      // Bytes received, another model shown: neither is an answer about this one.
+      engineSays('ASSET_IMPORTED', { assetId, name: 'TestAsset', kind: 'gltf_model', fileSize: 1 });
+      engineSays('MODEL_SHOWN', { assetId: 'another' });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(mockUpdateJob).not.toHaveBeenCalledWith('ap1', expect.objectContaining({ status: 'completed' }));
+
+      engineSays(event, { assetId, name: 'TestAsset', ...payload });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const done = mockUpdateJob.mock.calls.find((call) => call[1].status === 'completed')![1];
+      expect(done.metadata).toMatchObject(recorded);
+      expect('placementError' in done.metadata).toBe('placementError' in recorded);
       cleanup();
     });
 
@@ -2030,12 +2067,14 @@ describe('useGenerationPolling', () => {
         expect.stringContaining('albedo'),
         'ent-tex-target',
         'base_color',
+        expect.any(String),
       );
       expect(mockLoadTexture).toHaveBeenCalledWith(
         'data:image/png;base64,AAAA',
         expect.stringContaining('normal'),
         'ent-tex-target',
         'normal_map',
+        expect.any(String),
       );
 
       cleanup();
@@ -2056,6 +2095,7 @@ describe('useGenerationPolling', () => {
         expect.stringContaining('albedo'),
         'ent-tex-sprite',
         'sprite',
+        expect.any(String),
       );
       expect(mockUpdateJob).toHaveBeenCalledWith('at1', expect.objectContaining({
         status: 'completed',
@@ -2100,6 +2140,7 @@ describe('useGenerationPolling', () => {
         expect.stringContaining('normal'),
         'ent-tex-target',
         'normal_map',
+        expect.any(String),
       );
 
       expect(mockUpdateJob).toHaveBeenCalledWith('at1', expect.objectContaining({
@@ -2114,6 +2155,24 @@ describe('useGenerationPolling', () => {
       cleanup();
     });
 
+    it('records a map that the engine could not apply, though it accepted it (#10409)', async () => {
+      const cleanup = setupTextureCompletion({ autoPlace: true, targetEntityId: 'ent-tex-target' });
+      mockLoadTexture.mockReturnValueOnce({ success: true }).mockReturnValueOnce({ success: true });
+
+      renderHook(() => useGenerationPolling());
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const [albedo, normal] = mockLoadTexture.mock.calls.map((call) => call[4]);
+      engineSays('TEXTURE_LOAD_ERROR', { assetId: normal, name: 'n', entityId: 'ent-tex-target', slot: 'normal_map', reason: 'the image could not be decoded' });
+      engineSays('ASSET_IMPORTED', { assetId: albedo, name: 'a', kind: 'texture', fileSize: 1 });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+      expect(mockUpdateJob).toHaveBeenCalledWith('at1', expect.objectContaining({
+        status: 'completed',
+        metadata: expect.objectContaining({ autoPlaced: false, placementError: 'normal: the image could not be decoded' }),
+      }));
+      cleanup();
+    });
+
     it('records a refused map as not placed, naming the map and the reason', async () => {
       // A provider that returns a map in a format the engine has no decoder
       // for is refused by the slice before the command is built (#10396).
@@ -2122,7 +2181,10 @@ describe('useGenerationPolling', () => {
       const reason = "unsupported texture format 'image/webp'; accepted formats are image/png, image/jpeg";
       mockLoadTexture
         .mockReturnValueOnce({ success: false, error: reason })
-        .mockReturnValueOnce({ success: true });
+        .mockImplementationOnce((_data, name, _entity, _slot, assetId) => {
+          engineSays('ASSET_IMPORTED', { assetId, name, kind: 'texture', fileSize: 1 });
+          return { success: true };
+        });
 
       renderHook(() => useGenerationPolling());
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -2225,6 +2287,7 @@ describe('useGenerationPolling', () => {
         'TestAsset',
         'ent-sprite',
         'emissive',
+        expect.any(String),
       );
 
       expect(mockUpdateJob).toHaveBeenCalledWith('sp2', expect.objectContaining({
@@ -2552,6 +2615,7 @@ describe('useGenerationPolling', () => {
         'TestAsset',
         'ent-untyped',
         'base_color',
+        expect.any(String),
       );
       expect(mockUpdateJob).toHaveBeenCalledWith('ut1', expect.objectContaining({
         status: 'completed',
@@ -2569,7 +2633,7 @@ describe('useGenerationPolling', () => {
 
       await runToCompletion();
 
-      expect(mockLoadTexture).toHaveBeenCalledWith('data:image/jpeg;base64,/9j/4A==', 'TestAsset', 'ent-untyped', 'base_color');
+      expect(mockLoadTexture).toHaveBeenCalledWith('data:image/jpeg;base64,/9j/4A==', 'TestAsset', 'ent-untyped', 'base_color', expect.any(String));
       cleanup();
     });
 
@@ -2581,7 +2645,7 @@ describe('useGenerationPolling', () => {
 
       await runToCompletion();
 
-      expect(mockLoadTexture).toHaveBeenCalledWith('data:;base64,UklGRgAAAABXRUJQ', 'TestAsset', 'ent-untyped', 'base_color');
+      expect(mockLoadTexture).toHaveBeenCalledWith('data:;base64,UklGRgAAAABXRUJQ', 'TestAsset', 'ent-untyped', 'base_color', expect.any(String));
       cleanup();
     });
 
@@ -2592,7 +2656,7 @@ describe('useGenerationPolling', () => {
 
       await runToCompletion();
 
-      expect(mockLoadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', 'TestAsset', 'ent-untyped', 'base_color');
+      expect(mockLoadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', 'TestAsset', 'ent-untyped', 'base_color', expect.any(String));
       cleanup();
     });
 
@@ -2604,7 +2668,7 @@ describe('useGenerationPolling', () => {
 
       await runToCompletion();
 
-      expect(mockLoadTexture).toHaveBeenCalledWith(`data:${expected};base64,${body}`, 'TestAsset', 'ent-untyped', 'base_color');
+      expect(mockLoadTexture).toHaveBeenCalledWith(`data:${expected};base64,${body}`, 'TestAsset', 'ent-untyped', 'base_color', expect.any(String));
       cleanup();
     });
 
@@ -2613,7 +2677,7 @@ describe('useGenerationPolling', () => {
 
       await runToCompletion();
 
-      expect(mockLoadTexture).toHaveBeenCalledWith('data:image/jpeg;base64,/9j/4A==', 'TestAsset', 'ent-untyped', 'base_color');
+      expect(mockLoadTexture).toHaveBeenCalledWith('data:image/jpeg;base64,/9j/4A==', 'TestAsset', 'ent-untyped', 'base_color', expect.any(String));
       cleanup();
     });
 
@@ -2628,7 +2692,7 @@ describe('useGenerationPolling', () => {
 
         await runToCompletion();
 
-        expect(mockLoadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', expect.any(String), 'ent-untyped', 'sprite');
+        expect(mockLoadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', expect.any(String), 'ent-untyped', 'sprite', expect.any(String));
         expect(mockUpdateJob).toHaveBeenCalledWith('ds1', expect.objectContaining({
           metadata: expect.objectContaining({ materialSlot: 'sprite' }),
         }));
@@ -2641,7 +2705,7 @@ describe('useGenerationPolling', () => {
 
         await runToCompletion();
 
-        expect(mockLoadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', 'TestAsset', 'ent-untyped', 'emissive');
+        expect(mockLoadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', 'TestAsset', 'ent-untyped', 'emissive', expect.any(String));
         cleanup();
       });
 
@@ -2651,7 +2715,7 @@ describe('useGenerationPolling', () => {
 
         await runToCompletion();
 
-        expect(mockLoadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', 'TestAsset', 'ent-untyped', 'base_color');
+        expect(mockLoadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', 'TestAsset', 'ent-untyped', 'base_color', expect.any(String));
         cleanup();
       });
     });
@@ -2765,6 +2829,7 @@ describe('useGenerationPolling', () => {
         'TestAsset',
         'ent-sync',
         'base_color',
+        expect.any(String),
       );
       expect(mockUpdateJob).toHaveBeenCalledWith('sync1', expect.objectContaining({
         status: 'completed',

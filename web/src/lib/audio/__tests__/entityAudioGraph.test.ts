@@ -463,7 +463,7 @@ describe('ingestImportedAudioAsset', () => {
       ingestImportedAudioAsset('uuid-1', 'shot.wav', () => ({
         e1: audio({ assetId: 'shot.wav' }),
       }))
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
 
     // And it does not go on to create an instance whose buffer does not exist.
     expect(createInstance).not.toHaveBeenCalled();
