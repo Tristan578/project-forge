@@ -34,6 +34,9 @@ export type Confidence = 'extracted' | 'reviewed';
 /** Reason category for a tracked file intentionally omitted from ownership. */
 export type ExclusionCategory = 'generated' | 'vendored' | 'binary';
 
+/** The four of `web/src/lib/observatory/types.ts`. */
+export type MetricName = 'completeness' | 'friction' | 'latency' | 'uptime';
+
 /** Ordered ownership and secondary-link patterns for one stable capability ID. */
 export interface CapabilityRule {
   capabilityId: string;
@@ -108,6 +111,8 @@ export interface ScanConfig {
   aliases?: Alias[];
   /** Unowned, non-excluded paths outside these prefixes become `notYetCovered`. */
   coveredScopes: string[];
+  /** Domains by metric. Completeness applies to all of them. */
+  metricDomains?: Partial<Record<MetricName, string[]>>;
 }
 
 /** Normalized attribution and planning information for one capability. */
@@ -117,6 +122,8 @@ export interface CapabilityRecord {
   confidence: Confidence;
   planned: boolean;
   requirement: string | null;
+  /** What can be measured of it, by its domain. Not what is measured. */
+  metrics: MetricName[];
   primaryOwner: string | null;
   members: string[];
   secondaryLinks: string[];
@@ -379,6 +386,7 @@ export function scan(config: ScanConfig): ScanResult {
         confidence: r.confidence,
         planned: false,
         requirement: null,
+        metrics: [],
         primaryOwner: r.primaryOwner ?? null,
         members: [],
         secondaryLinks: [],
@@ -389,7 +397,7 @@ export function scan(config: ScanConfig): ScanResult {
     if (!recById.has(capabilityId)) {
       recById.set(capabilityId, {
         capabilityId, domain, confidence: 'extracted', planned: false,
-        requirement: null, primaryOwner: null, members: [], secondaryLinks: [],
+        requirement: null, metrics: [], primaryOwner: null, members: [], secondaryLinks: [],
       });
     }
   }
@@ -429,11 +437,17 @@ export function scan(config: ScanConfig): ScanResult {
         confidence: p.confidence,
         planned: true,
         requirement: p.requirement,
+        metrics: [],
         primaryOwner: null,
         members: [],
         secondaryLinks: [],
       });
     }
+  }
+
+  const metricDomains = Object.entries(config.metricDomains ?? {}) as [MetricName, string[]][];
+  for (const rec of recById.values()) {
+    rec.metrics = ['completeness', ...metricDomains.filter(([, domains]) => domains.includes(rec.domain)).map(([metric]) => metric)];
   }
 
   const capabilities = [...recById.values()].sort((a, b) =>
@@ -684,6 +698,17 @@ export function buildUnmappedReport(result: ScanResult, coverageScope: CoverageS
   lines.push(`| Reconciles | ${a.reconciles ? 'yes' : 'NO'} |`);
   lines.push('');
 
+  lines.push('## What can be measured');
+  lines.push('');
+  lines.push('How many capabilities each metric applies to, by their domain: the denominator of telemetry coverage, apart from the file counts above. Nothing here says that a capability is measured.');
+  lines.push('');
+  lines.push('| Metric | Capabilities |');
+  lines.push('| --- | --- |');
+  for (const metric of ['completeness', 'friction', 'latency', 'uptime'] as const) {
+    lines.push(`| ${metric} | ${result.capabilities.filter(({ metrics }) => metrics.includes(metric)).length} |`);
+  }
+  lines.push('');
+
   lines.push('## Excluded files (reasoned)');
   lines.push('');
   if (result.excluded.length === 0) {
@@ -795,6 +820,7 @@ export function mapFiles(files: string[], rules: Rules, aliases: Alias[], progra
     planned: [...rules.PLANNED_CAPABILITIES, ...program.flatMap(({ id: domain, requirements }) => requirements.map(({ id, title, issue }) =>
       ({ capabilityId: id, domain: `product-${domain}`, requirement: `${title} (#${issue})`, confidence: 'reviewed' as const })))],
     aliases,
+    metricDomains: rules.METRIC_DOMAINS,
     coveredScopes: rules.COVERED_SCOPES,
   });
 }

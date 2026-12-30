@@ -127,6 +127,13 @@ to their terminal target. Missing targets, cycles, and conflicting targets
 produce diagnostics. The exported `resolveCapabilityId` throws on cyclic or
 ambiguous resolution instead of returning an arbitrary ID.
 
+## Metrics
+
+`METRIC_DOMAINS` says to which domains friction, latency and uptime apply
+([specs/forge-observatory.md](../../specs/forge-observatory.md)). Completeness applies
+to all. So telemetry coverage has a denominator of its own, apart from the file counts.
+It does not say that a capability is measured.
+
 ## Links
 
 `edges.ts` reads how the parts use each other from the text of the web and engine

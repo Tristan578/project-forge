@@ -15,7 +15,7 @@
  *                 specific capabilities.
  */
 
-import type { AreaRule, CapabilityRule, ExclusionRule, FolderRule, PlannedCapability, CoverageScope } from './scan.ts';
+import type { AreaRule, CapabilityRule, ExclusionRule, FolderRule, MetricName, PlannedCapability, CoverageScope } from './scan.ts';
 
 /** The whole repository. */
 export const COVERED_SCOPES: string[] = [''];
@@ -235,19 +235,21 @@ export const EXCLUSION_RULES: ExclusionRule[] = [
 ];
 
 /**
- * Planned capabilities from the requirements registry that must retain a stable
- * identity before any code exists. These own no files and are excused from the
- * `capability-without-artifact` gap.
+ * Planned capabilities that no requirement of the product (`operations.json`) names. They own
+ * no files, and have no `capability-without-artifact` gap.
  */
-export const PLANNED_CAPABILITIES: PlannedCapability[] = [
-  {
-    capabilityId: 'shell-stores.telemetry-denominator',
-    domain: 'shell-stores',
-    confidence: 'reviewed',
-    requirement:
-      'Per-capability telemetry-coverage denominator, tracked separately from the inventory denominator (issue #9752).',
-  },
-];
+export const PLANNED_CAPABILITIES: PlannedCapability[] = [];
+
+/**
+ * To which domains a metric applies, beside completeness, which applies to all. People can
+ * struggle with what they see and use; time passes where something runs; and only what is
+ * served can be up or down. A document or a test has none of these.
+ */
+export const METRIC_DOMAINS: Partial<Record<MetricName, string[]>> = {
+  friction: ['ai-chat-generation', 'auth-billing', 'play-runtime', 'save-load-assets', 'scripting-workers', 'shell-stores', 'web-shell'],
+  latency: ['ai-chat-generation', 'api-data-storage', 'auth-billing', 'cdn-infrastructure', 'engine-bridge', 'engine-core', 'mcp', 'play-runtime', 'rendering-2d-3d', 'save-load-assets', 'scripting-workers', 'shell-stores', 'web-shell'],
+  uptime: ['ai-chat-generation', 'api-data-storage', 'auth-billing', 'cdn-infrastructure', 'save-load-assets', 'web-shell'],
+};
 
 /**
  * Names without a counterpart that are right as they are, with the reason. For a new one that
