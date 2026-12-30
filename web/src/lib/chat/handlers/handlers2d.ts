@@ -8,7 +8,7 @@ import type { ToolHandler, ExecutionResult } from './types';
 import { zEntityId, zVec2, parseArgs, ownEntry } from './types';
 import { askAbout } from './objectTools';
 import { resizeTilemap } from '@/lib/tilemap/resizeTilemap';
-import { defaultPhysics2dData } from '@/lib/physics/physics2dPayload';
+import { buildUpdatePhysics2dPayload } from '@/lib/physics/physics2dPayload';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import type {
   SpriteData,
@@ -1040,9 +1040,15 @@ const physics2dHandlers: Record<string, ToolHandler> = {
       const { entityId, ...physicsArgs } = p.data;
       // `ownEntry`, not a bare index read: `zEntityId` is `z.string().min(1)`, so it
       // accepts `'__proto__'`, and `ctx.store.physics2d['__proto__']` then returns
-      // `Object.prototype` — truthy, so the `??` fallback never fires and the merge
+      // `Object.prototype` — truthy, so it counts as existing physics and the merge
       // below builds a near-empty full-replace payload (PF-1167).
-      const existing = ownEntry(ctx.store.physics2d, entityId) ?? defaultPhysics2dData();
+      const existing = ownEntry(ctx.store.physics2d, entityId);
+      if (!existing) {
+        // The engine makes the collider that fits the object, and these fields change it.
+        ctx.store.togglePhysics2d(entityId, true);
+        ctx.dispatchCommand('update_physics_2d', buildUpdatePhysics2dPayload(entityId, physicsArgs));
+        return { success: true, result: { message: `Set 2D physics on entity ${entityId}` } };
+      }
       // omitUndefinedValues, not a bare spread: zod leaves an absent key
       // absent, but an input key present with `undefined` survives the parse
       // as an own key, and that key would overwrite a real value on `existing`

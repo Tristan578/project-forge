@@ -7556,7 +7556,7 @@ Configure 2D physics on an entity
 | `entityId` | string | Yes | Target entity ID |
 | `bodyType` | `"dynamic"` \| `"static"` \| `"kinematic"` | No | Physics body type |
 | `colliderShape` | `"box"` \| `"circle"` \| `"capsule"` \| `"convex_polygon"` \| `"edge"` \| `"auto"` | No | Collider shape |
-| `size` | number[2] | No | Width and height [w, h] |
+| `size` | number[2] | No | Width and height [w, h] in world units, before the scale of the object. When left out, as large as the object |
 | `radius` | number | No | Radius for circle/capsule |
 | `mass` | number | No | Mass (dynamic bodies only) |
 | `friction` | number | No | Surface friction (0-2) |

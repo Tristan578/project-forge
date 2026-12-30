@@ -3,8 +3,13 @@
 //! Rapier 2D physics data structures for 2D projects.
 //! Architecture mirrors physics.rs for consistency.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+
+use super::pending_commands::EntityType;
+use super::physics::mesh_half_size;
+use super::sprite::SpriteData;
 
 /// Main physics configuration for a 2D entity
 ///
@@ -68,6 +73,42 @@ impl Default for Physics2dData {
             one_way_platform: false,
             surface_velocity: [0.0, 0.0],
         }
+    }
+}
+
+impl Physics2dData {
+    /// The 2D physics an object gets first: a collider of its own shape and size (#10705).
+    ///
+    /// There is one unit. Positions, the size of a picture and the size of a collider are all
+    /// in world units, and Rapier multiplies the collider with the scale of the object. So a
+    /// picture that is drawn 64 x 64 gets a collider of 64 x 64, before scaling.
+    ///
+    /// `picture` is the size a sprite is drawn at, `None` for anything else.
+    pub fn for_object(entity_type: Option<EntityType>, picture: Option<Vec2>) -> Self {
+        let collider_shape = match (picture, entity_type) {
+            (None, Some(EntityType::Sphere)) => ColliderShape2d::Circle,
+            (None, Some(EntityType::Capsule)) => ColliderShape2d::Capsule,
+            _ => ColliderShape2d::Box,
+        };
+        let size = picture.map_or_else(|| mesh_half_size(entity_type).truncate() * 2.0, Vec2::abs);
+        // The radius fits too, for a creator who then chooses Circle or Capsule.
+        Self { collider_shape, size: size.to_array(), radius: size.min_element() * 0.5, ..Self::default() }
+    }
+}
+
+/// What it takes to find the first 2D physics of an object.
+#[derive(SystemParam)]
+pub struct FirstPhysics2d<'w, 's> {
+    objects: Query<'w, 's, (Option<&'static EntityType>, Option<&'static SpriteData>, Option<&'static Sprite>)>,
+    images: Res<'w, Assets<Image>>,
+    layouts: Res<'w, Assets<TextureAtlasLayout>>,
+}
+
+impl FirstPhysics2d<'_, '_> {
+    pub fn of(&self, object: Entity) -> Physics2dData {
+        let (entity_type, data, sprite) = self.objects.get(object).unwrap_or_default();
+        let picture = data.and_then(|data| data.drawn_size(sprite, &self.images, &self.layouts));
+        Physics2dData::for_object(entity_type.copied(), picture)
     }
 }
 
@@ -1349,5 +1390,75 @@ mod joint2d_flat_tests {
             local_anchor2: [0.0, 0.0],
         };
         assert!(joint.to_flat().get("limits").is_none());
+    }
+}
+
+#[cfg(test)]
+mod first_physics_tests {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+    use super::*;
+
+    /// The first 2D physics of an object, with one picture of 48 x 96 in the project, and with a
+    /// sheet that cuts it into frames of 24 x 32.
+    fn first(entity_type: EntityType, data: Option<SpriteData>, sheet: bool) -> Physics2dData {
+        let mut world = World::new();
+        let extent = Extent3d { width: 48, height: 96, depth_or_array_layers: 1 };
+        let format = TextureFormat::Rgba8UnormSrgb;
+        let picture = Image::new_fill(extent, TextureDimension::D2, &[0; 4], format, RenderAssetUsages::default());
+        let mut images = Assets::<Image>::default();
+        let mut layouts = Assets::<TextureAtlasLayout>::default();
+        let layout = layouts.add(TextureAtlasLayout::from_grid(UVec2::new(24, 32), 2, 3, None, None));
+        let sprite = Sprite {
+            image: images.add(picture),
+            texture_atlas: sheet.then_some(TextureAtlas { layout, index: 3 }),
+            ..default()
+        };
+        world.insert_resource(images);
+        world.insert_resource(layouts);
+        let object = world.spawn((entity_type, sprite)).id();
+        if let Some(data) = data {
+            world.entity_mut(object).insert(data);
+        }
+        world.run_system_once(move |first: FirstPhysics2d| first.of(object)).unwrap()
+    }
+
+    fn sprite(texture: bool, custom_size: Option<[f32; 2]>) -> Option<SpriteData> {
+        Some(SpriteData { texture_asset_id: texture.then(|| "a".into()), custom_size, ..default() })
+    }
+
+    #[test]
+    fn a_sprite_gets_a_box_as_large_as_it_is_drawn() {
+        for (data, sheet, size) in [
+            (sprite(false, None), false, [64.0, 64.0]),
+            (sprite(false, Some([3.0, 2.0])), false, [3.0, 2.0]),
+            (sprite(true, Some([3.0, -2.0])), true, [3.0, 2.0]),
+            (sprite(true, None), false, [48.0, 96.0]),
+            (sprite(true, None), true, [24.0, 32.0]),
+        ] {
+            let physics = first(EntityType::Sprite, data, sheet);
+            assert_eq!((physics.collider_shape, physics.size), (ColliderShape2d::Box, size));
+            // For a creator who then chooses Circle or Capsule: as wide as the picture at most.
+            assert_eq!(physics.radius, size[0].min(size[1]) * 0.5);
+        }
+    }
+
+    #[test]
+    fn a_shape_gets_a_collider_of_its_own_shape_and_size() {
+        for (entity_type, shape, size) in [
+            (EntityType::Cube, ColliderShape2d::Box, [1.0, 1.0]),
+            (EntityType::Cylinder, ColliderShape2d::Box, [1.0, 1.0]),
+            (EntityType::Sphere, ColliderShape2d::Circle, [1.0, 1.0]),
+            (EntityType::Capsule, ColliderShape2d::Capsule, [0.5, 1.5]),
+        ] {
+            let physics = first(entity_type, None, false);
+            assert_eq!((physics.collider_shape, physics.size), (shape, size));
+            assert_eq!(physics.radius, size[0] * 0.5);
+            // Everything else is as before.
+            let rest = Physics2dData { collider_shape: ColliderShape2d::Box, size: [1.0, 1.0], radius: 0.5, ..physics };
+            assert_eq!(rest, Physics2dData::default());
+        }
     }
 }

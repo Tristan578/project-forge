@@ -1814,17 +1814,21 @@ describe('handlers2d 2D physics commands', () => {
   // set_physics2d
   // -------------------------------------------------------------------------
   describe('set_physics2d', () => {
-    it('sets physics2d data merging over defaults', async () => {
-      const { result, store } = await invoke2d(
+    it('changes only the given fields of the physics that the engine makes for an object (#10705)', async () => {
+      const { result, store, dispatch } = await invoke2d(
         'set_physics2d',
         { entityId: 'ent-1', bodyType: 'static', friction: 0.8 },
         { setPhysics2d: vi.fn() },
       );
       expect(result.success).toBe(true);
-      expect(store.setPhysics2d).toHaveBeenCalledWith('ent-1', expect.objectContaining({
+      expect(store.togglePhysics2d).toHaveBeenCalledWith('ent-1', true);
+      // No size: the engine takes it from the object.
+      expect(dispatch).toHaveBeenCalledWith('update_physics_2d', {
+        entityId: 'ent-1',
         bodyType: 'static',
         friction: 0.8,
-      }), true);
+      });
+      expect(store.setPhysics2d).not.toHaveBeenCalled();
     });
 
     it('merges over existing physics2d data', async () => {

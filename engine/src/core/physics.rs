@@ -315,7 +315,7 @@ const PLANE_HALF_SIZE: f32 = 1.0;
 
 /// Half the size of an object's mesh in each direction, before scaling. The meshes are made
 /// in `entity_factory`. A model and a built mesh have no fixed size: see `mesh_collider`.
-fn mesh_half_size(entity_type: Option<EntityType>) -> Vec3 {
+pub(super) fn mesh_half_size(entity_type: Option<EntityType>) -> Vec3 {
     match entity_type {
         // `Capsule3d::new(0.25, 1.0)`: the round ends come on top of the length.
         Some(EntityType::Capsule) => Vec3::new(0.25, 0.75, 0.25),

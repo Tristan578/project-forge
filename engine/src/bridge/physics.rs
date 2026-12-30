@@ -9,7 +9,7 @@ use crate::core::{
     history::HistoryStack,
     pending_commands::{EntityType, PendingCommands},
     physics::{PhysicsData, PhysicsEnabled},
-    physics_2d::{Physics2dData, Physics2dEnabled},
+    physics_2d::{FirstPhysics2d, Physics2dData, Physics2dEnabled},
     engine_mode::EngineMode,
 };
 
@@ -354,7 +354,7 @@ pub(super) fn apply_remove_joint_requests(
 /// applied one at a time. `Commands` is deferred, so the insert issued for the
 /// first update is invisible to both queries on the second iteration: `query`
 /// still misses and `missing_query` still matches, so the second update would
-/// rebuild from `Physics2dData::default()` and DISCARD the first patch, then push
+/// rebuild from the object's first physics and DISCARD the first patch, then push
 /// a second history entry and emit a second event for one logical change. A
 /// batch carrying `set_physics_2d` plus an `update_physics_2d` for one entity
 /// reaches that directly. Accumulating makes a fresh entity behave exactly like
@@ -365,6 +365,7 @@ pub(super) fn apply_physics2d_updates(
     mut query: Query<(&EntityId, &mut Physics2dData)>,
     missing_query: Query<(Entity, &EntityId), Without<Physics2dData>>,
     phys2d_enabled_query: Query<&EntityId, With<Physics2dEnabled>>,
+    first: FirstPhysics2d,
     mut history: ResMut<HistoryStack>,
 ) {
     // Fresh entities awaiting their first insert, in first-seen order. A `Vec` and
@@ -410,12 +411,12 @@ pub(super) fn apply_physics2d_updates(
             continue;
         }
 
-        // No `Physics2dData` yet — build it from defaults plus the patch and stage
+        // No `Physics2dData` yet — build it from what fits the object plus the patch and stage
         // it, so this command is how 2D physics gets configured on an entity for
         // the first time rather than being silently dropped.
         for (entity, entity_id) in missing_query.iter() {
             if entity_id.0 == update.entity_id {
-                let mut new_physics = Physics2dData::default();
+                let mut new_physics = first.of(entity);
                 update.patch.apply_to(&mut new_physics);
                 fresh.push((entity, update.entity_id.clone(), new_physics));
                 matched = true;
@@ -450,6 +451,7 @@ pub(super) fn apply_physics2d_toggles(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
     query: Query<(Entity, &EntityId, Option<&Physics2dData>, Option<&Physics2dEnabled>)>,
+    first: FirstPhysics2d,
     mut history: ResMut<HistoryStack>,
 ) {
     for toggle in pending.physics2d_toggles.drain(..) {
@@ -462,10 +464,10 @@ pub(super) fn apply_physics2d_toggles(
                     if phys2d_enabled.is_none() {
                         commands.entity(entity).insert(Physics2dEnabled);
                     }
+                    let data = physics_data.cloned().unwrap_or_else(|| first.of(entity));
                     if physics_data.is_none() {
-                        commands.entity(entity).insert(Physics2dData::default());
+                        commands.entity(entity).insert(data.clone());
                     }
-                    let data = physics_data.cloned().unwrap_or_default();
                     events::emit_physics2d_changed(&toggle.entity_id, &data, true);
                     if !old_enabled || old_physics.is_none() {
                         history.push(crate::core::history::UndoableAction::Physics2dToggle {

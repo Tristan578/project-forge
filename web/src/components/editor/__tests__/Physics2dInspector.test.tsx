@@ -122,15 +122,14 @@ describe('Physics2dInspector', () => {
     expect(mockTogglePhysics2d).toHaveBeenCalledWith('entity-1', true);
   });
 
-  it('initializes default physics data when enabling with no existing data', () => {
+  it('leaves the collider to the engine when enabling with no existing data (#10705)', () => {
     setupStore({ physics2d: null, physics2dEnabled: false });
     render(<Physics2dInspector />);
     const checkbox = screen.getByRole('checkbox');
     fireEvent.click(checkbox);
-    expect(mockUpdatePhysics2d).toHaveBeenCalledWith(
-      'entity-1',
-      expect.objectContaining({ bodyType: 'dynamic', mass: 1.0 })
-    );
+    expect(mockTogglePhysics2d).toHaveBeenCalledWith('entity-1', true);
+    // A box of one unit used to be sent here, whatever the size of the object.
+    expect(mockUpdatePhysics2d).not.toHaveBeenCalled();
   });
 
   it('does not show physics settings when disabled', () => {

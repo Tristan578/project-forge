@@ -62,6 +62,32 @@ impl Default for SpriteData {
     }
 }
 
+/// Default pixel size for sprites that have no texture and no explicit custom_size.
+const DEFAULT_SPRITE_SIZE: f32 = 64.0;
+
+impl SpriteData {
+    /// The size this sprite is drawn at, `None` when that is the size of its texture.
+    pub fn fixed_size(&self) -> Option<Vec2> {
+        let without_texture = self.texture_asset_id.is_none().then_some(Vec2::splat(DEFAULT_SPRITE_SIZE));
+        self.custom_size.map(Vec2::from).or(without_texture)
+    }
+
+    /// The size this sprite is drawn at, `None` while its texture is not loaded.
+    pub fn drawn_size(
+        &self,
+        sprite: Option<&Sprite>,
+        images: &Assets<Image>,
+        layouts: &Assets<TextureAtlasLayout>,
+    ) -> Option<Vec2> {
+        self.fixed_size().or_else(|| {
+            let sprite = sprite?;
+            // One frame of a sprite sheet, and not the whole sheet.
+            let frame = sprite.texture_atlas.as_ref().and_then(|atlas| atlas.texture_rect(layouts));
+            frame.map(|frame| frame.size().as_vec2()).or_else(|| Some(images.get(&sprite.image)?.size_f32()))
+        })
+    }
+}
+
 /// Marker component indicating sprite rendering is enabled.
 #[derive(Component)]
 pub struct SpriteEnabled;
