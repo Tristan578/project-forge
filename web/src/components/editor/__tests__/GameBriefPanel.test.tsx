@@ -2,12 +2,13 @@
 /** Writing a game brief by hand (idea.FR-1.OP-01, #10177). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'jest-axe';
-import { act, cleanup, fireEvent, render, screen, within } from '@/test/utils/componentTestUtils';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@/test/utils/componentTestUtils';
 import { useBriefStore } from '@/lib/game-creation/briefStore';
 import type { GameBrief } from '@/lib/game-creation/briefSchema';
 import { PANEL_TIER_REQUIREMENTS } from '@/lib/ai/tierAccess';
 import { PANEL_DEFINITIONS } from '@/lib/workspace/panelRegistry';
 import { useEditorStore } from '@/stores/editorStore';
+import { useWorkspaceStore } from '@/stores/workspaceStore';
 import winFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
 import { GameBriefPanel } from '../GameBriefPanel';
 
@@ -184,6 +185,24 @@ describe('Game Brief panel', () => {
     press('Remove system');
     expect(brief().systems).toHaveLength(1);
     expect(screen.getByRole('status')).toHaveTextContent('A brief needs at least one system.');
+  });
+
+  it('plans the game from the brief, once it has nothing to settle (idea.FR-1.OP-04)', async () => {
+    const openPanel = vi.spyOn(useWorkspaceStore.getState(), 'openPanel');
+    s().createBrief({ ...winFixture, scenes: [{ ...winFixture.scenes[0], entities: [] }] });
+    render(<GameBriefPanel />);
+    await act(async () => press('Build game'));
+    expect(screen.getByRole('status')).toHaveTextContent('has things to settle');
+    expect(document.activeElement).toHaveTextContent('Scenes (1)');
+    expect(useEditorStore.getState().orchestratorStatus).toBe('idle');
+    act(() => { s().replaceBrief(winFixture); });
+    await act(async () => press('Build game'));
+    await waitFor(() => expect(useEditorStore.getState().currentPlan?.gdd).toEqual(winFixture));
+    expect(useEditorStore.getState().orchestratorStatus).toBe('awaiting_approval');
+    await waitFor(() => expect(openPanel).toHaveBeenCalledWith('orchestrator'));
+    expect(screen.getByRole('button', { name: 'A game is being built' })).toBeDisabled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    act(() => useEditorStore.getState().resetOrchestrator());
   });
 
   it('keeps a brief that it cannot read until the author starts a new one', async () => {

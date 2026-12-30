@@ -6,6 +6,7 @@ import {
   E2E_TIMEOUT_TEST_MS,
 } from '../constants';
 import crystalRun3d from '../fixtures/gdd/crystal-run-3d.json';
+import sandboxBrief from '../../src/lib/game-creation/__fixtures__/idea-score3-v1-sandbox.json';
 import {
   collectEngineConsole,
   expectNoEngineRejections,
@@ -86,6 +87,7 @@ type PipelineState = {
       id: string;
       executor: string;
       status: string;
+      input?: Record<string, unknown>;
       // Mirrors `OrchestratorStepError` — only the two fields the
       // failure message prints, kept optional because a passing step
       // carries none.
@@ -97,6 +99,7 @@ type PipelineState = {
   switchScene: (id: string) => Promise<void>;
   sceneGraph: { nodes: Record<string, { name?: string }> };
   startDecomposition: (prompt: string, projectType: string) => Promise<void>;
+  startFromBrief: (brief: unknown) => Promise<unknown[]>;
   runPipelineFromPlan: () => Promise<void>;
   resolveGate: (decision: 'approved' | 'rejected') => void;
 };
@@ -444,6 +447,42 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
     // Every step above reported `completed`, which on its own only means no
     // executor threw. This is the assertion that makes it mean the engine
     // accepted the commands those steps sent.
+    expectNoEngineRejections(engineConsole);
+  });
+
+  // idea.FR-1.OP-01, idea.FR-1.OP-04 (#10179)
+  test('a sandbox brief written by hand builds without a goal, and Play starts it', async ({ page }) => {
+    await stubPipelineRoutes(page, null);
+    // Keys that work the lanterns are a script of this game's own.
+    await page.route('**/api/chat', (route) => route.fulfill({
+      contentType: 'text/event-stream',
+      body: `data: ${JSON.stringify({ type: 'text_delta', text: 'function onUpdate(dt) {}' })}\n\ndata: [DONE]\n\n`,
+    }));
+    const designs: string[] = [];
+    page.on('request', (request) => { if (request.url().includes('/api/game/decompose')) designs.push(request.url()); });
+    const issues = await page.evaluate(
+      (brief) => (window as unknown as StoreHandle).__EDITOR_STORE.getState().startFromBrief(brief),
+      sandboxBrief,
+    );
+    expect(issues).toEqual([]);
+
+    const terminalStatus = await runPipelineApprovingGates(page);
+    const outcome = await readOutcome(page);
+    expect(terminalStatus, JSON.stringify(outcome)).toBe('completed');
+    expect(designs).toEqual([]);
+    const goals = await page.evaluate(() =>
+      (window as unknown as StoreHandle).__EDITOR_STORE.getState().currentPlan?.steps
+        .filter(({ executor, input }) => executor === 'game_component' && input?.type === 'winCondition').length);
+    expect(goals).toBe(0);
+    // Verification would have failed the run with NO_WIN_CONDITION if it wanted a goal.
+    expect(outcome.steps.filter(({ executor }) => executor === 'verify_all_scenes').map(({ status }) => status)).toEqual(['completed']);
+
+    await page.locator('button[aria-label="Play"]').click();
+    await page.waitForFunction(
+      () => (window as unknown as StoreHandle).__EDITOR_STORE.getState().engineMode === 'play',
+      undefined,
+      { timeout: E2E_TIMEOUT_INTERACTION_MS },
+    );
     expectNoEngineRejections(engineConsole);
   });
 

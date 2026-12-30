@@ -10,6 +10,7 @@
 
 import type { StateCreator } from 'zustand';
 import type {
+  OrchestratorGDD,
   OrchestratorPlan,
   PlanStep,
   ApprovalGate,
@@ -18,6 +19,7 @@ import type {
   UserTier,
 } from '@/lib/game-creation/types';
 import type { ProjectType } from './types';
+import { validateBrief, type BriefIssue } from '@/lib/game-creation/briefSchema';
 import { buildPlan } from '@/lib/game-creation/planBuilder';
 import { runPipeline } from '@/lib/game-creation/pipelineRunner';
 import type { PipelineCallbacks } from '@/lib/game-creation/pipelineRunner';
@@ -131,6 +133,16 @@ export interface OrchestratorSlice {
     opts?: { autoApproveGateIds?: readonly string[] },
   ) => Promise<void>;
   /**
+   * Plan a game from a brief as it is, written by hand or not (#10179). No design is asked for
+   * and none is paid for. The run then waits at 'awaiting_approval' like any other.
+   *
+   * Refused, with nothing changed, while a run is live or while the brief has issues: an error
+   * always, and an open decision unless the run approves its own gates. Such a run lists its
+   * decisions in `orchestratorWarnings`.
+   * @returns What stands in the way. Empty when the plan was made, or when a run is live.
+   */
+  startFromBrief: (brief: unknown, opts?: { autoApproveGateIds?: readonly string[] }) => Promise<BriefIssue[]>;
+  /**
    * Quick-start entry point: decompose, auto-approving `gate_plan`, and stop at
    * 'awaiting_approval'. The caller shows the plan and its cost and runs it with
    * `runPipelineFromPlan` only on the user's explicit confirmation (#6831).
@@ -170,6 +182,47 @@ function deriveStepStatuses(plan: OrchestratorPlan): Record<string, PlanStep['st
     statuses[step.id] = step.status;
   }
   return statuses;
+}
+
+/** What every new run starts with. It clears all that the last one left. */
+function openingState(autoApproveGateIds: readonly string[]) {
+  return {
+    orchestratorError: null,
+    orchestratorWarnings: [],
+    currentPlan: null,
+    stepStatuses: {},
+    pendingGate: null,
+    tokenEstimate: null,
+    reservationId: null,
+    // The ONLY write point. Every run passes through here, so a run that does
+    // not opt in explicitly clears whatever the previous run left behind —
+    // a chat-initiated run after a quick-start must still ask for the plan.
+    autoApproveGateIds,
+  };
+}
+
+/**
+ * Plan the game, for the creator to look at.
+ *
+ * No token reservation here. The plan waits for the user's "build" (the
+ * orchestrator panel's Start Building, or the quick-start dialog's Build it),
+ * and `runPipelineFromPlan` reserves at that moment. A reservation taken here
+ * was a real deduction that nothing refunded if the plan was never built.
+ */
+async function planFor(gdd: OrchestratorGDD) {
+  // Read user tier and balance from userStore (separate store)
+  // Dynamic import avoids circular dependency with editorStore
+  const { useUserStore } = await import('@/stores/userStore');
+  const { tier, tokenBalance } = useUserStore.getState();
+  const plan = buildPlan(gdd, crypto.randomUUID(), tier as UserTier, tokenBalance?.total ?? 0);
+  return {
+    currentPlan: plan,
+    tokenEstimate: plan.tokenEstimate,
+    reservationId: null,
+    stepStatuses: deriveStepStatuses(plan),
+    orchestratorStatus: 'awaiting_approval' as const,
+    currentStepIndex: 0,
+  };
 }
 
 /**
@@ -405,20 +458,7 @@ export const createOrchestratorSlice: StateCreator<
     // Create abort controller so cancelPipeline can stop in-flight fetches
     _abortController = new AbortController();
 
-    set({
-      orchestratorStatus: 'decomposing',
-      orchestratorError: null,
-      orchestratorWarnings: [],
-      currentPlan: null,
-      stepStatuses: {},
-      pendingGate: null,
-      tokenEstimate: null,
-      reservationId: null,
-      // The ONLY write point. Every run passes through here, so a run that does
-      // not opt in explicitly clears whatever the previous run left behind —
-      // a chat-initiated run after a quick-start must still ask for the plan.
-      autoApproveGateIds: opts?.autoApproveGateIds ?? [],
-    });
+    set({ orchestratorStatus: 'decomposing', ...openingState(opts?.autoApproveGateIds ?? []) });
 
     try {
       const res = await fetch('/api/game/decompose', {
@@ -444,39 +484,12 @@ export const createOrchestratorSlice: StateCreator<
       // Build plan client-side
       set({ orchestratorStatus: 'planning' });
 
-      // Read user tier and balance from userStore (separate store)
-      // Dynamic import avoids circular dependency with editorStore
-      const { useUserStore } = await import('@/stores/userStore');
-      const { tier, tokenBalance } = useUserStore.getState();
-      const projectId = crypto.randomUUID();
-
-      const plan = buildPlan(
-        gdd,
-        projectId,
-        tier as UserTier,
-        tokenBalance?.total ?? 0,
-      );
-
-      // Initialize step statuses map
-      const stepStatuses = deriveStepStatuses(plan);
-
-      // No token reservation here. The plan now waits for the user's "build"
-      // (the orchestrator panel's Start Building, or the quick-start dialog's
-      // Build it), and `runPipelineFromPlan` reserves at that moment. A
-      // reservation taken here was a real deduction that nothing refunded if
-      // the plan was never built.
+      const planned = await planFor(gdd);
 
       // If cancelled during decomposition, don't override status
       if (get().orchestratorStatus === 'cancelled') return;
 
-      set({
-        currentPlan: plan,
-        tokenEstimate: plan.tokenEstimate,
-        reservationId: null,
-        stepStatuses,
-        orchestratorStatus: 'awaiting_approval',
-        currentStepIndex: 0,
-      });
+      set(planned);
     } catch (err) {
       // AbortError from cancellation — don't override 'cancelled' status
       if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -491,6 +504,28 @@ export const createOrchestratorSlice: StateCreator<
         _abortController = null;
       }
     }
+  },
+
+  startFromBrief: async (brief, opts) => {
+    if (isOrchestratorRunLive(get().orchestratorStatus)) return [];
+    // What `validateBrief` gives back is a copy, so an edit during the run does not change the plan.
+    const { brief: snapshot, issues } = validateBrief(brief);
+    const autoApproveGateIds = opts?.autoApproveGateIds ?? [];
+    const blocking = issues.filter(({ severity }) => severity === 'error' || autoApproveGateIds.length === 0);
+    if (snapshot === null || blocking.length > 0) return blocking;
+
+    set({ orchestratorStatus: 'planning', ...openingState(autoApproveGateIds) });
+    try {
+      const planned = await planFor(snapshot);
+      if (get().orchestratorStatus === 'cancelled') return [];
+      // On the plan as well: a run clears the warnings when it starts, and adds the plan's own at its end.
+      const decisions = issues.map(({ message }) => message);
+      if (decisions.length > 0) planned.currentPlan.warnings = [...(planned.currentPlan.warnings ?? []), ...decisions];
+      set({ ...planned, orchestratorWarnings: decisions.map((message) => ({ message })) });
+    } catch (err) {
+      set({ orchestratorStatus: 'failed', orchestratorError: err instanceof Error ? err.message : String(err) });
+    }
+    return [];
   },
 
   startQuickStart: async (prompt, projectType) => {

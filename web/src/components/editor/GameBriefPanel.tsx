@@ -6,12 +6,15 @@
  * makes the same ones, and Undo here does not touch what was done in the scene.
  */
 import { useRef, useState } from 'react';
-import { ClipboardList, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { ClipboardList, Hammer, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { Button, InlineAlert } from '@spawnforge/ui';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import type { GameBrief } from '@/lib/game-creation/briefSchema';
 import { useBriefStore } from '@/lib/game-creation/briefStore';
+import { useEditorStore } from '@/stores/editorStore';
+import { isOrchestratorRunLive } from '@/stores/slices/orchestratorSlice';
+import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { Fold, SelectField, TextField } from './brief/BriefFields';
 import { BriefViewContext, useBriefViewState, wordsFor, type BriefView } from './brief/briefView';
 import { ScenesSection } from './brief/ScenesSection';
@@ -56,6 +59,30 @@ function Sections({ brief }: { brief: GameBrief }) {
       </Fold>
       <Fold title={`Systems (${brief.systems.length})`} path={['systems']} id="systems"><SystemsSection systems={brief.systems} /></Fold>
       <Fold title={`Scenes (${brief.scenes.length})`} path={['scenes']} id="scenes"><ScenesSection brief={brief} /></Fold>
+    </div>
+  );
+}
+
+/** From the brief to a plan with its cost, which the creator starts, or not, in the Game Creator. */
+function BuildButton({ brief, view: { goTo, say } }: { brief: GameBrief; view: BriefView }) {
+  const startFromBrief = useEditorStore((s) => s.startFromBrief);
+  const isBuilding = useEditorStore((s) => isOrchestratorRunLive(s.orchestratorStatus));
+  const build = async () => {
+    const [first] = await startFromBrief(brief);
+    if (first) {
+      say('The brief has things to settle before it can be built.');
+      goTo(first.path);
+      return;
+    }
+    const { api, openPanel } = useWorkspaceStore.getState();
+    openPanel('orchestrator');
+    say(api ? 'Look at the plan and its cost in the Game Creator panel.' : 'Look at the plan and its cost with "Make me a game" in the toolbar.');
+  };
+  return (
+    <div className="border-t border-[var(--sf-border)] p-3">
+      <Button type="button" className="w-full gap-2" disabled={isBuilding} onClick={() => void build()}>
+        <Hammer size={14} aria-hidden="true" /> {isBuilding ? 'A game is being built' : 'Build game'}
+      </Button>
     </div>
   );
 }
@@ -119,6 +146,7 @@ export function GameBriefPanel() {
             </InlineAlert>
           )}
         </div>
+        {brief !== null && <BuildButton brief={brief} view={view} />}
         <ConfirmDialogPortal />
       </div>
     </BriefViewContext>
