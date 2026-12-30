@@ -32,6 +32,7 @@ vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(vi.fn(() => ({})), {
     getState: vi.fn(() => ({
       audioBuses: [],
+      musicSegments: [],
       updateAudioBus: vi.fn(),
     })),
   }),
@@ -41,24 +42,23 @@ vi.mock('lucide-react', () => ({
   Play: (props: Record<string, unknown>) => <span data-testid="play-icon" {...props} />,
   Pause: (props: Record<string, unknown>) => <span data-testid="pause-icon" {...props} />,
   Save: (props: Record<string, unknown>) => <span data-testid="save-icon" {...props} />,
+  X: (props: Record<string, unknown>) => <span {...props} />,
   Upload: (props: Record<string, unknown>) => <span data-testid="upload-icon" {...props} />,
 }));
 
 describe('AdaptiveMusicInspector', () => {
   const mockSetAdaptiveMusicIntensity = vi.fn();
-  const mockSetCurrentMusicSegment = vi.fn();
 
   function setupStore({
     intensity = 0.5,
-    currentSegment = 'main',
   } = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector: any) => {
       const state = {
         adaptiveMusicIntensity: intensity,
         setAdaptiveMusicIntensity: mockSetAdaptiveMusicIntensity,
-        currentMusicSegment: currentSegment,
-        setCurrentMusicSegment: mockSetCurrentMusicSegment,
+        musicSegments: [],
+        assetRegistry: {},
         audioBuses: [],
       };
       return typeof selector === 'function' ? selector(state) : state;
@@ -259,21 +259,6 @@ describe('AdaptiveMusicInspector', () => {
   it('renders Segments section', () => {
     render(<AdaptiveMusicInspector />);
     expect(screen.getByText('Segments').textContent).toBe('Segments');
-  });
-
-  it('renders segment buttons', () => {
-    render(<AdaptiveMusicInspector />);
-    expect(screen.getByText('intro').textContent).toBe('intro');
-    expect(screen.getByText('main').textContent).toBe('main');
-    expect(screen.getByText('combat').textContent).toBe('combat');
-    expect(screen.getByText('calm').textContent).toBe('calm');
-    expect(screen.getByText('outro').textContent).toBe('outro');
-  });
-
-  it('calls setCurrentMusicSegment when segment button clicked', () => {
-    render(<AdaptiveMusicInspector />);
-    fireEvent.click(screen.getByText('combat'));
-    expect(mockSetCurrentMusicSegment).toHaveBeenCalledWith('combat');
   });
 
   it('renders Audio Snapshots section', () => {

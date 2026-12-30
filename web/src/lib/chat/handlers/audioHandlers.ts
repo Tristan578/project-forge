@@ -37,7 +37,7 @@ export const audioHandlers: Record<string, ToolHandler> = {
       const initialIntensity = p.data.initialIntensity ?? (segments ? 1 : undefined);
       audioManager.setAdaptiveMusic(id, stems, { bus, initialIntensity, segments, segment: segments?.[0].name });
       ctx.store.setAdaptiveMusicIntensity(initialIntensity ?? 0);
-      if (id === 'default') ctx.store.setCurrentMusicSegment(segments?.[0].name ?? '');
+      if (id === 'default') ctx.store.setMusicSegments(segments ?? [], segments?.[0].name ?? '');
 
       if (segments) {
         const missing = segments.flatMap((segment) => segment.stems).filter(({ assetId }) => !audioManager.getBuffer(assetId));

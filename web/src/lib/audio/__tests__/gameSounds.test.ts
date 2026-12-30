@@ -255,7 +255,7 @@ const segments = [
 ];
 const setUpSegments = () => {
   audioManager.setAdaptiveMusic('own', segments[0].stems, { initialIntensity: 1, segments, segment: 'calm' });
-  useEditorStore.setState({ currentMusicSegment: 'calm' });
+  useEditorStore.getState().setMusicSegments(segments, 'calm');
 };
 
 it('changes the music to another segment, with the given crossfade', () => {
@@ -297,10 +297,11 @@ it('starts each game in the segment of its author, also when Stop comes during a
   setUpSegments();
   startGameSounds();
   audioManager.transitionMusic('own', 'combat', 5000);
-  useEditorStore.getState().setCurrentMusicSegment('combat');
+  // The assistant can define others during the game.
+  useEditorStore.getState().setMusicSegments([segments[1]], 'combat');
   stopGameSounds();
   expect(audible()).toEqual([]);
-  expect(useEditorStore.getState().currentMusicSegment).toBe('calm');
+  expect(useEditorStore.getState()).toMatchObject({ currentMusicSegment: 'calm', musicSegments: segments });
   startGameSounds();
   expect(audible()).toEqual(['pad', 'song', 'song']);
   wait(5);

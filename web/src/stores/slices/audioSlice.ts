@@ -5,7 +5,7 @@
 import { StateCreator } from 'zustand';
 import type { AudioData, AudioBusDef, EngineMode, AudioEffectDef, ReverbZoneData } from './types';
 import { audioManager } from '@/lib/audio/audioManager';
-import type { AudioSnapshot } from '@/lib/audio/audioManager';
+import type { AudioSnapshot, MusicSegment } from '@/lib/audio/audioManager';
 
 export interface AudioSlice {
   /**
@@ -22,6 +22,8 @@ export interface AudioSlice {
   reverbZones: Record<string, ReverbZoneData>;
   reverbZonesEnabled: Record<string, boolean>;
   adaptiveMusicIntensity: number;
+  /** The segments of the music, as its author defined them. */
+  musicSegments: MusicSegment[];
   /** The segment that the music is in, or '' when it has none. */
   currentMusicSegment: string;
   audioSnapshots: Record<string, AudioSnapshot>;
@@ -56,6 +58,7 @@ export interface AudioSlice {
   setDuckingRule: (rule: { triggerBus: string; targetBus: string; duckLevel?: number | undefined; attackMs?: number | undefined; releaseMs?: number | undefined }) => void;
   setAdaptiveMusicIntensity: (intensity: number) => void;
   setCurrentMusicSegment: (segment: string) => void;
+  setMusicSegments: (segments: MusicSegment[], current: string) => void;
   saveAudioSnapshot: (name: string, crossfadeDurationMs?: number) => void;
   listAudioSnapshots: () => string[];
   loadAudioSnapshot: (name: string, crossfadeDurationMs?: number) => void;
@@ -90,6 +93,7 @@ export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boole
   reverbZones: {},
   reverbZonesEnabled: {},
   adaptiveMusicIntensity: 0,
+  musicSegments: [],
   currentMusicSegment: '',
   audioSnapshots: {},
 
@@ -237,6 +241,7 @@ export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boole
   },
   setAdaptiveMusicIntensity: (intensity) => set({ adaptiveMusicIntensity: intensity }),
   setCurrentMusicSegment: (segment) => set({ currentMusicSegment: segment }),
+  setMusicSegments: (musicSegments, current) => set({ musicSegments, currentMusicSegment: current }),
   listAudioSnapshots: () => {
     // Read from Zustand state (kept in sync by save/delete actions) to avoid
     // dual source-of-truth drift with audioManager's internal map.

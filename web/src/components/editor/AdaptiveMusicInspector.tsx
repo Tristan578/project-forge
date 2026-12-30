@@ -10,6 +10,7 @@ import { Play, Pause, Save, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useEditorStore } from '@/stores/editorStore';
 import { audioManager } from '@/lib/audio/audioManager';
+import { MusicSegments } from './MusicSegments';
 
 // The inspector has no notion of which adaptive-music track is active (only one
 // stems config loads at a time), so it forwards to the same 'default' trackId
@@ -41,8 +42,6 @@ export default function AdaptiveMusicInspector() {
   const fieldId = (key: string) => `${baseId}-${key}`;
   const intensity = useEditorStore((s) => s.adaptiveMusicIntensity);
   const setAdaptiveMusicIntensity = useEditorStore((s) => s.setAdaptiveMusicIntensity);
-  const currentSegment = useEditorStore((s) => s.currentMusicSegment);
-  const setCurrentMusicSegment = useEditorStore((s) => s.setCurrentMusicSegment);
   const [isPlaying, setIsPlaying] = useState(false);
   const [stems, setStems] = useState<StemConfig>({ bpm: 120 });
   // Eagerly load snapshots from localStorage on mount via lazy initializer (fix #7657).
@@ -97,10 +96,6 @@ export default function AdaptiveMusicInspector() {
     setIsPlaying(prev => !prev);
   }, []);
 
-  const handleSegmentChange = useCallback((segment: string) => {
-    setCurrentMusicSegment(segment);
-  }, [setCurrentMusicSegment]);
-
   const handleCreateSnapshot = useCallback(() => {
     if (!snapshotName.trim()) {
       toast.error('Please enter a snapshot name');
@@ -133,6 +128,10 @@ export default function AdaptiveMusicInspector() {
   }, []);
 
   const handleConfigureStems = useCallback(() => {
+    if (useEditorStore.getState().musicSegments.length > 0) {
+      toast.error('The music has segments, each with stems of its own. Remove them before you configure stems.');
+      return;
+    }
     // Store stem config in localStorage for persistence
     try {
       localStorage.setItem('adaptiveMusicStems', JSON.stringify(stems));
@@ -252,25 +251,7 @@ export default function AdaptiveMusicInspector() {
         </button>
       </div>
 
-      {/* Segment Selector */}
-      <div className="space-y-2">
-        <h4 className="text-xs font-semibold text-zinc-400">Segments</h4>
-        <div className="grid grid-cols-2 gap-2">
-          {['intro', 'main', 'combat', 'calm', 'outro'].map(segment => (
-            <button
-              key={segment}
-              onClick={() => handleSegmentChange(segment)}
-              className={`px-2 py-1.5 rounded text-xs transition-colors capitalize ${
-                currentSegment === segment
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-              }`}
-            >
-              {segment}
-            </button>
-          ))}
-        </div>
-      </div>
+      <MusicSegments trackId={DEFAULT_MUSIC_TRACK_ID} />
 
       {/* Audio Snapshots */}
       <div className="space-y-2">

@@ -322,7 +322,7 @@ export const audioEntityHandlers: Record<string, ToolHandler> = {
       const { audioManager } = await import('@/lib/audio/audioManager');
       const id = p.data.trackId ?? 'default';
       audioManager.setAdaptiveMusic(id, p.data.stems);
-      if (id === 'default') store.setCurrentMusicSegment('');
+      if (id === 'default') store.setMusicSegments([], '');
 
       return { success: true, result: { message: `Set ${p.data.stems.length} music stems for track "${id}"` } };
     } catch (err) {

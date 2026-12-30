@@ -89,7 +89,7 @@ describe('audioHandlers', () => {
       const { result, store } = await invokeHandler(audioHandlers, 'set_adaptive_music', { segments });
       expect(mockSetAdaptiveMusic).toHaveBeenCalledWith('default', segments[0].stems, { initialIntensity: 1, segments, segment: 'calm' });
       expect(store.setAdaptiveMusicIntensity).toHaveBeenCalledWith(1);
-      expect(store.setCurrentMusicSegment).toHaveBeenCalledWith('calm');
+      expect(store.setMusicSegments).toHaveBeenCalledWith(segments, 'calm');
       expect(result.result).toContain('not loaded, so they stay silent: a2.');
     });
 
