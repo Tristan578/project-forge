@@ -6,12 +6,15 @@
 //! - Skybox cubemap rendering with 5 built-in presets
 //! - Image-based lighting (IBL)
 
+use bevy::light::Skybox;
 use bevy::prelude::*;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use serde::{Serialize, Deserialize};
 
+use super::asset_manager::TextureHandleMap;
 use super::camera::EditorCamera;
+use super::pending::{EnvironmentChange, PendingCommands};
 
 /// User-editable environment settings, serializable for the bridge.
 #[derive(Resource, Clone, Debug, Serialize, Deserialize)]
@@ -43,6 +46,14 @@ impl Default for EnvironmentSettings {
             skybox_preset: None,
             skybox_asset_id: None,
         }
+    }
+}
+
+impl EnvironmentSettings {
+    fn light_sky(&mut self, brightness: Option<f32>, ibl_intensity: Option<f32>, rotation: Option<f32>) {
+        self.skybox_brightness = brightness.unwrap_or(self.skybox_brightness);
+        self.ibl_intensity = ibl_intensity.unwrap_or(self.ibl_intensity);
+        self.ibl_rotation_degrees = rotation.unwrap_or(self.ibl_rotation_degrees);
     }
 }
 
@@ -283,6 +294,151 @@ fn half_to_f32(h: u16) -> f32 {
     f32::from_bits((sign << 31) | (f_exp << 23) | (mant << 13))
 }
 
+/// Change the environment and its sky in the order in which the changes were sent, so that
+/// the last one counts (#10832). Returns whether there is something new to tell the browser.
+pub fn apply_environment_changes(world: &mut World) -> bool {
+    let pending = &mut *world.resource_mut::<PendingCommands>();
+    let changes = std::mem::take(&mut pending.environment_changes);
+    let mut changed = false;
+    for change in changes {
+        // `Some` shows this image as the sky.
+        let mut sky = None;
+        match change {
+            EnvironmentChange::Update(update) => {
+                let mut settings = world.resource_mut::<EnvironmentSettings>();
+                if let Some(v) = update.skybox_brightness { settings.skybox_brightness = v; }
+                if let Some(v) = update.ibl_intensity { settings.ibl_intensity = v; }
+                if let Some(v) = update.ibl_rotation_degrees { settings.ibl_rotation_degrees = v; }
+                if let Some(v) = update.clear_color { settings.clear_color = v; }
+                if let Some(v) = update.fog_enabled { settings.fog_enabled = v; }
+                if let Some(v) = update.fog_color { settings.fog_color = v; }
+                if let Some(v) = update.fog_start { settings.fog_start = v; }
+                if let Some(v) = update.fog_end { settings.fog_end = v; }
+            }
+            EnvironmentChange::UpdateSkybox(request) => {
+                world.resource_mut::<EnvironmentSettings>().light_sky(request.brightness, request.ibl_intensity, request.rotation);
+            }
+            EnvironmentChange::SetSkybox(request) => {
+                let mut settings = world.resource_mut::<EnvironmentSettings>();
+                settings.light_sky(request.brightness, request.ibl_intensity, request.rotation);
+                if let Some(preset) = request.preset {
+                    settings.skybox_preset = Some(preset.clone());
+                    settings.skybox_asset_id = None;
+                    // Generate or retrieve cached preset cubemap
+                    let cached = world.resource::<SkyboxHandles>().handles.get(&preset).cloned();
+                    sky = Some(cached.unwrap_or_else(|| {
+                        let handle = world.resource_mut::<Assets<Image>>().add(generate_preset_cubemap(&preset));
+                        world.resource_mut::<SkyboxHandles>().handles.insert(preset, handle.clone());
+                        handle
+                    }));
+                } else if let Some(asset_id) = request.asset_id {
+                    settings.skybox_asset_id = Some(asset_id.clone());
+                    settings.skybox_preset = None;
+                    // Look up the asset handle from the global texture registry
+                    sky = world.resource::<TextureHandleMap>().0.get(&asset_id).cloned();
+                    if sky.is_none() {
+                        tracing::warn!("Custom skybox asset not found in texture registry: {}", asset_id);
+                    }
+                }
+            }
+            EnvironmentChange::SetCustomSkybox(request) => {
+                let image = match custom_cubemap(&request.data_base64) {
+                    Ok(image) => image,
+                    Err(error) => {
+                        tracing::error!("Custom skybox rejected: {error}");
+                        continue;
+                    }
+                };
+                sky = Some(world.resource_mut::<Assets<Image>>().add(image));
+                let mut settings = world.resource_mut::<EnvironmentSettings>();
+                settings.skybox_preset = None;
+                settings.skybox_asset_id = Some(request.asset_id);
+            }
+            EnvironmentChange::RemoveSkybox(_) => {
+                let mut settings = world.resource_mut::<EnvironmentSettings>();
+                settings.skybox_preset = None;
+                settings.skybox_asset_id = None;
+                if let Some(camera) = editor_camera(world) {
+                    world.entity_mut(camera).remove::<Skybox>();
+                }
+            }
+        }
+        changed = true;
+
+        // Brightness lives on the `Skybox` component too: writing only the settings would
+        // update the inspector and leave the picture as it was.
+        let brightness = world.resource::<EnvironmentSettings>().skybox_brightness;
+        let Some(camera) = editor_camera(world) else { continue };
+        if sky.is_some() {
+            world.entity_mut(camera).insert(Skybox { image: sky, brightness, ..default() });
+        } else if let Some(mut skybox) = world.get_mut::<Skybox>(camera) {
+            skybox.brightness = brightness;
+        }
+    }
+    changed
+}
+
+fn editor_camera(world: &mut World) -> Option<Entity> {
+    world.query_filtered::<Entity, With<EditorCamera>>().single(world).ok()
+}
+
+/// The sky from an equirectangular image (typically from AI skybox generation) or a cubemap.
+fn custom_cubemap(data_base64: &str) -> Result<Image, String> {
+    use base64::Engine as _;
+    use bevy::asset::RenderAssetUsages;
+    use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+
+    // Guard against excessively large skybox payloads (base64 overhead ~1.33x,
+    // so 10MB decoded ≈ 13.5MB base64).
+    const MAX_SKYBOX_BASE64_LEN: usize = 13_500_000;
+    if data_base64.len() > MAX_SKYBOX_BASE64_LEN {
+        return Err(format!("base64 payload {} bytes exceeds 10MB limit", data_base64.len()));
+    }
+
+    // Parse data URL: "data:image/png;base64,AAAA..."
+    let raw_base64 = if let Some(comma_pos) = data_base64.find(',') {
+        &data_base64[comma_pos + 1..]
+    } else {
+        // Raw base64 without data URL prefix
+        data_base64
+    };
+
+    // Decode base64 to raw bytes
+    let bytes = base64::engine::general_purpose::STANDARD.decode(raw_base64)
+        .map_err(|e| format!("could not decode the base64: {e}"))?;
+
+    // Create Image from bytes (PNG from AI skybox generation)
+    let source_image = Image::from_buffer(
+        &bytes,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::Default,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .map_err(|e| format!("could not read the image: {e}"))?;
+
+    // Check if the image is already a cubemap (6 array layers) or needs conversion
+    Ok(if source_image.texture_descriptor.size.depth_or_array_layers == 6 {
+        // Already a cubemap — use as-is (just ensure view descriptor is set)
+        let mut img = source_image;
+        img.texture_view_descriptor = Some(bevy::render::render_resource::TextureViewDescriptor {
+            dimension: Some(bevy::render::render_resource::TextureViewDimension::Cube),
+            ..default()
+        });
+        img
+    } else {
+        // Equirectangular image — convert to cubemap
+        // Use face size based on source height, capped at 256 for performance
+        let face_size = (source_image.height() / 2).min(256).max(64);
+        tracing::info!(
+            "Converting equirectangular image ({}x{}) to cubemap ({}x{} per face)",
+            source_image.width(), source_image.height(), face_size, face_size,
+        );
+        equirectangular_to_cubemap(&source_image, face_size)
+    })
+}
+
 pub struct EnvironmentPlugin;
 
 impl Plugin for EnvironmentPlugin {
@@ -349,5 +505,80 @@ pub fn sync_environment_settings(
         if let Ok((entity, _)) = fog_query.single_mut() {
             commands.entity(entity).remove::<DistanceFog>();
         }
+    }
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+    use crate::core::pending::{EnvironmentUpdate, RemoveSkyboxRequest, SetCustomSkyboxRequest, SetSkyboxRequest, UpdateSkyboxRequest};
+
+    /// Send the changes in one frame. Returns the preset, the asset and the brightness in the
+    /// settings, and the brightness of the sky that the camera shows, if any.
+    fn send(changes: &[&str]) -> (Option<String>, Option<String>, f32, Option<f32>) {
+        let (mut world, _) = crate::core::pending::world_with_object("a");
+        world.init_resource::<EnvironmentSettings>();
+        world.init_resource::<SkyboxHandles>();
+        world.init_resource::<TextureHandleMap>();
+        world.init_resource::<Assets<Image>>();
+        let camera = world.spawn(EditorCamera).id();
+        let mut pending = world.resource_mut::<PendingCommands>();
+        for change in changes {
+            match *change {
+                "remove" => pending.queue_remove_skybox(RemoveSkyboxRequest),
+                "dim" => pending.queue_update_skybox(UpdateSkyboxRequest { brightness: Some(5.0), ibl_intensity: None, rotation: None }),
+                "bright" => pending.queue_environment_update(EnvironmentUpdate {
+                    skybox_brightness: Some(9.0), ibl_intensity: None, ibl_rotation_degrees: None, clear_color: None,
+                    fog_enabled: None, fog_color: None, fog_start: None, fog_end: None,
+                }),
+                // A PNG of one pixel.
+                "own" => pending.queue_custom_skybox(SetCustomSkyboxRequest {
+                    asset_id: "own".into(),
+                    data_base64: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==".into(),
+                }),
+                preset => pending.queue_set_skybox(SetSkyboxRequest {
+                    preset: Some(preset.into()), asset_id: None, brightness: Some(2.0), ibl_intensity: None, rotation: None,
+                }),
+            }
+        }
+        assert!(apply_environment_changes(&mut world));
+        let shown = world.get::<Skybox>(camera).map(|sky| {
+            assert!(sky.image.is_some());
+            sky.brightness
+        });
+        let settings = world.resource::<EnvironmentSettings>();
+        (settings.skybox_preset.clone(), settings.skybox_asset_id.clone(), settings.skybox_brightness, shown)
+    }
+
+    #[test]
+    fn the_last_of_setting_and_removing_the_sky_in_a_frame_counts() {
+        let (night, own) = (Some("night".to_string()), Some("own".to_string()));
+        assert_eq!(send(&["night", "remove"]), (None, None, 2.0, None));
+        assert_eq!(send(&["remove", "night"]), (night.clone(), None, 2.0, Some(2.0)));
+        assert_eq!(send(&["own", "remove"]).3, None);
+        assert_eq!(send(&["remove", "own"]).1, own);
+        // Two kinds of sky.
+        assert_eq!(send(&["night", "own"]), (None, own, 2.0, Some(2.0)));
+        assert_eq!(send(&["own", "night"]), (night, None, 2.0, Some(2.0)));
+    }
+
+    #[test]
+    fn the_last_brightness_of_the_sky_in_a_frame_counts() {
+        for (change, brightness) in [("dim", 5.0), ("bright", 9.0)] {
+            let (_, _, set, shown) = send(&["night", change]);
+            assert_eq!((set, shown), (brightness, Some(brightness)), "night, then {change}");
+            let (_, _, set, shown) = send(&[change, "night"]);
+            assert_eq!((set, shown), (2.0, Some(2.0)), "{change}, then night");
+        }
+    }
+
+    #[test]
+    fn a_sky_that_cannot_be_read_changes_nothing() {
+        let (mut world, _) = crate::core::pending::world_with_object("a");
+        world.init_resource::<EnvironmentSettings>();
+        let request = SetCustomSkyboxRequest { asset_id: "own".into(), data_base64: "data:image/png;base64,AAAA".into() };
+        world.resource_mut::<PendingCommands>().queue_custom_skybox(request);
+        assert!(!apply_environment_changes(&mut world));
+        assert_eq!(world.resource::<EnvironmentSettings>().skybox_asset_id, None);
     }
 }
