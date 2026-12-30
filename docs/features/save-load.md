@@ -53,6 +53,7 @@ The `.forge` file is a JSON document containing:
 - The project's dimension, 2D or 3D (see below)
 - The scene's completion mode, when one has been chosen (see below)
 - The scene's music arrangement
+- The segments of the scene's music, which of them plays first, and the intensity (an optional top-level `musicSegments` key)
 - The audio mixer: the buses with their volume, mute, solo and effects
 - The project's game UI: the screens, widgets and theme made in the UI builder (see below)
 - The project's dialogue trees (see below)

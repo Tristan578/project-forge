@@ -18,6 +18,11 @@ vi.mock('@/lib/audio/entityAudioGraph', () => ({
   releaseEntityAudio: vi.fn(),
   resetEntityAudioGraphForScene: vi.fn(),
 }));
+// `sceneMusic.test.ts` covers the music, with the real store.
+vi.mock('@/lib/audio/gameSounds', () => ({
+  openSceneMusic: vi.fn(),
+  authoredMusic: () => ({ musicSegments: [], currentMusicSegment: '', adaptiveMusicIntensity: 0 }),
+}));
 
 vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showError: vi.fn() }));
 
