@@ -12,6 +12,7 @@ const EditorLayout = dynamic(
 import { useEditorStore } from '@/stores/editorStore';
 import { cancelDeferredSceneLoad } from '@/stores/slices/sceneSlice';
 import { useMusicArrangementStore, readArrangementFromSceneData } from '@/lib/music/arrangementStore';
+import { openBrief } from '@/lib/game-creation/briefSceneData';
 import { readCompletionModeFromSceneData } from '@/lib/scenes/sceneCompletionMode';
 import { loadCloudScenes, openCloudScenes, type CloudProject } from '@/lib/projects/cloudScenes';
 import { sceneForProjectOpen } from '@/lib/scenes/sceneProjectType';
@@ -62,6 +63,7 @@ function EditorPageContent() {
         recoveryProjectOpening();
         setProjectId(projectId);
         setSceneName(project.name);
+        openBrief(project.sceneData);
         trackProjectOpen(projectId, project.name);
         // Populate lastCloudSave from the project's server-side timestamp so
         // AutoSaveRecovery can correctly compare auto-save age against the last

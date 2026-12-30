@@ -78,6 +78,7 @@ import {
   buildTemplateSceneFile,
   buildTemplateGameComponents,
 } from '@/lib/templates/templateSceneFile';
+import { takeBriefFromFile } from '@/lib/game-creation/briefSceneData';
 import { useMusicArrangementStore, readArrangementFromSceneData } from '@/lib/music/arrangementStore';
 
 /** Project scenes reduced to the shape the store mirrors for the Scene Browser. */
@@ -1391,6 +1392,8 @@ export const createSceneSlice: StateCreator<
     if (!replayingDeferredSceneLoad) {
       plan?.commit();
       if (projectSet === 'own') takeFileSet(json);
+      // A recovery copy is this project as it was later. It is deleted after this, so its brief is taken in any case.
+      if (opts?.isRecoveryCopy || (joins && projectSet !== 'project')) takeBriefFromFile(json);
       if (opts?.isRecoveryCopy) adoptOpenScene(json, get().projectId, get().setScenes);
     }
     // Only the editor page opens the project, and only it asks for a deferred load.

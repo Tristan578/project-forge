@@ -26,6 +26,8 @@ import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
 import { useGenerationStore } from '@/stores/generationStore';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
+import briefFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -219,6 +221,13 @@ describe('EditorLayout and the game UI (#10557)', () => {
     expect(setSceneModified).not.toHaveBeenCalled();
 
     useMusicArrangementStore.getState().addTrack('Theme tune');
+    expect(setSceneModified).toHaveBeenCalledExactlyOnceWith(true);
+    setSceneModified.mockClear();
+
+    // Opening a project with a brief is no edit (#10176).
+    useBriefStore.getState().hydrate(briefFixture);
+    expect(setSceneModified).not.toHaveBeenCalled();
+    useBriefStore.getState().setFields({ title: 'Dusk' });
     expect(setSceneModified).toHaveBeenCalledExactlyOnceWith(true);
     setSceneModified.mockClear();
 

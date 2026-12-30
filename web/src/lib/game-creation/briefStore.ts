@@ -26,6 +26,13 @@ export interface BriefSlice {
   issues: BriefIssue[];
   past: Array<GameBrief | null>;
   future: Array<GameBrief | null>;
+  /**
+   * A stored brief that this version cannot read, as it was stored. It is saved again as it is,
+   * and nothing else can be made until the author lets it go (`discardUnreadable`).
+   */
+  unreadable: unknown;
+  /** The brief as it was opened or saved the last time. */
+  savedBrief: GameBrief | null;
 
   /** Starts a brief: an empty one, or one from a design. */
   createBrief: (design?: unknown) => BriefEditResult;
@@ -40,6 +47,14 @@ export interface BriefSlice {
   setConstraint: (index: number, expected: string | undefined, next: string | undefined) => BriefEditResult;
   resolveDecision: (id: string, option: string) => BriefEditResult;
   dismissDecision: (id: string) => BriefEditResult;
+
+  /** Another project was opened, with this stored brief or `undefined`. Untrusted. Ends the history. */
+  hydrate: (stored: unknown) => void;
+  discardUnreadable: () => void;
+  /** What to store: the brief, or the one that could not be read. `null` when there is none. */
+  serialize: () => unknown;
+  editedSinceLoad: () => boolean;
+  markSaved: () => void;
 
   undo: () => void;
   redo: () => void;
@@ -59,6 +74,9 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
     set((s) => ({ ...showing(next), past: [...s.past, s.brief].slice(-HISTORY_LIMIT), future: [] }));
 
   const commit = (draft: unknown): BriefEditResult => {
+    if (get().unreadable !== null) {
+      return { ok: false, issues: [staleEdit([], 'the stored brief could not be read, and a change would replace it').issue] };
+    }
     const { brief, issues } = validateBrief(draft);
     if (!brief) return { ok: false, issues };
     const next = withItemIds(brief);
@@ -77,6 +95,8 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
     ...showing(null),
     past: [],
     future: [],
+    unreadable: null,
+    savedBrief: null,
 
     createBrief: (design = emptyBrief()) => commit(design),
     replaceBrief: commit,
@@ -92,6 +112,16 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
     setConstraint: (index, expected, next) => edit((brief) => setConstraint(brief, index, expected, next)),
     resolveDecision: (id, option) => edit((brief) => closeDecision(brief, id, option)),
     dismissDecision: (id) => edit((brief) => closeDecision(brief, id)),
+
+    hydrate: (stored) => {
+      const { brief } = validateBrief(stored);
+      const opened = brief && withItemIds(brief);
+      set({ ...showing(opened), past: [], future: [], unreadable: opened ? null : stored ?? null, savedBrief: opened });
+    },
+    discardUnreadable: () => set({ unreadable: null }),
+    serialize: () => get().brief ?? get().unreadable,
+    editedSinceLoad: () => get().brief !== get().savedBrief,
+    markSaved: () => set((s) => ({ savedBrief: s.brief })),
 
     undo: () =>
       set((s) => {

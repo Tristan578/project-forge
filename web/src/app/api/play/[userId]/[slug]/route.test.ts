@@ -178,6 +178,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
         prefabInstances: [{ instanceId: 'i1', prefabId: 'my private prompt', entityId: 'e1' }],
         prefabDefinitions: [{ id: 'p1', name: 'jane-doe-prefab' }],
         musicArrangement: { tracks: [], clips: [{ sourceUrl: 'jane-doe-song.mp3' }] },
+        gameBrief: { title: 'jane-doe plans', openDecisions: [] },
         // The engine writes the file name to both places when a model is imported.
         entities: [
           { entityId: 'e1', name: 'Hero', assetRef: { assetId: 'a1', assetName: 'jane-doe-scan.glb', assetType: 'gltf_model' } },

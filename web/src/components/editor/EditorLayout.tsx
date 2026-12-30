@@ -64,6 +64,7 @@ import { useGenerationStore } from '@/stores/generationStore';
 import { useUserStore } from '@/stores/userStore';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
@@ -636,7 +637,7 @@ export function EditorLayout() {
   }, []);
 
   // The engine reports its own edits, but it does not know about the game UI, the
-  // music or the dialogue, so a change made only there has to mark the scene as unsaved (#10557).
+  // music, the dialogue or the brief, so a change made only there has to mark the scene as unsaved (#10557).
   useEffect(() => useUIBuilderStore.subscribe((now, before) => {
     if (now.screens !== before.screens || now.globalTheme !== before.globalTheme) {
       useEditorStore.getState().setSceneModified(true);
@@ -647,6 +648,9 @@ export function EditorLayout() {
   }), []);
   useEffect(() => useDialogueStore.subscribe((now, before) => {
     if (now.dialogueTrees !== before.dialogueTrees) useEditorStore.getState().setSceneModified(true);
+  }), []);
+  useEffect(() => useBriefStore.subscribe((now, before) => {
+    if (now.brief !== before.brief && now.editedSinceLoad()) useEditorStore.getState().setSceneModified(true);
   }), []);
 
   // Periodic IndexedDB auto-save (every 30 s)

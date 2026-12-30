@@ -462,7 +462,9 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     const owner = await seedUser(harness().neonSql, { tier: 'creator' });
     const projectId = await seedProject(owner.id);
     const scene = { entities: [{ id: 'published' }] };
-    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify(scene)}::jsonb WHERE id = ${projectId}::uuid`;
+    // The game brief stays with its author (#10176).
+    const saved = { ...scene, gameBrief: { title: 'My plans' } };
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify(saved)}::jsonb WHERE id = ${projectId}::uuid`;
 
     const res = await publish(owner, validBody({ projectId }));
     expect(res.status).toBe(200);

@@ -12,6 +12,8 @@ export const DIALOGUE_SCENE_KEY = 'dialogue';
  * that has it was saved since menus and dialogue belong to the project, so it holds them all.
  */
 export const SCENE_ID_KEY = 'sceneId';
+/** The project's game brief (#10176), which the author plans the game in. The engine drops it. */
+export const BRIEF_SCENE_DATA_KEY = 'gameBrief';
 
 /** The project's menus, HUDs and dialogue as they are stored, under the keys above. */
 export interface StoredProjectSet {
@@ -33,7 +35,7 @@ export interface EarlierSet extends StoredProjectSet {
   reported?: boolean;
 }
 
-/** Take the project's set, and the id, out of a scene. What is not there is left out. */
+/** Take the project's set, the id and the brief out of a scene. What is not there is left out. */
 export function splitProjectSet<T extends object>(scene: T): { scene: T; shared: StoredProjectSet } {
   const { [GAME_UI_SCENE_KEY]: gameUi, [DIALOGUE_SCENE_KEY]: dialogue } = scene as Record<string, unknown>;
   const hasUi = typeof gameUi === 'string';
@@ -41,6 +43,8 @@ export function splitProjectSet<T extends object>(scene: T): { scene: T; shared:
   if (hasUi) delete rest[GAME_UI_SCENE_KEY];
   delete rest[DIALOGUE_SCENE_KEY];
   delete rest[SCENE_ID_KEY];
+  // One brief for the project, not one in each scene.
+  delete rest[BRIEF_SCENE_DATA_KEY];
   return {
     scene: rest as T,
     shared: { ...(hasUi ? { gameUi } : {}), ...(typeof dialogue === 'string' ? { dialogue } : {}) },
@@ -88,4 +92,13 @@ export function withOwnScreensOnly<T>(sceneData: T): T {
     // Unreadable where it is opened, too.
     return sceneData;
   }
+}
+
+/**
+ * A copy of a scene without what only its author may see: the game brief, with their notes and
+ * open questions (#10176). Everything that leaves the author's project goes without it.
+ */
+export function stripAuthoringOnlySceneData<T extends object>(sceneData: T): T {
+  const { [BRIEF_SCENE_DATA_KEY]: _brief, ...rest } = sceneData as Record<string, unknown>;
+  return rest as T;
 }

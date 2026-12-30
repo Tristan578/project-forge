@@ -105,7 +105,7 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
   }
   if (hasUnstorableText(JSON.stringify(sceneData))) {
     throw new SaveError(badText(hasUnstorableText(JSON.stringify(mine.data))
-      ? `The scene ${quoted(mine.name)}${describeUnstorable(mine.data as { entities?: unknown })}` : 'A menu, HUD or conversation of the project'));
+      ? `The scene ${quoted(mine.name)}${describeUnstorable(mine.data as { entities?: unknown })}` : 'A menu, HUD or conversation of the project, or its game brief,'));
   }
   const versions = new Map<string, string>();
   const openVersion = await sceneVersion(mine.data!);
