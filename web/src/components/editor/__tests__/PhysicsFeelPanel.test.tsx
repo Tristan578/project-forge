@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { PhysicsFeelPanel } from '../PhysicsFeelPanel';
+import { useComplexityStore } from '@/stores/complexitySlice';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(),
@@ -120,6 +121,7 @@ describe('PhysicsFeelPanel', () => {
   });
 
   it('says what to do when no object has physics, and Generate does not pretend to work (#10776)', () => {
+    useComplexityStore.getState().setLevel('intermediate');
     render(<PhysicsFeelPanel />);
     expect(screen.getByText(/Turn on physics for an object first\. Select the object, then tick Enabled/)).toBeInTheDocument();
 
@@ -128,6 +130,17 @@ describe('PhysicsFeelPanel', () => {
     expect(screen.getByRole('button', { name: /Generate custom physics feel/ })).toBeDisabled();
     fireEvent.keyDown(description, { key: 'Enter' });
     expect(applyPhysicsProfile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['beginner', true],
+    ['intermediate', false],
+  ] as const)('sends someone at the level %s to a Physics section that is there', (level, change) => {
+    useComplexityStore.getState().setLevel(level);
+    render(<PhysicsFeelPanel />);
+    const hint = screen.getByText(/Turn on physics for an object first/);
+    expect(/Complexity Level in the sidebar and choose Intermediate/.test(hint.textContent!)).toBe(change);
+    expect(hint).toHaveTextContent('tick Enabled in the Physics section');
   });
 
   it('counts one object as one, and leaves the hint out', () => {

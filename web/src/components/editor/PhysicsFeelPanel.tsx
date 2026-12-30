@@ -21,6 +21,7 @@ import type { PhysicsProfile, PhysicsAnalysis, PhysicsSceneContext } from '@/lib
 import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '@/stores/editorStore';
 import { getCommandDispatcher } from '@/stores/editorStore';
+import { useComplexityStore } from '@/stores/complexitySlice';
 
 // ---------------------------------------------------------------------------
 // Parameter slider config
@@ -51,6 +52,7 @@ const SLIDER_PARAMS: SliderParam[] = [
 
 export function PhysicsFeelPanel() {
   // --- Store selectors (primitives only) ---
+  const physicsSectionShown = useComplexityStore((s) => s.isInspectorSectionVisible('physics'));
   const sceneGraph = useEditorStore((s) => s.sceneGraph);
   const primaryPhysics = useEditorStore((s) => s.primaryPhysics);
   const physicsEnabled = useEditorStore((s) => s.physicsEnabled);
@@ -297,8 +299,9 @@ export function PhysicsFeelPanel() {
       </button>
       {physicsEntityIds.length === 0 && (
         <p className="text-xs text-[var(--sf-text-secondary)]">
-          Turn on physics for an object first. Select the object, then tick Enabled in the Physics
-          section of the Inspector.
+          Turn on physics for an object first.{' '}
+          {!physicsSectionShown && 'Open Complexity Level in the sidebar and choose Intermediate, so that the Inspector shows Physics. '}
+          Select the object, then tick Enabled in the Physics section of the Inspector.
         </p>
       )}
 
