@@ -3,6 +3,7 @@
 //! Provides `MaterialData` — a serializable subset of Bevy's `StandardMaterial`
 //! that can be edited via the bridge and synced back to the actual GPU material.
 
+use bevy::asset::AssetEventSystems;
 use bevy::prelude::*;
 use bevy::math::{Affine2, Mat2, Vec2};
 use serde::{Serialize, Deserialize};
@@ -264,7 +265,8 @@ pub struct MaterialPlugin;
 
 impl Plugin for MaterialPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, sync_material_data);
+        app.add_systems(Update, sync_material_data)
+            .add_systems(PostUpdate, super::terrain::color_terrains.before(AssetEventSystems));
     }
 }
 

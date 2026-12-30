@@ -5,9 +5,11 @@
 //! Brownian motion (Fbm). Height-based vertex coloring provides visual feedback.
 
 use bevy::prelude::*;
-use bevy::mesh::{Indices, Mesh, PrimitiveTopology};
+use bevy::mesh::{Indices, Mesh, PrimitiveTopology, VertexAttributeValues};
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin, SuperSimplex, Value};
 use serde::{Deserialize, Serialize};
+
+use super::material::MaterialData;
 
 /// Noise algorithm type for terrain generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +148,49 @@ impl TerrainDataPatch {
     }
 }
 
+/// The base colour of a terrain for which nobody has chosen one. The colours by height show
+/// as long as it has this one and no texture ([`colored_by_height`]). It lies between two
+/// colours of the colour picker, and is not the 0.5 that means "grey", so that every colour a
+/// person or the assistant chooses is another one. A texture looks as on any other object.
+pub const UNCHOSEN: Color = Color::linear_rgb(0.501, 0.501, 0.501);
+
+/// The material of a new terrain, and of one from a scene that was saved without any (#10848).
+pub fn default_material() -> MaterialData {
+    MaterialData { base_color: UNCHOSEN.to_linear().to_f32_array(), ..default() }
+}
+
+fn colored_by_height(material: &MaterialData) -> bool {
+    material.base_color == default_material().base_color && material.base_color_texture.is_none()
+}
+
+/// The colours of the mesh are multiplied with the material. They are white under a colour or
+/// a texture that the author has chosen, so that a terrain can look like sand or snow.
+///
+/// Runs in `PostUpdate`, when all has been changed, and before the renderer hears of the mesh.
+pub fn color_terrains(
+    mut terrains: Query<
+        (&MaterialData, &mut Mesh3d),
+        (With<TerrainEnabled>, Or<(Changed<MaterialData>, Changed<Mesh3d>)>),
+    >,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (material, mut mesh3d) in &mut terrains {
+        let Some(mesh) = meshes.get(&mesh3d.0) else { continue };
+        let Ok(VertexAttributeValues::Float32x4(colors)) = mesh.try_attribute(Mesh::ATTRIBUTE_COLOR) else { continue };
+        let Ok(VertexAttributeValues::Float32x3(positions)) = mesh.try_attribute(Mesh::ATTRIBUTE_POSITION) else { continue };
+        let Some(first) = colors.first() else { continue };
+        let by_height = colored_by_height(material);
+        // No colour by height is white.
+        if by_height != (*first == [1.0; 4]) {
+            continue;
+        }
+        let colors = if by_height { height_colors(positions) } else { vec![[1.0; 4]; positions.len()] };
+        // A duplicate has the same mesh and its own material, so the mesh is not changed.
+        let mesh = mesh.clone().with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+        mesh3d.0 = meshes.add(mesh);
+    }
+}
+
 /// Marker component indicating this entity is an active terrain.
 /// Following the PhysicsEnabled/ParticleEnabled pattern.
 #[derive(Component, Debug, Clone, Copy)]
@@ -258,33 +303,16 @@ pub fn build_terrain_mesh(heights: &[f32], resolution: u32, size: f32) -> Mesh {
     let mut positions = Vec::with_capacity(vertex_count);
     let mut normals = Vec::with_capacity(vertex_count);
     let mut uvs = Vec::with_capacity(vertex_count);
-    let mut colors = Vec::with_capacity(vertex_count);
 
-    // Track min/max height for color normalization
-    let min_h = heights
-        .iter()
-        .cloned()
-        .fold(f32::INFINITY, f32::min);
-    let max_h = heights
-        .iter()
-        .cloned()
-        .fold(f32::NEG_INFINITY, f32::max);
-    let height_range = (max_h - min_h).max(0.001);
-
-    // Generate positions and vertex colors
+    // Generate positions
     for z in 0..res {
         for x in 0..res {
             let px = -half_size + x as f32 * step;
             let pz = -half_size + z as f32 * step;
             let py = heights[z * res + x];
             positions.push([px, py, pz]);
-            // Once over the whole terrain. No texture can be put on a terrain yet.
+            // Once over the whole terrain. The Scale of the material repeats a texture.
             uvs.push([x as f32 / (res - 1) as f32, z as f32 / (res - 1) as f32]);
-
-            // Height-based vertex coloring
-            let t = (py - min_h) / height_range; // 0.0 = lowest, 1.0 = highest
-            let color = height_to_color(t);
-            colors.push(color);
         }
     }
 
@@ -346,10 +374,10 @@ pub fn build_terrain_mesh(heights: &[f32], resolution: u32, size: f32) -> Mesh {
         PrimitiveTopology::TriangleList,
         bevy::asset::RenderAssetUsages::default(),
     );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, height_colors(&positions));
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
     mesh
 }
@@ -357,6 +385,22 @@ pub fn build_terrain_mesh(heights: &[f32], resolution: u32, size: f32) -> Mesh {
 /// Rebuild mesh from stored TerrainMeshData (for undo/redo/save/load).
 pub fn rebuild_terrain_mesh(mesh_data: &TerrainMeshData) -> Mesh {
     build_terrain_mesh(&mesh_data.heights, mesh_data.resolution, mesh_data.size)
+}
+
+/// One colour for each point, from the lowest to the highest of them.
+fn height_colors(positions: &[[f32; 3]]) -> Vec<[f32; 4]> {
+    let heights = || positions.iter().map(|p| p[1]);
+    let min_h = heights().fold(f32::INFINITY, f32::min);
+    let max_h = heights().fold(f32::NEG_INFINITY, f32::max);
+    let height_range = (max_h - min_h).max(0.001);
+    // On the screen they are as dark as the grey of 50 percent (0.214 linear) makes them.
+    let dim = 0.214_041_14 / UNCHOSEN.to_linear().red;
+    heights()
+        .map(|h| {
+            let [r, g, b, a] = height_to_color((h - min_h) / height_range);
+            [r * dim, g * dim, b * dim, a]
+        })
+        .collect()
 }
 
 /// Convert normalized height (0.0-1.0) to vertex color.
@@ -1207,5 +1251,140 @@ mod terrain_changed_wire_contract_tests {
         let parsed: TerrainData = serde_json::from_value(fixture_payload()["terrainData"].clone())
             .expect("fixture terrainData must deserialize into TerrainData");
         assert_eq!(parsed, TerrainData::default());
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::*;
+    use crate::core::asset_manager::TextureHandleMap;
+    use crate::core::entity_factory::{apply_material_updates, apply_terrain_sculpts, apply_terrain_spawn_requests, spawn_from_snapshot};
+    use crate::core::history::{EntitySnapshot, HistoryStack, UndoableAction};
+    use crate::core::material::MaterialPlugin;
+    use crate::core::pending_commands::{MaterialPatch, MaterialUpdate, PendingCommands, TerrainSculpt, TerrainSpawnRequest};
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin, MaterialPlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_resource::<TextureHandleMap>()
+            .init_resource::<PendingCommands>()
+            .init_resource::<HistoryStack>()
+            .add_systems(Update, (apply_terrain_spawn_requests, apply_terrain_sculpts, apply_material_updates).chain());
+        let terrain_data = TerrainData { resolution: 16, ..default() };
+        app.world_mut().resource_mut::<PendingCommands>().terrain_spawn_requests.push(TerrainSpawnRequest {
+            name: None, position: None, terrain_data, id: Some("land".into()),
+        });
+        app.update();
+        app.update();
+        app
+    }
+
+    fn find(app: &mut App) -> Entity {
+        let world = app.world_mut();
+        world.query_filtered::<Entity, With<TerrainEnabled>>().single(world).unwrap()
+    }
+
+    /// Whether the terrain shows its colours by height, and the colour of its material.
+    fn look(app: &mut App) -> (bool, [f32; 4]) {
+        let entity = find(app);
+        let mesh = &app.world().get::<Mesh3d>(entity).unwrap().0;
+        let mesh = app.world().resource::<Assets<Mesh>>().get(mesh).unwrap();
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!("no colours") };
+        assert_eq!(colors.len(), 256);
+        let white = colors.iter().filter(|c| **c == [1.0; 4]).count();
+        assert!(white == 0 || white == 256, "{white} of 256 points are white");
+        let material = &app.world().get::<MeshMaterial3d<StandardMaterial>>(entity).unwrap().0;
+        let material = app.world().resource::<Assets<StandardMaterial>>().get(material).unwrap();
+        (white == 0, material.base_color.to_linear().to_f32_array())
+    }
+
+    fn change(app: &mut App, patch: MaterialPatch) {
+        app.world_mut().resource_mut::<PendingCommands>().material_updates.push(MaterialUpdate { entity_id: "land".into(), patch });
+        app.update();
+        app.update();
+    }
+
+    const SNOW: [f32; 4] = [1.0; 4];
+
+    #[test]
+    fn a_terrain_shows_the_colour_that_is_chosen_for_it() {
+        let grey = default_material().base_color;
+        // Snow, and the grey of other objects, which the assistant likes to send.
+        for color in [SNOW, [0.5, 0.5, 0.5, 1.0]] {
+            let mut app = app();
+            assert_eq!(look(&mut app), (true, grey));
+            // The Inspector sends every value with each change.
+            change(&mut app, MaterialPatch { base_color: Some(grey), perceptual_roughness: Some(0.9), ..default() });
+            assert_eq!(look(&mut app), (true, grey), "a rougher terrain lost its colours");
+            change(&mut app, MaterialPatch { base_color: Some(color), ..default() });
+            assert_eq!(look(&mut app), (false, color));
+        }
+    }
+
+    #[test]
+    fn a_terrain_shows_a_texture_that_repeats() {
+        let mut app = app();
+        let terrain = find(&mut app);
+        let texture = Handle::<Image>::default();
+        app.world_mut().resource_mut::<TextureHandleMap>().0.insert("grass".into(), texture.clone());
+        app.world_mut().get_mut::<MaterialData>(terrain).unwrap().base_color_texture = Some("grass".into());
+        change(&mut app, MaterialPatch { uv_scale: Some([8.0, 4.0]), ..default() });
+        assert!(!look(&mut app).0);
+        let material = app.world().get::<MeshMaterial3d<StandardMaterial>>(terrain).unwrap().0.clone();
+        let material = app.world().resource::<Assets<StandardMaterial>>().get(&material).unwrap();
+        assert_eq!(material.base_color_texture, Some(texture));
+        assert_eq!(material.uv_transform.transform_point2(Vec2::ONE), Vec2::new(8.0, 4.0));
+        // Without the texture it is as before.
+        app.world_mut().get_mut::<MaterialData>(terrain).unwrap().base_color_texture = None;
+        app.update();
+        assert!(look(&mut app).0);
+    }
+
+    /// Sculpting makes a new mesh, and a duplicate shares the mesh.
+    #[test]
+    fn a_coloured_terrain_stays_so_when_sculpted_and_its_duplicate_keeps_its_own() {
+        let mut app = app();
+        let terrain = find(&mut app);
+        let shared = app.world().get::<Mesh3d>(terrain).unwrap().clone();
+        let before = app.world().resource::<Assets<Mesh>>().get(&shared.0).unwrap().clone();
+        change(&mut app, MaterialPatch { base_color: Some(SNOW), ..default() });
+        let after = app.world().resource::<Assets<Mesh>>().get(&shared.0).unwrap();
+        assert_eq!(after.attribute(Mesh::ATTRIBUTE_COLOR), before.attribute(Mesh::ATTRIBUTE_COLOR));
+        app.world_mut().resource_mut::<PendingCommands>().terrain_sculpts.push(TerrainSculpt {
+            entity_id: "land".into(), position: [0.0, 0.0], radius: 9.0, strength: 3.0,
+        });
+        app.update(); // One frame: the colours by height must not flash up.
+        assert_eq!(look(&mut app), (false, SNOW));
+    }
+
+    /// What is saved, sent through the browser and opened, in the editor and in a game.
+    #[test]
+    fn a_terrain_looks_the_same_after_it_is_saved_and_opened() {
+        for (material, by_height) in [
+            (None, true), // Saved before a terrain had a material.
+            (Some(default_material()), true),
+            (Some(MaterialData { base_color: SNOW, ..default() }), false),
+        ] {
+            let mut app = app();
+            let action = app.world_mut().resource_mut::<HistoryStack>().pop_undo();
+            let Some(UndoableAction::Spawn { mut snapshot }) = action else { panic!("no spawn was recorded") };
+            assert!(snapshot.material_data.is_some(), "undo and redo would lose the material");
+            snapshot.material_data = material.clone();
+            let entity = find(&mut app);
+            app.world_mut().despawn(entity);
+            let through_browser = serde_json::to_value(&snapshot).unwrap().to_string();
+            let snapshot: EntitySnapshot = serde_json::from_str(&through_browser).unwrap();
+            let system = app.world_mut().register_system(
+                move |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>| {
+                    spawn_from_snapshot(&mut commands, &mut meshes, &mut materials, &snapshot, crate::core::component_resync::ResyncReport::Silent);
+                },
+            );
+            app.world_mut().run_system(system).unwrap();
+            app.update();
+            let wanted = material.unwrap_or_else(default_material).base_color;
+            assert_eq!(look(&mut app), (by_height, wanted));
+        }
     }
 }

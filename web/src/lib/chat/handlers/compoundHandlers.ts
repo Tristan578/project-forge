@@ -639,6 +639,9 @@ export const compoundHandlers: Record<string, ToolHandler> = {
           const groundId = ctx.store.spawnTerrain(terrainConfig);
           if (groundId) {
             nameToId['Ground'] = groundId;
+            if (ground.material) {
+              ctx.store.updateMaterial(groundId, buildMaterialFromPartial(ground.material as Record<string, unknown>));
+            }
             ctx.store.reparentEntity(groundId, rootId);
             results.push({ action: 'create terrain ground', success: true, entityId: groundId });
           } else {

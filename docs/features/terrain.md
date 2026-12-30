@@ -78,6 +78,20 @@ Shape terrain by hand with sculpt tools:
 }}
 ```
 
+## Colour and Texture
+
+A new terrain shows the colours of its height. Choose a base colour or a base colour texture in the **Material** section, and the terrain shows that instead. The other material values, such as roughness, leave the colours by height as they are.
+
+- A texture lies once over the whole terrain. Raise **Scale X** and **Scale Y** to repeat it.
+- Undo, or removing the texture, brings the colours by height back.
+
+```json
+{"command": "update_material", "params": {
+  "entityId": "entity_1",
+  "baseColor": [0.9, 0.92, 1.0, 1.0]
+}}
+```
+
 ## Updating Terrain Parameters
 ```json
 {"command": "update_terrain", "params": {
@@ -97,6 +111,6 @@ Shape terrain by hand with sculpt tools:
 - Terrain data is saved in `.forge` files (including sculpt modifications)
 
 ## Related
-- [Materials](./materials.md) — terrain uses vertex coloring by default
+- [Materials](./materials.md) — colours and textures, also for terrain
 - [Physics](./physics.md) — add a static collider for walkable terrain
 - [Scene Management](./scene-management.md) — terrain as an entity
