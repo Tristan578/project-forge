@@ -660,28 +660,16 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, material::sync_forge_shader_time)
             // Sprite rendering pipeline (always-active): spawn sprites, sync SpriteData -> Bevy Sprite
             .add_systems(Update, sprite::apply_spawn_sprite_requests.in_set(PlayCommandSet))
-            .add_systems(Update, sprite::apply_sprite_data_updates.in_set(PlayCommandSet))
-            .add_systems(Update, sprite::apply_sprite_removals.in_set(PlayCommandSet))
+            .add_systems(Update, sprite::apply_sprite_changes.in_set(PlayCommandSet))
             .add_systems(Update, sprite::sync_sprite_rendering)
             // Sprite animation pipeline (always-active): sheet slicing, frame timing, state machine
-            .add_systems(Update, (
-                sprite::apply_sprite_sheet_updates,
-                sprite::apply_sprite_sheet_removals,
-                sprite::apply_sprite_animator_updates,
-                sprite::apply_sprite_animator_removals,
-                sprite::apply_animation_state_machine_updates,
-                sprite::apply_animation_state_machine_removals,
-            ).in_set(PlayCommandSet))
             .add_systems(Update, sprite::sync_sprite_sheet_atlas)
             .add_systems(Update, sprite::evaluate_animation_state_machine.in_set(AnimationStepSet))
             .add_systems(Update, sprite::animate_sprite_frames.in_set(AnimationStepSet))
             // Tilemap rendering pipeline (always-active): apply updates, build tile sprites
-            .add_systems(Update, sprite::apply_tilemap_data_updates.in_set(PlayCommandSet))
-            .add_systems(Update, sprite::apply_tilemap_data_removals.in_set(PlayCommandSet))
             .add_systems(Update, sprite::sync_tilemap_rendering)
             // Tileset CRUD (always-active): set/remove asset-keyed atlas metadata
-            .add_systems(Update, sprite::apply_set_tileset_requests.in_set(PlayCommandSet))
-            .add_systems(Update, sprite::apply_remove_tileset_requests.in_set(PlayCommandSet))
+            .add_systems(Update, sprite::apply_tileset_changes.in_set(PlayCommandSet))
             // Sorting layers (always-active): update SortingLayerConfig resource
             .add_systems(Update, sprite::apply_set_sorting_layers.in_set(PlayCommandSet))
             .add_systems(Update, sprite::sync_sprite_z_with_sorting_config)

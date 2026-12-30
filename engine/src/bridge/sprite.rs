@@ -25,6 +25,7 @@ use crate::core::{
     history::{HistoryStack, UndoableAction},
     pending_commands::PendingCommands,
     project_type::ProjectType,
+    sprite_changes,
     sprite::{
         AnimParam, AnimationStateMachineData, FloatOp, FrameDuration, SliceMode,
         SortingLayerConfig, SpriteAnchor, SpriteAnimationTimer, SpriteAnimatorData,
@@ -145,92 +146,27 @@ pub(super) fn apply_spawn_sprite_requests(
     }
 }
 
-/// System that processes pending sprite data updates from the bridge.
-/// Applies SpriteData fields from the pending queue to matching entities.
-pub(super) fn apply_sprite_data_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut query: Query<(&EntityId, &mut SpriteData)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for update in pending.sprite_data_updates.drain(..) {
-        let found = query.iter_mut().find(|(eid, _)| eid.0 == update.entity_id);
-        let Some((_, mut sprite_data)) = found else { continue };
-
-        // Clone old state for undo
-        let old_sprite = Some(sprite_data.clone());
-
-        // Apply partial updates
-        if let Some(texture_asset_id) = update.texture_asset_id {
-            sprite_data.texture_asset_id = texture_asset_id;
+/// System that sets and removes sprites, sheets, animators, state machines and tilemaps, in
+/// the order that was sent (always-active).
+pub(super) fn apply_sprite_changes(world: &mut World) {
+    for entity in sprite_changes::apply_sprite_changes(world) {
+        // What was made from a sheet or a tilemap goes with it.
+        let mut object = world.entity_mut(entity);
+        if !object.contains::<SpriteSheetData>() && object.take::<AtlasLayoutHandle>().is_some() {
+            if let Some(mut sprite) = object.get_mut::<Sprite>() {
+                sprite.texture_atlas = None;
+            }
         }
-        if let Some(color_tint) = update.color_tint {
-            sprite_data.color_tint = color_tint;
+        if object.contains::<TilemapData>() {
+            object.insert_if_new(TilemapRenderState::default());
+        } else if object.take::<TilemapRenderState>().is_some() {
+            let children: Vec<Entity> = object.get::<Children>().into_iter().flatten().copied().collect();
+            for child in children {
+                if world.get::<TileEntity>(child).is_some() {
+                    world.despawn(child);
+                }
+            }
         }
-        if let Some(flip_x) = update.flip_x {
-            sprite_data.flip_x = flip_x;
-        }
-        if let Some(flip_y) = update.flip_y {
-            sprite_data.flip_y = flip_y;
-        }
-        if let Some(custom_size) = update.custom_size {
-            sprite_data.custom_size = custom_size;
-        }
-        if let Some(sorting_layer) = update.sorting_layer {
-            sprite_data.sorting_layer = sorting_layer;
-        }
-        if let Some(sorting_order) = update.sorting_order {
-            sprite_data.sorting_order = sorting_order;
-        }
-        if let Some(anchor_str) = update.anchor {
-            sprite_data.anchor = match anchor_str.as_str() {
-                "TopLeft" => SpriteAnchor::TopLeft,
-                "TopCenter" => SpriteAnchor::TopCenter,
-                "TopRight" => SpriteAnchor::TopRight,
-                "MiddleLeft" => SpriteAnchor::MiddleLeft,
-                "MiddleRight" => SpriteAnchor::MiddleRight,
-                "BottomLeft" => SpriteAnchor::BottomLeft,
-                "BottomCenter" => SpriteAnchor::BottomCenter,
-                "BottomRight" => SpriteAnchor::BottomRight,
-                _ => SpriteAnchor::Center,
-            };
-        }
-
-        let new_sprite = Some(sprite_data.clone());
-
-        // Record undo
-        history.push(UndoableAction::SpriteChange {
-            entity_id: update.entity_id,
-            old_sprite,
-            new_sprite,
-        });
-    }
-}
-
-/// System that processes pending sprite removal requests from the bridge.
-pub(super) fn apply_sprite_removals(
-    mut pending: ResMut<PendingCommands>,
-    query: Query<(Entity, &EntityId, Option<&SpriteData>)>,
-    mut commands: Commands,
-    mut history: ResMut<HistoryStack>,
-) {
-    for removal in pending.sprite_removals.drain(..) {
-        let found = query.iter().find(|(_, eid, _)| eid.0 == removal.entity_id);
-        let Some((entity, _, old_sprite)) = found else { continue };
-
-        let old_sprite_clone = old_sprite.cloned();
-
-        // Remove sprite components
-        commands.entity(entity)
-            .remove::<SpriteData>()
-            .remove::<SpriteEnabled>()
-            .remove::<Sprite>();
-
-        // Record undo
-        history.push(UndoableAction::SpriteChange {
-            entity_id: removal.entity_id,
-            old_sprite: old_sprite_clone,
-            new_sprite: None,
-        });
     }
 }
 
@@ -473,117 +409,6 @@ pub(super) fn sync_camera_2d_rendering(
 
         // Emit the updated state to the frontend
         events::emit_camera_2d_changed(camera_data);
-    }
-}
-
-// ========== Sprite Sheet Systems ==========
-
-/// System that processes pending sprite sheet updates from the bridge.
-/// Inserts/updates SpriteSheetData on matching entities.
-pub(super) fn apply_sprite_sheet_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut query: Query<(Entity, &EntityId, Option<&mut SpriteSheetData>)>,
-    mut commands: Commands,
-) {
-    for update in pending.sprite_sheet_updates.drain(..) {
-        let found = query.iter_mut().find(|(_, eid, _)| eid.0 == update.entity_id);
-        let Some((entity, _, existing)) = found else { continue };
-
-        if let Some(mut existing_data) = existing {
-            *existing_data = update.sprite_sheet_data;
-        } else {
-            commands.entity(entity).insert(update.sprite_sheet_data);
-        }
-    }
-}
-
-/// System that processes pending sprite sheet removals.
-pub(super) fn apply_sprite_sheet_removals(
-    mut pending: ResMut<PendingCommands>,
-    query: Query<(Entity, &EntityId)>,
-    mut commands: Commands,
-    mut sprite_query: Query<&mut Sprite>,
-) {
-    for removal in pending.sprite_sheet_removals.drain(..) {
-        let found = query.iter().find(|(_, eid)| eid.0 == removal.entity_id);
-        let Some((entity, _)) = found else { continue };
-
-        // Clear the atlas from the Sprite component
-        if let Ok(mut sprite) = sprite_query.get_mut(entity) {
-            sprite.texture_atlas = None;
-        }
-        commands.entity(entity)
-            .remove::<SpriteSheetData>()
-            .remove::<AtlasLayoutHandle>();
-    }
-}
-
-/// System that processes pending sprite animator updates from the bridge.
-/// Inserts/updates SpriteAnimatorData and ensures SpriteAnimationTimer exists.
-pub(super) fn apply_sprite_animator_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut query: Query<(Entity, &EntityId, Option<&mut SpriteAnimatorData>)>,
-    mut commands: Commands,
-) {
-    for update in pending.sprite_animator_updates.drain(..) {
-        let found = query.iter_mut().find(|(_, eid, _)| eid.0 == update.entity_id);
-        let Some((entity, _, existing)) = found else { continue };
-
-        if let Some(mut existing_data) = existing {
-            *existing_data = update.animator_data;
-        } else {
-            commands.entity(entity)
-                .insert(update.animator_data)
-                .insert(SpriteAnimationTimer::default());
-        }
-    }
-}
-
-/// System that processes pending sprite animator removals.
-pub(super) fn apply_sprite_animator_removals(
-    mut pending: ResMut<PendingCommands>,
-    query: Query<(Entity, &EntityId)>,
-    mut commands: Commands,
-) {
-    for removal in pending.sprite_animator_removals.drain(..) {
-        let found = query.iter().find(|(_, eid)| eid.0 == removal.entity_id);
-        let Some((entity, _)) = found else { continue };
-
-        commands.entity(entity)
-            .remove::<SpriteAnimatorData>()
-            .remove::<SpriteAnimationTimer>();
-    }
-}
-
-/// System that processes pending animation state machine updates.
-pub(super) fn apply_animation_state_machine_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut query: Query<(Entity, &EntityId, Option<&mut AnimationStateMachineData>)>,
-    mut commands: Commands,
-) {
-    for update in pending.animation_state_machine_updates.drain(..) {
-        let found = query.iter_mut().find(|(_, eid, _)| eid.0 == update.entity_id);
-        let Some((entity, _, existing)) = found else { continue };
-
-        if let Some(mut existing_data) = existing {
-            *existing_data = update.state_machine_data;
-        } else {
-            commands.entity(entity).insert(update.state_machine_data);
-        }
-    }
-}
-
-/// System that processes pending animation state machine removals.
-pub(super) fn apply_animation_state_machine_removals(
-    mut pending: ResMut<PendingCommands>,
-    query: Query<(Entity, &EntityId)>,
-    mut commands: Commands,
-) {
-    for removal in pending.animation_state_machine_removals.drain(..) {
-        let found = query.iter().find(|(_, eid)| eid.0 == removal.entity_id);
-        let Some((entity, _)) = found else { continue };
-
-        commands.entity(entity).remove::<AnimationStateMachineData>();
     }
 }
 
@@ -830,76 +655,6 @@ pub(super) fn evaluate_animation_state_machine(
 }
 
 // ========== Tilemap Systems ==========
-
-/// System that processes pending tilemap data updates from the bridge.
-/// Inserts/updates TilemapData and TilemapEnabled on matching entities.
-pub(super) fn apply_tilemap_data_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut query: Query<(Entity, &EntityId, Option<&mut TilemapData>)>,
-    mut commands: Commands,
-    mut history: ResMut<HistoryStack>,
-) {
-    for update in pending.tilemap_data_updates.drain(..) {
-        let found = query.iter_mut().find(|(_, eid, _)| eid.0 == update.entity_id);
-        let Some((entity, _, existing)) = found else { continue };
-
-        let old_tilemap = existing.as_deref().cloned();
-
-        if let Some(mut existing_data) = existing {
-            *existing_data = update.tilemap_data.clone();
-        } else {
-            commands.entity(entity)
-                .insert(update.tilemap_data.clone())
-                .insert(TilemapEnabled)
-                .insert(TilemapRenderState::default());
-        }
-
-        // Record undo
-        history.push(UndoableAction::TilemapChange {
-            entity_id: update.entity_id,
-            old_tilemap,
-            new_tilemap: Some(update.tilemap_data),
-        });
-    }
-}
-
-/// System that processes pending tilemap data removals from the bridge.
-pub(super) fn apply_tilemap_data_removals(
-    mut pending: ResMut<PendingCommands>,
-    query: Query<(Entity, &EntityId, Option<&TilemapData>)>,
-    tile_entities: Query<Entity, With<TileEntity>>,
-    children_query: Query<&Children>,
-    mut commands: Commands,
-    mut history: ResMut<HistoryStack>,
-) {
-    for removal in pending.tilemap_data_removals.drain(..) {
-        let found = query.iter().find(|(_, eid, _)| eid.0 == removal.entity_id);
-        let Some((entity, _, old_tilemap)) = found else { continue };
-
-        let old_tilemap_clone = old_tilemap.cloned();
-
-        // Despawn child tile entities
-        if let Ok(children) = children_query.get(entity) {
-            for child in children.iter() {
-                if tile_entities.contains(child) {
-                    commands.entity(child).despawn();
-                }
-            }
-        }
-
-        commands.entity(entity)
-            .remove::<TilemapData>()
-            .remove::<TilemapEnabled>()
-            .remove::<TilemapRenderState>();
-
-        // Record undo
-        history.push(UndoableAction::TilemapChange {
-            entity_id: removal.entity_id,
-            old_tilemap: old_tilemap_clone,
-            new_tilemap: None,
-        });
-    }
-}
 
 /// Compute a simple hash of the tilemap data for change detection.
 fn tilemap_data_hash(data: &TilemapData, tileset: Option<&TilesetData>) -> u64 {
@@ -1156,7 +911,7 @@ pub(super) fn apply_fill_tiles_requests(
 /// cell's collision silhouette on a TilemapData layer.
 ///
 /// Unlike `apply_paint_tile_requests`, this one records undo and re-reports to
-/// the browser, matching `apply_tilemap_data_updates`:
+/// the browser, matching `apply_sprite_changes`:
 ///
 /// - It pushes `TilemapChange` so the edit is undoable through the same arm the
 ///   full-replace path uses (no new undo arm, and — critically — no sibling
@@ -1510,25 +1265,13 @@ pub(super) fn apply_set_sorting_layers(
 
 // ========== Tileset CRUD Systems ==========
 
-/// System that processes pending set_tileset requests from the bridge.
-/// Inserts or updates tileset metadata by its atlas asset id.
-pub(super) fn apply_set_tileset_requests(
+/// System that sets and removes tilesets, in the order that was sent (always-active).
+pub(super) fn apply_tileset_changes(
     mut pending: ResMut<PendingCommands>,
     mut tilesets: ResMut<TilesetRegistry>,
 ) {
-    for request in pending.set_tileset_requests.drain(..) {
-        tilesets.insert(request.tileset_data);
-    }
-}
-
-/// System that processes pending remove_tileset requests from the bridge.
-/// Removes tileset metadata by atlas asset id.
-pub(super) fn apply_remove_tileset_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut tilesets: ResMut<TilesetRegistry>,
-) {
-    for request in pending.remove_tileset_requests.drain(..) {
-        tilesets.remove(&request.asset_id);
+    for change in pending.tileset_changes.drain(..) {
+        tilesets.apply(change);
     }
 }
 
