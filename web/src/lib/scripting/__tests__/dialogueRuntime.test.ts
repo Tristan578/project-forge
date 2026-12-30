@@ -601,6 +601,77 @@ describe('limits on scripts', () => {
     post.mockRestore();
   });
 
+  describe('with a variable of 10 MB that its author wrote (#10604)', () => {
+    const huge = 'x'.repeat(10_000_000);
+    const sent = (post: { mock: { calls: unknown[][] } }) => post.mock.calls.map(([message]) => message as { type: string; changed: Record<string, object> })
+      .filter(({ type }) => type === 'DIALOGUE_VARIABLES').map(({ changed }) => changed);
+
+    it('a script that floods refused changes never gets a copy of it, and is corrected for the others', () => {
+      useDialogueStore.getState().loadTrees({ big: tree('big', [text('n', 'Hi')], { huge, small: 1 }) });
+      setScripts(`function onUpdate() {
+        for (var i = 0; i < 50; i++) forge.dialogue.setVariable("big", "huge", "y".repeat(1000001));
+        forge.dialogue.setVariable("big", "small", "y".repeat(1000001));
+      }`);
+      mode('play');
+      const post = vi.spyOn(RealWorker.prototype, 'postMessage');
+      for (let frame = 0; frame < 6; frame += 1) tick();
+      expect(sent(post).length).toBeGreaterThan(1);
+      expect(new Set(sent(post).flatMap(({ big }) => Object.keys(big)))).toEqual(new Set(['small']));
+      post.mockRestore();
+    });
+
+    it('sending it is paid for in full', () => {
+      useDialogueStore.getState().loadTrees({ big: tree('big', [{ id: 'a', type: 'action', actions: [{ type: 'set_state', key: 'now', value: huge }], next: null }]) });
+      mode('play');
+      const connection = connectDialogue(editorDialogue, () => {});
+      dialogue(() => useDialogueStore.getState().startDialogue('big'));
+      takeDialogueWork();
+      connection.stop();
+      const second = connectDialogue(editorDialogue, () => {});
+      second.scriptSet({ treeId: 'big', key: 'now', value: 'mine', count: 1 });
+      second.sendVariables();
+      expect(takeDialogueWork()).toBeGreaterThanOrEqual(huge.length / 100);
+      second.stop();
+    });
+  });
+
+  it('share the corrections of a tick with the dialogue events before it (#10604)', () => {
+    const variables = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`k${i}`, i]));
+    useDialogueStore.getState().loadTrees({ big: tree('big', [text('n', 'Hi')], variables), gate: GATE });
+    mode('play');
+    const corrected: string[] = [];
+    const connection = connectDialogue(editorDialogue, (message) => {
+      if (message.type === 'DIALOGUE_VARIABLES') corrected.push(...Object.keys(message.changed.big ?? {}));
+    });
+    for (let i = 0; i < 1000; i += 1) connection.scriptRefused({ treeId: 'big', key: `k${i}`, count: i + 1 });
+    connection.sendVariables();
+    dialogue(() => { for (let i = 0; i < 5; i += 1) useDialogueStore.getState().startDialogue(i % 2 ? 'big' : 'gate'); });
+    expect(corrected).toHaveLength(MAX_CORRECTIONS);
+    connection.sendVariables();
+    expect(corrected).toHaveLength(2 * MAX_CORRECTIONS);
+    connection.stop();
+  });
+
+  it('pay for each changed tree that setting a variable looks at (#10604)', () => {
+    const trees = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`t${i}`, tree(`t${i}`, [text('n', 'Hi')], { a: 1 })]));
+    useDialogueStore.getState().loadTrees(trees);
+    mode('play');
+    const { setRuntimeVariable } = useDialogueStore.getState();
+    for (const id of Object.keys(trees)) setRuntimeVariable(id, 'a', 2);
+    takeDialogueWork();
+    setRuntimeVariable('t0', 'a', 3);
+    expect(takeDialogueWork()).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('correct a script whose variable was refused for its size (#10604)', () => {
+    setScripts(`function onStart() { forge.dialogue.setVariable("gate", "gold", "x".repeat(1000001)); }
+      function onUpdate() { forge.log("has " + String(forge.dialogue.getVariable("gate", "gold")).slice(0, 9)); }`);
+    mode('play');
+    tick();
+    expect(useDialogueStore.getState().runtimeVariables.gate).toBeUndefined();
+    expect(logs().at(-1)).toBe('has 5');
+  });
+
   it('pay for the variables that are sent to scripts', () => {
     useDialogueStore.getState().loadTrees({ gate: GATE });
     mode('play');

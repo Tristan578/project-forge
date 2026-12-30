@@ -264,6 +264,13 @@ describe('CanvasArea', () => {
     expect(mockStop).toHaveBeenCalledOnce();
   });
 
+  it('a held Escape does not stop the game, because it can have closed a dialogue (#10604)', () => {
+    mockEditorStore({ engineMode: 'play' });
+    const { container } = render(<CanvasArea />);
+    fireEvent.keyDown(container.querySelector('canvas')!, { key: 'Escape', repeat: true });
+    expect(mockStop).not.toHaveBeenCalled();
+  });
+
   it('keyboard shortcuts are no-op in play mode (except Escape)', () => {
     mockEditorStore({ engineMode: 'play' });
     const { container } = render(<CanvasArea />);
