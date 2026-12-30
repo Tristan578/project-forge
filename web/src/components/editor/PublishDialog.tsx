@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useId } from 'react';
 import { X, Globe, Loader2, Check, AlertCircle, Copy, Tag } from 'lucide-react';
+import { InlineAlert } from '@spawnforge/ui';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { usePublishStore } from '@/stores/publishStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { captureCanvasThumbnail } from '@/lib/thumbnail/captureCanvas';
@@ -15,6 +17,18 @@ interface PublishDialogProps {
 export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const sceneName = useEditorStore((s) => s.sceneName);
   const projectId = useEditorStore((s) => s.projectId);
+  const scenes = useEditorStore((s) => s.scenes);
+  const activeSceneId = useEditorStore((s) => s.activeSceneId);
+  const hasUnsavedChanges = useEditorStore((s) => s.sceneModified || s.cloudModified);
+  const startSceneFieldId = useId();
+  const setStartScene = useEditorStore((s) => s.setStartScene);
+  // Only a choice until the game is published: closing the dialog changes nothing in the project.
+  const [chosenSceneId, setChosenSceneId] = useState<string | null>(null);
+  const startScene = scenes.length > 1
+    ? scenes.find(({ id }) => id === chosenSceneId) ?? scenes.find(({ isStartScene }) => isStartScene)
+    : undefined;
+  // The picture is of the canvas, and must not show a scene that nobody publishes.
+  const isPublishedSceneOpen = startScene === undefined || startScene.id === activeSceneId;
 
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [title, setTitle] = useState('');
@@ -42,6 +56,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
       setPublishedUrl(null);
       setCopied(false);
     }
+    setChosenSceneId(null);
   }
 
   const handleSlugChange = useCallback(async (value: string) => {
@@ -78,17 +93,19 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
 
   const handlePublish = useCallback(async () => {
     if (!projectId || !title || !slug) return;
-    const thumbnail = await captureCanvasThumbnail(EDITOR_CANVAS_ID);
-    const result = await publishGame(projectId, title, slug, description, tags, thumbnail);
+    const picture = isPublishedSceneOpen ? { thumbnail: await captureCanvasThumbnail(EDITOR_CANVAS_ID), thumbnailSceneId: activeSceneId ?? undefined } : undefined;
+    const result = await publishGame(projectId, title, slug, description, tags, startScene?.id, picture);
     if (result) {
+      if (startScene && !startScene.isStartScene) setStartScene(startScene.id);
       setPublishedUrl(result.url);
     }
-  }, [projectId, title, slug, description, tags, publishGame]);
+  }, [projectId, title, slug, description, tags, publishGame, startScene, setStartScene, isPublishedSceneOpen, activeSceneId]);
 
+  const dialogRef = useDialogA11y(onClose);
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-labelledby="publish-dialog-title">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-labelledby="publish-dialog-title">
       <div className="w-full max-w-md rounded-lg border border-zinc-700 bg-zinc-900 p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 id="publish-dialog-title" className="flex items-center gap-2 text-lg font-semibold text-zinc-200">
@@ -128,6 +145,34 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
         ) : (
           // Form
           <div className="space-y-4">
+            {hasUnsavedChanges && (
+              <InlineAlert variant="warning">
+                You have changes that are not in the cloud yet. The game is made from what you last saved. To include them, close this and save first.
+              </InlineAlert>
+            )}
+            {startScene && (
+              <div>
+                <label htmlFor={startSceneFieldId} className="mb-1 block text-xs text-zinc-400">Start scene</label>
+                <select
+                  id={startSceneFieldId}
+                  value={startScene.id}
+                  onChange={(e) => setChosenSceneId(e.target.value)}
+                  aria-describedby={`${startSceneFieldId}-help`}
+                  className="w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-300 focus:border-blue-500 focus:outline-none"
+                >
+                  {scenes.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </select>
+                <p id={`${startSceneFieldId}-help`} className="mt-1 text-[10px] text-zinc-400">
+                  A published game is this one scene, as you last saved it to the cloud. Publishing makes it the start scene of the project.
+                </p>
+                {!isPublishedSceneOpen && (
+                  <p className="mt-1 text-xs text-zinc-300">
+                    The picture of the game is taken from the open scene, and that is another one. The game keeps the picture it has of this scene, or gets none.
+                    For a new picture, close this, open &quot;{startScene.name}&quot;, and publish then.
+                  </p>
+                )}
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs text-zinc-400">Title</label>
               <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
@@ -193,6 +238,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
                 </div>
               )}
             </div>
+
+            <p className="text-xs text-zinc-400">
+              Published games cannot do everything that Play in the editor can yet. Menus, dialogue and
+              sound are missing, scripts may not run, and there are no on-screen controls for phones.
+            </p>
 
             {publishError && (
               <div className="rounded bg-red-900/30 p-2 text-xs text-red-400">

@@ -4,6 +4,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { localizationHandlers } from '../localizationHandlers';
 import { createMockStore } from './handlerTestUtils';
+import { useDialogueStore } from '@/stores/dialogueStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import type { ToolCallContext } from '../types';
 import type { LocaleBundle } from '@/lib/i18n/gameLocalization';
 
@@ -323,5 +325,41 @@ describe('localizationHandlers — list_locales', () => {
     expect((own.result as { locales: Array<{ stringCount: number }> }).locales).toEqual([
       expect.objectContaining({ code: 'toString', stringCount: 1 }),
     ]);
+  });
+});
+
+// #10570: dialogue and UI live in their own stores, not in the editor store.
+describe('localizationHandlers — text outside the editor store', () => {
+  it('finds the dialogue and the game UI as the editor makes them', async () => {
+    const dialogue = useDialogueStore.getState();
+    dialogue.loadTrees({});
+    const treeId = dialogue.addTree('Guard', 'Halt!');
+    dialogue.addNode(treeId, {
+      id: 'ask', type: 'choice', speaker: 'Guard', text: 'Well?',
+      choices: [{ id: 'pay', text: 'Pay', nextNodeId: null }],
+    });
+    const { startNodeId } = useDialogueStore.getState().dialogueTrees[treeId];
+    const ui = useUIBuilderStore.getState();
+    ui.loadScreens(null);
+    const screen = ui.createScreen('Menu');
+    const label = ui.addWidget(screen, 'text', { x: 0, y: 0 });
+    const button = ui.addWidget(screen, 'button', { x: 0, y: 0 });
+
+    const ctx = buildCtx({ sceneGraph: { nodes: {}, rootIds: [] } });
+    const result = await localizationHandlers['extract_translatable_strings']({}, ctx);
+    useDialogueStore.getState().loadTrees({});
+    useUIBuilderStore.getState().loadScreens(null);
+
+    const { strings } = result.result as { strings: Array<{ id: string; text: string; context: string }> };
+    expect(Object.fromEntries(strings.map((s) => [s.id, s.text]))).toEqual({
+      [`dialogue.${treeId}.${startNodeId}.text`]: 'Halt!',
+      [`dialogue.${treeId}.${startNodeId}.speaker`]: 'Narrator',
+      [`dialogue.${treeId}.ask.text`]: 'Well?',
+      [`dialogue.${treeId}.ask.speaker`]: 'Guard',
+      [`dialogue.${treeId}.ask.choice.pay`]: 'Pay',
+      [`ui.${label}.text`]: 'Text',
+      [`ui.${button}.label`]: 'Button',
+    });
+    expect(strings[0].context).toContain('Narrator');
   });
 });

@@ -47,6 +47,24 @@ function resolve2dOr3d(idea: GameIdea): '2d' | '3d' {
 }
 
 // ---------------------------------------------------------------------------
+// Generated ideas
+// ---------------------------------------------------------------------------
+
+/** Enough for several rounds of `generate_game_ideas` (at most 5 ideas each). */
+const MAX_REMEMBERED_IDEAS = 50;
+
+/** The ideas shown in this session, so that `ideaId` means the idea the creator saw. */
+const rememberedIdeas = new Map<string, GameIdea>();
+
+function rememberIdeas(ideas: GameIdea[]): void {
+  for (const idea of ideas) rememberedIdeas.set(idea.id, idea);
+  for (const id of rememberedIdeas.keys()) {
+    if (rememberedIdeas.size <= MAX_REMEMBERED_IDEAS) break;
+    rememberedIdeas.delete(id);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Handler registry
 // ---------------------------------------------------------------------------
 
@@ -73,6 +91,7 @@ export const ideaHandlers: Record<string, ToolHandler> = {
     };
 
     const ideas = generateIdeas(count, filters);
+    rememberIdeas(ideas);
 
     return {
       success: true,
@@ -113,7 +132,16 @@ export const ideaHandlers: Record<string, ToolHandler> = {
     // Reconstruct an idea from provided fields or generate a fresh one
     let idea: GameIdea;
 
-    if (p.data.primaryGenre) {
+    if (p.data.ideaId) {
+      const remembered = rememberedIdeas.get(p.data.ideaId);
+      if (!remembered) {
+        return {
+          success: false,
+          error: `No idea with id ${p.data.ideaId} in this session. Describe it with primaryGenre, secondaryGenre, mechanics and title instead.`,
+        };
+      }
+      idea = p.data.title ? { ...remembered, title: p.data.title } : remembered;
+    } else if (p.data.primaryGenre) {
       const primaryGenre =
         GENRE_CATALOG.find((g) => g.id === p.data.primaryGenre || g.name.toLowerCase() === p.data.primaryGenre?.toLowerCase()) ??
         GENRE_CATALOG[0];

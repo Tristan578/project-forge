@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createCutsceneDispatcher, LOCAL_CUTSCENE_COMMANDS } from '../dispatch';
+import { createCutsceneDispatcher, createPlaybackGate, LOCAL_CUTSCENE_COMMANDS } from '../dispatch';
 import { buildCommand, CutscenePlayer, type CommandDispatcher } from '../player';
 import {
   CUTSCENE_TRACK_TYPES,
@@ -31,6 +31,59 @@ function idleRuntime() {
     history: [],
   };
 }
+
+describe('createPlaybackGate', () => {
+  type Mode = 'edit' | 'play' | 'paused';
+  function modes(engineMode: Mode) {
+    const state = { engineMode };
+    const listeners = new Set<(s: { engineMode: Mode }) => void>();
+    return {
+      getState: () => state,
+      subscribe: (listener: (s: { engineMode: Mode }) => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      go: (mode: Mode) => {
+        state.engineMode = mode;
+        for (const listener of [...listeners]) listener(state);
+      },
+      listeners,
+    };
+  }
+
+  it('holds commands until Play starts, sends them in order, and drops them after Stop', () => {
+    const engine = vi.fn();
+    const store = modes('edit');
+    const gate = createPlaybackGate(engine, store);
+    gate.dispatch('set_game_camera', { n: 1 });
+    gate.dispatch('set_game_camera', { n: 2 });
+    expect(engine).not.toHaveBeenCalled();
+    store.go('play');
+    expect(engine.mock.calls).toEqual([['set_game_camera', { n: 1 }], ['set_game_camera', { n: 2 }]]);
+    store.go('paused');
+    gate.dispatch('set_game_camera', { n: 3 });
+    expect(engine).toHaveBeenCalledTimes(3);
+    // The person presses Stop while the cutscene still runs.
+    store.go('edit');
+    gate.dispatch('set_game_camera', { n: 4 });
+    store.go('play');
+    gate.dispatch('set_game_camera', { n: 5 });
+    expect(engine).toHaveBeenCalledTimes(3);
+    expect(store.listeners.size).toBe(0);
+  });
+
+  it('is open at once when the game is running, and stays closed once it is closed', () => {
+    const engine = vi.fn();
+    const store = modes('play');
+    const gate = createPlaybackGate(engine, store);
+    gate.dispatch('play_animation', {});
+    expect(engine).toHaveBeenCalledTimes(1);
+    gate.close();
+    gate.dispatch('play_animation', {});
+    expect(engine).toHaveBeenCalledTimes(1);
+    expect(store.listeners.size).toBe(0);
+  });
+});
 
 describe('createCutsceneDispatcher', () => {
   let engine: Mock<CommandDispatcher>;

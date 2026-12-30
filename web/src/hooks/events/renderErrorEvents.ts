@@ -1,5 +1,6 @@
 /**
- * Event handler for engine render errors (#8887).
+ * Event handler for errors that the engine survives: render errors (#8887) and commands
+ * for deleted objects (#10721).
  *
  * The engine emits `RENDER_ERROR` when wgpu reports an error, after deciding
  * whether to keep drawing (`continued`) or stop the viewport (`stopped`); see
@@ -23,6 +24,17 @@ export function handleRenderErrorEvent(
   _set: SetFn,
   _get: GetFn,
 ): boolean {
+  // A command met an object that was deleted in the same frame. The engine skipped it and
+  // tells each kind once a session, so there is nothing for the person to do (#10721).
+  if (type === 'COMMAND_ERROR') {
+    const command = (data as { command?: unknown } | null)?.command;
+    captureException(new Error('Engine command for a deleted object'), {
+      source: 'command_error_handler',
+      command: typeof command === 'string' ? command : 'unreadable',
+      engineBackend: getActiveEngineBackend(),
+    });
+    return true;
+  }
   if (type !== RENDER_ERROR_EVENT) return false;
 
   const report = parseRenderErrorReport(data);

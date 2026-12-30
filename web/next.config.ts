@@ -1,11 +1,14 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import withBundleAnalyzer from "@next/bundle-analyzer";
 import createNextIntlPlugin from "next-intl/plugin";
 import { withBotId } from "botid/next/config";
 import { buildCspRouteRules, playCspOptionsFromEnv } from "./src/lib/security/csp";
 import { assertClerkPublishableKeyShape } from "./src/lib/auth/clerkKey";
+import { CODE_EDITOR_ROOT } from "./src/lib/scripting/codeEditorFiles";
+import { copyCodeEditor } from "./scripts/copy-code-editor";
 
 // Fail the build on a configured-but-unusable Clerk publishable key (#9044).
 // A MISSING key is fine and stays fine — local checkouts and CI E2E builds have
@@ -62,6 +65,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@spawnforge/ui"],
+  // Development only. The player's local setup opens the site on this address, because
+  // games run on names under `localhost` (docs/operations/player-host.md), and Next
+  // refuses its own development requests from an address that is not listed.
+  allowedDevOrigins: ["127.0.0.1"],
   // @sentry/profiling-node ships a native V8 CpuProfiler .node addon, which
   // Turbopack cannot bundle. Next 16.2.12 ALREADY externalizes it by default —
   // it is listed under "Native Node.js addons" in
@@ -132,7 +139,7 @@ const nextConfig: NextConfig = {
   // moment a new route imports the bridge manager. These exclusions only affect
   // function traces; the same files remain deployed as public assets.
   outputFileTracingExcludes: {
-    '*': ['./public/engine-pkg-*/**'],
+    '*': ['./public/engine-pkg-*/**', './public/monaco/**'],
   },
   // Sandboxed-origin script transport (#8700, NEXT_PUBLIC_SCRIPT_ISOLATION=
   // 'sandboxed-origin'). The loader replaces the placeholder with scriptWorker.ts
@@ -183,6 +190,11 @@ const nextConfig: NextConfig = {
       // last-writer-wins semantics (#8612, #8634). Do NOT reorder by hand — the
       // ordering contract is owned and tested in src/lib/security/csp.ts.
       ...cspRouteRules,
+      {
+        // The code editor (#10687). The address carries the version.
+        source: `/${CODE_EDITOR_ROOT}/:path*`,
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
       {
         source: "/engine-pkg-webgl2/:path*",
         headers: [
@@ -278,7 +290,7 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withSentryConfig(withNextIntl(analyzer(withBotId(nextConfig))), {
+const finalConfig = withSentryConfig(withNextIntl(analyzer(withBotId(nextConfig))), {
   // Show all Sentry build output (source map upload warnings, etc.)
   silent: false,
 
@@ -314,3 +326,9 @@ export default withSentryConfig(withNextIntl(analyzer(withBotId(nextConfig))), {
   // Widen the upload scope to include WASM-related files
   widenClientFileUpload: true,
 });
+
+/** A function only for the phase: the code editor's files are needed to build and to develop, not to start. */
+export default function config(phase: string) {
+  if (phase === PHASE_PRODUCTION_BUILD || phase === PHASE_DEVELOPMENT_SERVER) copyCodeEditor(process.cwd());
+  return finalConfig;
+}

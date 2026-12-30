@@ -43,7 +43,7 @@ function serialize(workflow) {
       (step.run === undefined ? '' : '        run: |\n' + step.run.split('\n').filter(Boolean).map(line => '          ' + line.trimStart() + '\n').join(''))).join('');
 }
 const owners = ['Sync onboarding coverage facts', 'Open or update ratchet PR'];
-const triggerFields = { workflows: ['CI'], types: ['completed'], branches: ['main'] };
+const triggerFields = { workflows: ['CI', 'Nightly Coverage'], types: ['completed'], branches: ['main'] };
 const executable = run => run.split('\n').filter(line => !/^\s*#/.test(line)).join('\n').replace(/\\\r?\n\s*/g, ' ');
 function validate(source) {
   const workflow = parse(source);
@@ -113,6 +113,6 @@ function rejectSource(label, needle, replacement) {
   controls++;
 }
 rejectSource('duplicate YAML run key', 'run: |', 'run: echo duplicate\n        run: |');
-rejectSource('duplicate producer list', 'workflows: [CI]', 'workflows: [CI]\n    workflows: [CI]');
+rejectSource('duplicate producer list', 'workflows: [CI, Nightly Coverage]', 'workflows: [CI, Nightly Coverage]\n    workflows: [CI, Nightly Coverage]');
 rejectSource('duplicate push measurement', 'on:\n', 'on:\n  push:\n    branches: [main]\n');
 console.log('Workflow contract passed; ' + controls + ' disabled-command and trigger controls rejected in both LF and CRLF.');

@@ -223,3 +223,16 @@ export function resetRaycast2dQueue(): void {
     entry.reject(new Error('2D raycast discarded: play mode stopped'));
   }
 }
+
+/**
+ * Read the engine's `RAYCAST2D_HIT`. A malformed one is a MISS rather than nothing: the
+ * engine sends exactly one event for each request it accepted, so leaving one out would
+ * give every later answer to the wrong request.
+ */
+export function readRaycast2dHit(payload: unknown): Raycast2dHit | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const { entityId, pointX, pointY, normalX, normalY, distance } = payload as Record<string, unknown>;
+  if (typeof entityId !== 'string' || entityId === '') return null;
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  return { entityId, point: { x: num(pointX), y: num(pointY) }, normal: { x: num(normalX), y: num(normalY) }, distance: num(distance) };
+}

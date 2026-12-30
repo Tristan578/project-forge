@@ -54,8 +54,8 @@ vi.mock('@/lib/monitoring/sentry-client', () => ({
 }));
 
 /**
- * `setProjectType` is on the mock because the pipeline calls it before the first
- * step — see the `set_project_type` test below. It has to be a stable spy across
+ * `setProjectType` is on the mock because the pipeline must not call it: that is for
+ * `scene_create`. It has to be a stable spy across
  * `getState()` calls (the slice reads state more than once), so the mocked state
  * object is a module-level singleton rather than a fresh literal per call.
  */
@@ -569,74 +569,15 @@ describe('orchestratorSlice', () => {
       expect(runPipeline).toHaveBeenCalledOnce();
     });
 
-    // The engine's `ProjectType` resource defaults to `ThreeD`, is registered
-    // with `init_resource`, and its ONLY writer is the `set_project_type`
-    // command. Nothing on this pipeline ever dispatched it — every executor
-    // merely read `ctx.projectType`, which is a TypeScript-side field the engine
-    // never sees. So a generated 2D game ran the whole engine in 3D mode: the
-    // character controller steered the player along the depth axis an
-    // orthographic camera cannot show. Silent, as ever, because a command that
-    // is never sent raises nothing.
-    describe('project type reaches the engine', () => {
-      beforeEach(() => {
-        mockEditorState.setProjectType.mockClear();
-      });
-
-      it('sets the project type from the GDD before running the pipeline', async () => {
-        const plan = makeMockPlan();
-        plan.gdd.projectType = '2d';
-        store.getState().setPlan(plan);
-
-        await store.getState().runPipelineFromPlan();
-
-        expect(mockEditorState.setProjectType).toHaveBeenCalledWith('2d');
-      });
-
-      it('sets it for 3D too rather than relying on the engine default', async () => {
-        // Relying on the default would be correct today and wrong the moment a
-        // previous session left the resource on TwoD — the resource outlives any
-        // one generation run.
-        store.getState().setPlan(makeMockPlan());
-
-        await store.getState().runPipelineFromPlan();
-
-        expect(mockEditorState.setProjectType).toHaveBeenCalledWith('3d');
-      });
-
-      // Ordering is the whole point: scene, camera and character steps all read
-      // the resource, so setting it after the first step would leave those steps
-      // running in the wrong mode.
-      it('sets it before the first step runs', async () => {
-        const plan = makeMockPlan();
-        plan.gdd.projectType = '2d';
-        store.getState().setPlan(plan);
-
-        // The observation is CAPTURED inside the mock and asserted afterwards,
-        // never asserted inside it. `runPipelineFromPlan` wraps the call in a
-        // try/catch that turns any throw into `orchestratorStatus: 'failed'`, so
-        // an `expect` in here would have its AssertionError swallowed and the
-        // test would pass no matter which order the two calls happened in.
-        let projectTypeCallsBeforePipeline = -1;
-        const { runPipeline } = await import('@/lib/game-creation/pipelineRunner');
-        (runPipeline as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
-          projectTypeCallsBeforePipeline = mockEditorState.setProjectType.mock.calls.length;
-          return makeMockPlan();
-        });
-
-        await store.getState().runPipelineFromPlan();
-
-        expect(runPipeline).toHaveBeenCalled();
-        expect(projectTypeCallsBeforePipeline).toBe(1);
-        expect(mockEditorState.setProjectType).toHaveBeenCalledWith('2d');
-        // And the run really completed — a swallowed throw would leave 'failed'.
-        expect(store.getState().orchestratorStatus).not.toBe('failed');
-      });
-
-      it('does not touch the project type when there is no plan', async () => {
-        await store.getState().runPipelineFromPlan();
-
-        expect(mockEditorState.setProjectType).not.toHaveBeenCalled();
-      });
+    // The plan can wait for approval, and be rejected, while the author's own scene is open. A save
+    // writes the engine's type into it, so only `scene_create` sets it, once that scene is gone.
+    it.each(['2d', '3d'] as const)('leaves the open scene the kind it is, and hands %s to the steps (#10744)', async (projectType) => {
+      const plan = makeMockPlan();
+      plan.gdd.projectType = projectType;
+      store.getState().setPlan(plan);
+      await store.getState().runPipelineFromPlan();
+      expect(mockEditorState.setProjectType).not.toHaveBeenCalled();
+      expect(vi.mocked(runPipeline).mock.lastCall?.[2].projectType).toBe(projectType);
     });
   });
 
@@ -1446,8 +1387,9 @@ describe('orchestratorSlice', () => {
         if (body.action === 'reserve') order.push('reserve');
         return defaultFetch(url, opts);
       });
-      mockEditorState.setProjectType.mockImplementationOnce(() => {
+      vi.mocked(runPipeline).mockImplementationOnce(async (running) => {
         order.push('engine');
+        return running;
       });
       const plan = makeMockPlan();
       store.getState().setPlan(plan);
@@ -1602,15 +1544,14 @@ describe('orchestratorSlice', () => {
     // Everything between the reservation and the run is inside the try whose
     // finally releases it: a throw there must not keep the tokens.
     it('releases the reservation and fails when setup after it throws', async () => {
-      mockEditorState.setProjectType.mockImplementationOnce(() => {
-        throw new Error('engine rejected set_project_type');
-      });
+      const { getCommandBatchDispatcher } = await import('@/stores/editorStore');
+      vi.mocked(getCommandBatchDispatcher).mockImplementationOnce(() => { throw new Error('no batches'); });
       store.getState().setPlan(makeMockPlan());
 
       await store.getState().runPipelineFromPlan();
 
       expect(store.getState().orchestratorStatus).toBe('failed');
-      expect(store.getState().orchestratorError).toBe('engine rejected set_project_type');
+      expect(store.getState().orchestratorError).toBe('no batches');
       expect(budgetCalls()).toContainEqual({ action: 'release', reservationId: 'res-default', actualUsed: 0 });
       expect(runPipeline).not.toHaveBeenCalled();
     });

@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    engine_mode::{EditorApplySet, EngineMode},
+    engine_mode::{AnimationStepSet, EditorApplySet, EngineMode, JustRestored},
     lighting::LightData,
     material::MaterialData,
 };
@@ -563,7 +563,8 @@ impl Plugin for AnimationClipPlugin {
             Update,
             (autoplay_clips_on_play, advance_animation_clips)
                 .chain()
-                .after(EditorApplySet),
+                .after(EditorApplySet)
+                .in_set(AnimationStepSet),
         );
     }
 }
@@ -600,6 +601,7 @@ pub fn advance_animation_clips(
         &mut Transform,
         Option<&mut MaterialData>,
         Option<&mut LightData>,
+        Has<JustRestored>,
     )>,
 ) {
     // Edit mode intentionally samples authored preview/seek changes, while a
@@ -609,8 +611,8 @@ pub fn advance_animation_clips(
     }
 
     let dt = time.delta_secs();
-    for (mut clip, mut transform, material, light) in clips.iter_mut() {
-        let touched = clip.is_changed();
+    for (mut clip, mut transform, material, light, just_restored) in clips.iter_mut() {
+        let touched = clip.is_changed() && !just_restored;
         if clip.playing {
             clip.advance(dt);
         } else if !touched {

@@ -1,0 +1,51 @@
+/**
+ * A stored project opens in the real engine (#10659).
+ *
+ * The other engine specs use `/dev`, which has no stored scene. The project page
+ * loads its scene before the engine is there, and sends it as soon as the engine
+ * is. `init_engine` returns some frames before the engine takes commands, and a
+ * scene sent in between was refused: no project could be opened.
+ */
+import { test, expect } from '@playwright/test';
+import { E2E_TIMEOUT_ENGINE_FULL_MS, E2E_TIMEOUT_PIPELINE_LIVE_MS, E2E_TIMEOUT_TEST_MS } from '../constants';
+import { emptySceneFile } from '../../src/lib/scenes/sceneValidation';
+
+const PROJECT_ID = 'e2e-open-project';
+
+test.describe('Open a project [substituted: project server] @engine @engine-smoke', {
+  annotation: [{ type: 'substitution', description: 'project server' }],
+}, () => {
+  test('the stored scene is in the engine, again after a reload', async ({ page }) => {
+    // Two cold boots of the engine.
+    test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+    await page.addInitScript(() => {
+      localStorage.setItem('forge:preferred-backend', 'webgl2');
+      localStorage.setItem('forge-welcomed', '1');
+      localStorage.setItem('forge-mobile-dismissed', '1');
+      localStorage.setItem('forge-checklist-dismissed', '1');
+    });
+    await page.route(`**/api/projects/${PROJECT_ID}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fulfill({ status: 200, json: {} });
+      await route.fulfill({ status: 200, json: { name: 'Stored', sceneData: emptySceneFile('Stored scene') } });
+    });
+
+    const expectOpen = async () => {
+      // The engine starts with a scene of its own, which has a Player. The stored one has no objects.
+      await page.waitForFunction(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const state = (window as any).__EDITOR_STORE?.getState();
+        if (state?.sceneLoadError) return true;
+        return state?.sceneName === 'Stored scene'
+          && Object.values<{ name: string }>(state.sceneGraph.nodes).every((node) => node.name !== 'Player');
+      }, undefined, { timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect(await page.evaluate(() => (window as any).__EDITOR_STORE.getState().sceneLoadError)).toBeNull();
+      await expect(page.getByText('This scene could not be opened')).toHaveCount(0);
+    };
+
+    await page.goto(`/editor/${PROJECT_ID}`, { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
+    await expectOpen();
+    await page.reload({ waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
+    await expectOpen();
+  });
+});
