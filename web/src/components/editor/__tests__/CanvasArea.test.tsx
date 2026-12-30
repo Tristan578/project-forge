@@ -45,6 +45,10 @@ vi.mock('@/hooks/useEngine', () => ({
   setPreferredBackend: vi.fn(),
 }));
 
+vi.mock('../FirstSpriteHint', () => ({
+  FirstSpriteHint: () => <div data-testid="first-sprite-hint" />,
+}));
+
 vi.mock('../InitOverlay', () => ({
   InitOverlay: () => null,
 }));
@@ -150,6 +154,19 @@ describe('CanvasArea', () => {
     const { container } = render(<CanvasArea />);
     const canvas = container.querySelector('canvas');
     expect(canvas?.tabIndex).toBe(0);
+  });
+
+  it.each([
+    { isReady: true, engineMode: 'edit', shown: 1 },
+    { isReady: false, engineMode: 'edit', shown: 0 },
+    { isReady: true, engineMode: 'play', shown: 0 },
+  ])('ready: $isReady, in $engineMode: shows the hint for an empty 2D scene $shown times (#10802)', ({ isReady, engineMode, shown }) => {
+    vi.mocked(useViewport).mockReturnValue({
+      dimensions: { width: 1280, height: 720, dpr: 1, breakpoint: 'laptop' }, isReady, error: null, sendCommand: vi.fn(),
+    });
+    mockEditorStore({ engineMode });
+    const { queryAllByTestId } = render(<CanvasArea />);
+    expect(queryAllByTestId('first-sprite-hint')).toHaveLength(shown);
   });
 
   it('canvas has role="application"', () => {
