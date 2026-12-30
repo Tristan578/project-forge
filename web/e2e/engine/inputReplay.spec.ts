@@ -171,7 +171,7 @@ test.describe('Runtime input replay on the pinned clock @engine @engine-smoke', 
     // was dropped — the engine then evaluated `move_right` on all 120 ticks
     // and moved nothing, because no character controller existed. The engine
     // now defers a same-frame component add until its entity exists
-    // (`apply_game_component_adds`), but the physics and transform drains do
+    // (`apply_game_component_changes`), but the physics and transform drains do
     // not, and the product's own pipeline confirms a spawn before configuring
     // it (`entitySetupExecutor`), so this spec does the same.
     const ids = await page.evaluate((fx: Fixture) => {

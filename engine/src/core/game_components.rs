@@ -11,7 +11,11 @@ use bevy_rapier3d::prelude::{
 use serde::{Deserialize, Serialize};
 
 use super::engine_mode::RuntimeEntity;
-use super::entity_id::EntityId;
+use super::entity_id::{find_entity, EntityId};
+use super::history::{HistoryStack, UndoableAction};
+use super::pending::{
+    GameComponentAddRequest, GameComponentChange, GameComponentRemovalRequest, GameComponentUpdateRequest, PendingCommands,
+};
 
 /// A single pre-built game behavior.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -810,141 +814,167 @@ pub struct GameEvent {
     pub target_entity_id: Option<String>,
 }
 
-// ---- Staged inserts for same-frame adds (#10193) ----
+// ---- Changes ----
 
-/// Game components staged for entities that had no `GameComponents` when the
-/// current `add_game_component` drain began.
-///
-/// The bridge's `apply_game_component_adds` inserts a missing `GameComponents`
-/// through deferred `Commands`, which Bevy applies only after the system
-/// returns. A second add for the same entity in the same drain therefore
-/// still sees no component, and building a fresh `GameComponents` for it made
-/// the second insert REPLACE the first: an entity given a Character Controller
-/// and Health in one frame kept only Health. Staging the pending inserts here
-/// keeps every add for one entity in ONE `GameComponents`, inserted once at
-/// the end of the drain, and lets each add's event and history entry describe
-/// the accumulated set.
-///
-/// Lives in `core/` so it can be tested natively; the bridge is wasm32-only.
-#[derive(Debug, Default)]
-pub struct StagedGameComponents {
-    staged: Vec<(Entity, GameComponents)>,
-}
-
-impl StagedGameComponents {
-    /// The components already staged for `entity`, if any.
-    pub fn get(&self, entity: Entity) -> Option<&GameComponents> {
-        self.staged.iter().find(|(e, _)| *e == entity).map(|(_, gc)| gc)
-    }
-
-    /// Stage `component` for `entity`, merging into anything already staged
-    /// for it under `GameComponents::add`'s replace-by-type rule.
-    ///
-    /// Returns the staged set before the add (`None` for the entity's first
-    /// add this drain) and a clone of the set after it, the pair a history
-    /// entry records.
-    pub fn add(
-        &mut self,
-        entity: Entity,
-        component: GameComponentData,
-    ) -> (Option<GameComponents>, GameComponents) {
-        if let Some((_, gc)) = self.staged.iter_mut().find(|(e, _)| *e == entity) {
-            let before = gc.clone();
-            gc.add(component);
-            return (Some(before), gc.clone());
+/// Add, change and remove game components in the order in which the changes were sent, so
+/// that the last one counts (#10832), and two for one object are both kept (#10193). Returns
+/// what to tell the browser, in the same order.
+pub fn apply_game_component_changes(world: &mut World) -> Vec<(String, GameComponents)> {
+    let pending = &mut *world.resource_mut::<PendingCommands>();
+    let changes = std::mem::take(&mut pending.game_component_changes);
+    let mut applied = Vec::new();
+    // An add whose object is not in the world yet — its `spawn_entity` is a deferred
+    // `Commands::spawn` from the SAME frame — is carried to the next frame rather than
+    // dropped; the first live run of the replay gate built a scene in one block and lost
+    // every component this way, silently (#10007).
+    let mut waiting: Vec<GameComponentAddRequest> = Vec::new();
+    for change in changes {
+        let (GameComponentChange::Add(GameComponentAddRequest { entity_id, .. })
+        | GameComponentChange::Update(GameComponentUpdateRequest { entity_id, .. })
+        | GameComponentChange::Remove(GameComponentRemovalRequest { entity_id, .. })) = &change;
+        let entity_id = entity_id.clone();
+        let Some(entity) = find_entity(world, &entity_id) else {
+            // What follows an add that waits changes that add.
+            match change {
+                GameComponentChange::Add(add) => waiting.push(add),
+                GameComponentChange::Update(update) => {
+                    for add in &mut waiting {
+                        if add.entity_id == entity_id && add.component_type == update.component_type {
+                            add.properties_json = update.properties_json.clone();
+                        }
+                    }
+                }
+                GameComponentChange::Remove(removal) => {
+                    waiting.retain(|add| add.entity_id != entity_id || add.component_type != removal.component_name);
+                }
+            }
+            continue;
+        };
+        let old_components = world.get::<GameComponents>(entity).cloned();
+        // Only an add gives an object its first component.
+        if old_components.is_none() && !matches!(change, GameComponentChange::Add(_)) {
+            continue;
         }
-        let mut gc = GameComponents::default();
-        gc.add(component);
-        self.staged.push((entity, gc.clone()));
-        (None, gc)
+        let mut components = old_components.clone().unwrap_or_default();
+        let changed = match &change {
+            GameComponentChange::Add(GameComponentAddRequest { component_type, properties_json, .. })
+            | GameComponentChange::Update(GameComponentUpdateRequest { component_type, properties_json, .. }) => {
+                match build_game_component(component_type, properties_json) {
+                    Ok(component) => components.add(component), // replaces one of the same type
+                    Err(error) => {
+                        tracing::warn!("Failed to build game component: {error}");
+                        continue;
+                    }
+                }
+                true
+            }
+            GameComponentChange::Remove(removal) => components.remove(&removal.component_name).is_some(),
+        };
+        if changed {
+            world.entity_mut(entity).insert(components.clone());
+            world.resource_mut::<HistoryStack>().push(UndoableAction::GameComponentChange {
+                entity_id: entity_id.clone(),
+                old_components,
+                new_components: Some(components.clone()),
+            });
+        }
+        applied.push((entity_id, components));
     }
-
-    /// Every staged insert, one per entity, in first-seen order.
-    pub fn into_inserts(self) -> Vec<(Entity, GameComponents)> {
-        self.staged
+    for dropped in world.resource_mut::<PendingCommands>().defer_game_component_adds(waiting) {
+        tracing::warn!(
+            "add_game_component dropped: entity {} not found after {} frames (component {})",
+            dropped.entity_id, dropped.deferred_frames, dropped.component_type
+        );
     }
+    applied
 }
 
 #[cfg(test)]
-mod staged_game_components_tests {
-    use super::{
-        CharacterControllerData, GameComponentData, HealthData, StagedGameComponents,
-    };
-    use bevy::prelude::*;
+mod change_tests {
+    use super::*;
+    use crate::core::pending::world_with_object;
 
-    fn controller() -> GameComponentData {
-        GameComponentData::CharacterController(CharacterControllerData::default())
-    }
-
-    fn health(max_hp: f32) -> GameComponentData {
-        GameComponentData::Health(HealthData { max_hp, current_hp: max_hp, ..HealthData::default() })
-    }
-
-    fn names(gc: &super::GameComponents) -> Vec<&'static str> {
-        gc.components.iter().map(|c| c.component_name()).collect()
-    }
-
-    /// The #10193 case: two different components for one entity in one drain
-    /// end up in ONE insert holding both, and the second add's history pair
-    /// records the first add as its `old` side.
-    #[test]
-    fn two_adds_for_one_entity_share_one_insert() {
-        let mut world = World::new();
-        let player = world.spawn_empty().id();
-        let mut staged = StagedGameComponents::default();
-
-        let (old_first, new_first) = staged.add(player, controller());
-        assert!(old_first.is_none());
-        assert_eq!(names(&new_first), vec!["character_controller"]);
-
-        let (old_second, new_second) = staged.add(player, health(100.0));
-        assert_eq!(names(old_second.as_ref().expect("first add is the old side")), vec!["character_controller"]);
-        assert_eq!(names(&new_second), vec!["character_controller", "health"]);
-
-        let inserts = staged.into_inserts();
-        assert_eq!(inserts.len(), 1, "one insert per entity, never one per add");
-        assert_eq!(inserts[0].0, player);
-        assert_eq!(names(&inserts[0].1), vec!["character_controller", "health"]);
-    }
-
-    /// Same type twice in one drain keeps ONE component of that type carrying
-    /// the second payload — the existing replace-by-type rule of `add`.
-    #[test]
-    fn same_type_twice_keeps_the_second_payload() {
-        let mut world = World::new();
-        let player = world.spawn_empty().id();
-        let mut staged = StagedGameComponents::default();
-
-        staged.add(player, health(50.0));
-        let (_, after) = staged.add(player, health(200.0));
-
-        assert_eq!(names(&after), vec!["health"]);
-        match &after.components[0] {
-            GameComponentData::Health(h) => assert_eq!(h.max_hp, 200.0),
-            other => panic!("expected health, got {other:?}"),
+    /// Queue `change`: "health 50" sets, "update health 50" updates, "remove health" removes.
+    fn queue(world: &mut World, id: &str, change: &str) {
+        let mut pending = world.resource_mut::<PendingCommands>();
+        let entity_id = id.to_string();
+        let properties = |hp: &str| format!(r#"{{"maxHp":{hp}}}"#);
+        match *change.split(' ').collect::<Vec<_>>() {
+            ["remove", name] => pending.queue_game_component_removal(GameComponentRemovalRequest { entity_id, component_name: name.into() }),
+            ["update", name, hp] => pending.queue_game_component_update(GameComponentUpdateRequest {
+                entity_id, component_type: name.into(), properties_json: properties(hp),
+            }),
+            [name, hp] => pending.queue_game_component_add(GameComponentAddRequest::new(entity_id, name.into(), properties(hp))),
+            _ => unreachable!("{change}"),
         }
-        assert_eq!(staged.into_inserts().len(), 1);
+    }
+
+    /// The names of the components, with the health of `health`.
+    fn names(components: Option<&GameComponents>) -> Vec<String> {
+        let components = components.map(|it| it.components.clone()).unwrap_or_default();
+        components.iter().map(|component| match component {
+            GameComponentData::Health(health) => format!("health {}", health.max_hp),
+            other => other.component_name().to_string(),
+        }).collect()
+    }
+
+    /// Send the changes in one frame. Returns what the object has then, and how many steps of
+    /// undo they made. The browser must be told the same.
+    fn send(changes: &[&str]) -> (Vec<String>, usize) {
+        let (mut world, object) = world_with_object("a");
+        for change in changes {
+            queue(&mut world, "a", change);
+        }
+        let told = apply_game_component_changes(&mut world);
+        let has = names(world.get::<GameComponents>(object));
+        assert_eq!(told.last().map(|(_, components)| names(Some(components))).unwrap_or_default(), has);
+        let mut steps = 0;
+        while world.resource_mut::<HistoryStack>().pop_undo().is_some() {
+            steps += 1;
+        }
+        (has, steps)
     }
 
     #[test]
-    fn different_entities_stay_separate_in_first_seen_order() {
-        let mut world = World::new();
-        let a = world.spawn_empty().id();
-        let b = world.spawn_empty().id();
-        let mut staged = StagedGameComponents::default();
+    fn the_last_of_adding_and_removing_a_component_in_a_frame_counts() {
+        assert_eq!(send(&["health 50", "remove health"]), (vec![], 2));
+        assert_eq!(send(&["health 50", "remove health", "health 70"]), (vec!["health 70".into()], 3));
+        assert_eq!(send(&["health 50", "remove health", "update health 70"]).0, ["health 70"]);
+        assert_eq!(send(&["health 50", "update health 70", "remove health"]).0, Vec::<String>::new());
+        // It was not there: no step of undo.
+        assert_eq!(send(&["health 50", "remove follower"]), (vec!["health 50".into()], 1));
+        assert_eq!(send(&["remove health"]), (vec![], 0));
+    }
 
-        assert!(staged.get(a).is_none());
-        staged.add(a, controller());
-        staged.add(b, health(10.0));
-        staged.add(a, health(20.0));
-        assert!(staged.get(a).is_some());
+    #[test]
+    fn the_last_of_adding_and_changing_a_component_in_a_frame_counts() {
+        assert_eq!(send(&["health 50", "update health 70"]).0, ["health 70"]);
+        assert_eq!(send(&["health 1", "update health 70", "health 50"]).0, ["health 50"]);
+    }
 
-        let inserts = staged.into_inserts();
-        assert_eq!(inserts.len(), 2);
-        assert_eq!(inserts[0].0, a);
-        assert_eq!(names(&inserts[0].1), vec!["character_controller", "health"]);
-        assert_eq!(inserts[1].0, b);
-        assert_eq!(names(&inserts[1].1), vec!["health"]);
+    /// The #10193 case: a player given two different components in one frame kept only one.
+    #[test]
+    fn two_adds_for_one_object_in_a_frame_are_both_kept() {
+        assert_eq!(send(&["character_controller 1", "health 50"]), (vec!["character_controller".into(), "health 50".into()], 2));
+    }
+
+    #[test]
+    fn what_follows_an_add_that_waits_for_its_object_counts_too() {
+        for (changes, expected) in [
+            (vec!["health 50"], vec!["health 50"]),
+            (vec!["health 50", "update health 70"], vec!["health 70"]),
+            (vec!["health 50", "remove health"], vec![]),
+            (vec!["remove health", "health 50"], vec!["health 50"]),
+        ] {
+            let (mut world, _) = world_with_object("a");
+            for change in &changes {
+                queue(&mut world, "late", change);
+            }
+            assert!(apply_game_component_changes(&mut world).is_empty());
+            let late = world.spawn(EntityId("late".into())).id();
+            apply_game_component_changes(&mut world);
+            assert_eq!(names(world.get::<GameComponents>(late)), expected, "{changes:?}");
+        }
     }
 }
 
