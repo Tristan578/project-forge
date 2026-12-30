@@ -206,6 +206,22 @@ pub struct MaterialData {
 }
 
 impl MaterialData {
+    /// The texture of a slot in `asset_import_guard::MATERIAL_TEXTURE_SLOTS`.
+    pub fn texture_mut(&mut self, slot: &str) -> Option<&mut Option<String>> {
+        Some(match slot {
+            "base_color" => &mut self.base_color_texture,
+            "normal_map" => &mut self.normal_map_texture,
+            "metallic_roughness" => &mut self.metallic_roughness_texture,
+            "emissive" => &mut self.emissive_texture,
+            "occlusion" => &mut self.occlusion_texture,
+            "depth_map" => &mut self.depth_map_texture,
+            "clearcoat" => &mut self.clearcoat_texture,
+            "clearcoat_roughness" => &mut self.clearcoat_roughness_texture,
+            "clearcoat_normal" => &mut self.clearcoat_normal_texture,
+            _ => return None,
+        })
+    }
+
     /// The ids of the textures this material uses.
     pub fn texture_ids(&self) -> Vec<&str> {
         [

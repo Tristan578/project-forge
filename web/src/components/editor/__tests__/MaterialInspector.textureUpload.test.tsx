@@ -1,6 +1,6 @@
 /**
- * MaterialInspector's texture slots: what reaches `load_texture`, and the
- * "assign an existing asset" option that cannot work yet.
+ * MaterialInspector's texture slots: what reaches `load_texture` and
+ * `assign_texture`.
  *
  * The slot's picker sends the file as a data URL WHOLE, header included,
  * because the header is how the engine learns the format (#10396). These
@@ -123,6 +123,7 @@ function setupStore(
     removeShaderEffect: vi.fn(),
     loadTexture,
     removeTexture: mockRemoveTexture,
+    assignTexture: slice.getState().assignTexture,
     assetRegistry,
   }));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -231,78 +232,27 @@ describe('MaterialInspector texture slots (#10396)', () => {
     expect(baseColorInput().getAttribute('accept')).toBe('.png,.jpg,.jpeg');
   });
 
-  describe('assigning an existing texture asset (not available until #10398)', () => {
-    const registry = {
-      tex1: { id: 'tex1', name: 'bricks.png', kind: 'texture', fileSize: 1024, source: { type: 'upload', filename: 'bricks.png' } },
-    };
+  describe('assigning an existing texture asset (#10398)', () => {
+    const texture = (id: string, name: string) => ({ id, name, kind: 'texture', fileSize: 1024, source: { type: 'upload', filename: name } });
+    const registry = { tex1: texture('tex1', 'bricks.png'), tex2: texture('tex2', 'stone.png') };
 
-    it('lists another asset but does not offer it, and a visible note the select points at says why', () => {
-      setupStore(registry);
-      render(<MaterialInspector />);
-
-      const select = screen.getByLabelText('Base Color') as HTMLSelectElement;
-      const option = Array.from(select.options).find((o) => o.value === 'tex1');
-      expect(option, 'the asset must still be listed').toBeDefined();
-      expect(option!.disabled).toBe(true);
-      expect(option!.textContent).toBe('bricks.png (assign not available yet)');
-      // The explanation is visible text, and the select is described by it.
-      const noteId = select.getAttribute('aria-describedby');
-      expect(noteId).toBeTruthy();
-      const note = document.getElementById(noteId!);
-      expect(note).not.toBeNull();
-      expect(note!.textContent).toContain('#10398');
-      expect(note!.textContent).toMatch(/upload/i);
-      expect(select).not.toHaveAttribute('title');
-      // The note sits under the row, not in it: as a flex sibling of the
-      // select it kept its own width and squeezed the select to nothing.
-      expect(select.parentElement!.contains(note!)).toBe(false);
-    });
-
-    it("the slot's current texture reads as itself, enabled, with nothing to explain", () => {
+    it('offers every texture of the project, and shows the one of the slot', () => {
       setupStore(registry, { baseColorTexture: 'tex1' });
       render(<MaterialInspector />);
 
       const select = screen.getByLabelText('Base Color') as HTMLSelectElement;
       expect(select.value).toBe('tex1');
-      const option = Array.from(select.options).find((o) => o.value === 'tex1');
-      expect(option!.disabled).toBe(false);
-      expect(option!.textContent).toBe('bricks.png');
-      // The only asset is this slot's own: no other to assign, so no note.
-      expect(select.getAttribute('aria-describedby')).toBeNull();
+      expect(Array.from(select.options).filter((o) => !o.disabled).map((o) => o.textContent))
+        .toEqual(['None', 'bricks.png', 'stone.png', 'Upload new...']);
     });
 
-    it('with the current texture and another asset, only the other one is withheld', () => {
-      setupStore(
-        { ...registry, tex2: { id: 'tex2', name: 'stone.png', kind: 'texture', fileSize: 2048, source: { type: 'upload', filename: 'stone.png' } } },
-        { baseColorTexture: 'tex1' },
-      );
-      render(<MaterialInspector />);
-
-      const select = screen.getByLabelText('Base Color') as HTMLSelectElement;
-      const byValue = Object.fromEntries(Array.from(select.options).map((o) => [o.value, o]));
-      expect(byValue['tex1']!.disabled).toBe(false);
-      expect(byValue['tex1']!.textContent).toBe('bricks.png');
-      expect(byValue['tex2']!.disabled).toBe(true);
-      expect(byValue['tex2']!.textContent).toBe('stone.png (assign not available yet)');
-      const noteId = select.getAttribute('aria-describedby');
-      expect(noteId).toBeTruthy();
-      const note = document.getElementById(noteId!);
-      expect(note).not.toBeNull();
-      // With the remove button in the row as well, the note still lives
-      // outside it.
-      expect(select.parentElement!.contains(note!)).toBe(false);
-    });
-
-    it('choosing it anyway sends no empty-bodied load_texture and raises no refusal', () => {
-      // The option is disabled, and the handler also ignores an asset id: an
-      // empty body used to go to the engine as a texture and come back as
-      // "texture data is empty" on an ordinary control.
+    it('choosing one tells the engine its id, for the slot it was chosen in, and sends no file', () => {
       setupStore(registry);
       render(<MaterialInspector />);
 
-      fireEvent.change(screen.getByLabelText('Base Color'), { target: { value: 'tex1' } });
+      fireEvent.change(screen.getByLabelText('Base Color'), { target: { value: 'tex2' } });
 
-      expect(mockDispatch).not.toHaveBeenCalled();
+      expect(mockDispatch).toHaveBeenCalledExactlyOnceWith('assign_texture', { assetId: 'tex2', entityId: 'ent-1', slot: 'base_color' });
       expect(showPersistentError).not.toHaveBeenCalled();
     });
 

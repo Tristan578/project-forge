@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 
 use super::*;
+use crate::core::asset_import_guard::{texture_slot_holds_colour, MATERIAL_TEXTURE_SLOTS};
 use crate::core::asset_manager::AssetKind;
 
 const ID: &str = "4ec30cf9-d98f-4e67-86d9-470a6cdbbe09";
@@ -230,4 +231,30 @@ fn an_entity_without_bytes_waits_for_them() {
     let tail = &registration[restore..];
     let spawn = tail.find("scene_io::apply_gltf_scene_spawn,").expect("registered after it");
     assert!(tail[spawn..].starts_with("scene_io::apply_gltf_scene_spawn,\n            ).chain().after(scene_io::apply_scene_load))"));
+}
+
+/// Choosing a texture that the project has for another slot (#10398).
+#[test]
+fn a_texture_goes_to_every_slot_that_reads_it_the_way_it_was_decoded() {
+    for (kind, is_colour) in [(RestoreKind::Texture, true), (RestoreKind::DataTexture, false)] {
+        let mut world = engine();
+        restore(&mut world, request(kind, PNG.into())).0.unwrap();
+        let (textures, images) = (world.resource::<TextureHandleMap>(), world.resource::<Assets<Image>>());
+        for slot in MATERIAL_TEXTURE_SLOTS {
+            let mut material = MaterialData::default();
+            let result = textures.assign(images, ID, slot, &mut material);
+            if texture_slot_holds_colour(slot) == is_colour {
+                assert_eq!(result, Ok(()), "{slot}");
+                assert_eq!(material.texture_mut(slot).unwrap().as_deref(), Some(ID), "{slot}");
+                assert_eq!(material.texture_ids(), [ID], "{slot} is another texture");
+            } else {
+                assert!(result.unwrap_err().contains("Upload the file here"), "{slot}");
+                assert!(material.texture_ids().is_empty(), "{slot} was filled all the same");
+            }
+        }
+        let mut material = MaterialData::default();
+        assert!(textures.assign(images, OTHER_ID, "base_color", &mut material).unwrap_err().contains("not loaded"));
+        assert!(textures.assign(images, ID, "sprite", &mut material).unwrap_err().contains("no texture slot"));
+        assert!(material.texture_ids().is_empty());
+    }
 }

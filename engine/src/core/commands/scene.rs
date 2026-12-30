@@ -7,7 +7,7 @@ use crate::core::asset_import_guard::{self, MAX_GLTF_BASE64_LEN, MAX_TEXTURE_BAS
 use crate::core::pending::scene::{
     queue_scene_export_from_bridge, queue_scene_load_from_bridge, queue_new_scene_from_bridge,
     queue_asset_restore_from_bridge, queue_gltf_import_from_bridge, queue_texture_load_from_bridge, queue_place_asset_from_bridge,
-    queue_delete_asset_from_bridge, queue_remove_texture_from_bridge, queue_audio_import_from_bridge,
+    queue_delete_asset_from_bridge, queue_remove_texture_from_bridge, queue_assign_texture_from_bridge, queue_audio_import_from_bridge,
     NewSceneRequest, SceneExportRequest, SceneLoadRequest, GltfImportRequest, TextureLoadRequest, RemoveTextureRequest,
     PlaceAssetRequest, DeleteAssetRequest, AudioImportRequest,
 };
@@ -28,6 +28,7 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
         "load_texture" => Some(handle_load_texture(payload.clone())),
         "restore_asset" => Some(handle_restore_asset(payload.clone())),
         "remove_texture" => Some(handle_remove_texture(payload.clone())),
+        "assign_texture" => Some(handle_assign_texture(payload.clone())),
         "place_asset" => Some(handle_place_asset(payload.clone())),
         "delete_asset" => Some(handle_delete_asset(payload.clone())),
         "import_audio" => Some(handle_import_audio(payload.clone())),
@@ -272,6 +273,17 @@ fn handle_restore_asset(payload: serde_json::Value) -> super::CommandResult {
     request.check().map_err(|reason| format!("restore_asset refused: {reason}"))?;
 
     if queue_asset_restore_from_bridge(request) {
+        Ok(())
+    } else {
+        Err("PendingCommands resource not initialized".to_string())
+    }
+}
+
+/// Handle assign_texture command: a texture that the project has goes to another slot (#10398).
+/// Payload: { assetId, entityId, slot }
+fn handle_assign_texture(payload: serde_json::Value) -> super::CommandResult {
+    let request = serde_json::from_value(payload).map_err(|e| format!("Invalid assign_texture payload: {}", e))?;
+    if queue_assign_texture_from_bridge(request) {
         Ok(())
     } else {
         Err("PendingCommands resource not initialized".to_string())

@@ -117,6 +117,15 @@ test('an imported model and texture are still there after a reload @engine-smoke
   const [normal, texture, model] = [...stored.values()];
   expect([normal, texture, model].map(({ kind }) => kind)).toEqual(['data_texture', 'texture', 'model']);
 
+  // The picture goes to a second slot without its file (#10398). A normal map is no colour.
+  const crate = (await entity('Crate'))!;
+  const assign = (assetId: string, slot: string) => page.evaluate(([asset, id, to]) =>
+    (window.__EDITOR_STORE as Store).getState().assignTexture(asset, id, to), [assetId, crate, slot] as const);
+  await assign(texture.assetId, 'emissive');
+  await expect.poll(() => save(page)).toMatch(new RegExp(`"emissiveTexture":\\s*"${texture.assetId}"`));
+  await assign(normal.assetId, 'base_color');
+  await expect(page.getByText(/this slot needs one of colours/)).toBeVisible();
+
   // The scene names the files by the ids they are stored under.
   await expect(async () => {
     const scene = await save(page);
