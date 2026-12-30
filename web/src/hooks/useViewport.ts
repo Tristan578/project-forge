@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useEngine } from './useEngine';
 import { DEBOUNCE_VIEWPORT_MS } from '@/lib/config/timeouts';
 
@@ -87,14 +87,23 @@ function getCanvasDimensions(canvasId: string): ViewportDimensions {
  * - Debounces resize events (100ms)
  * - Clamps dimensions to constraints
  * - Sends resize command to engine
+ *
+ * @param size A size to have in place of that of the element around the canvas.
  */
-export function useViewport(canvasId: string) {
-  const [dimensions, setDimensions] = useState<ViewportDimensions>(() =>
+export function useViewport(canvasId: string, size: { width: number; height: number } | null = null) {
+  const [measured, setDimensions] = useState<ViewportDimensions>(() =>
     getCanvasDimensions(canvasId)
+  );
+  const width = size?.width;
+  const height = size?.height;
+  const dimensions = useMemo<ViewportDimensions>(
+    () => (width === undefined || height === undefined ? measured : { width, height, dpr: measured.dpr, breakpoint: getBreakpoint(width) }),
+    [measured, width, height],
   );
   const [isReady, setIsReady] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasSentInitialRef = useRef(false);
+  const hadSizeRef = useRef(false);
 
   // Send resize command to engine
   const sendResizeToEngine = useCallback(
@@ -129,8 +138,8 @@ export function useViewport(canvasId: string) {
 
   // Handle resize events with debouncing
   useEffect(() => {
-    // SSR guard
-    if (typeof window === 'undefined') return;
+    // SSR guard. A given size does not follow the window.
+    if (typeof window === 'undefined' || width !== undefined) return;
 
     const handleResize = () => {
       // Clear existing debounce timer
@@ -155,6 +164,10 @@ export function useViewport(canvasId: string) {
     // Also handle orientation change on mobile
     window.addEventListener('orientationchange', handleResize, { passive: true });
 
+    // Back from a given size: the element around the canvas has its own again.
+    if (hadSizeRef.current) handleResize();
+    hadSizeRef.current = false;
+
     return () => {
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);
@@ -162,7 +175,14 @@ export function useViewport(canvasId: string) {
         clearTimeout(debounceRef.current);
       }
     };
-  }, [canvasId, engineReady, sendCommand, sendResizeToEngine]);
+  }, [canvasId, engineReady, sendCommand, sendResizeToEngine, width]);
+
+  // A given size counts at once
+  useEffect(() => {
+    if (width === undefined || height === undefined) return;
+    hadSizeRef.current = true;
+    if (engineReady) sendResizeToEngine({ width, height, dpr: window.devicePixelRatio || 1, breakpoint: getBreakpoint(width) }, sendCommand);
+  }, [width, height, engineReady, sendCommand, sendResizeToEngine]);
 
   // Update canvas element dimensions when viewport changes
   useEffect(() => {

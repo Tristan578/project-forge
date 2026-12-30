@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useViewport } from '@/hooks/useViewport';
 import { useEngineEvents } from '@/hooks/useEngineEvents';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
@@ -15,6 +15,8 @@ import { ViewPresetButtons } from './ViewPresetButtons';
 import { UICanvasOverlay } from './ui-builder/UICanvasOverlay';
 import { GameUi } from './GameUi';
 import { WinOverlay } from './WinOverlay';
+import { DeviceFrame, DevicePicker } from './DeviceView';
+import type { Device } from '@/lib/gameUi/devices';
 import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 
 // Shared with engine recovery and the replay runner: see `lib/engine/canvasId`.
@@ -51,11 +53,15 @@ const ACTION_COMMANDS: Record<string, (wasm: ReturnType<typeof getWasmModule>) =
 };
 
 export function CanvasArea() {
-  const { dimensions, isReady } = useViewport(CANVAS_ID);
   const hudElements = useEditorStore((s) => s.hudElements);
   const engineMode = useEditorStore((s) => s.engineMode);
   const stop = useEditorStore((s) => s.stop);
   const isDesigningUi = useUIBuilderStore((s) => s.isPanelShown);
+  // Of this view alone: nothing of it is saved. Building the scene needs the whole window.
+  const [chosen, setChosen] = useState<Device | null>(null);
+  const showsScreens = engineMode !== 'edit' || isDesigningUi;
+  const device = showsScreens ? chosen : null;
+  const { dimensions, isReady } = useViewport(CANVAS_ID, device);
 
   // Connect engine events to Zustand store
   useEngineEvents({ wasmModule: getWasmModule() });
@@ -104,50 +110,52 @@ export function CanvasArea() {
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-zinc-900">
-      <canvas
-        id={CANVAS_ID}
-        data-editor-region="canvas"
-        tabIndex={isReady ? 0 : -1}
-        role="application"
-        aria-label="3D viewport — use keyboard shortcuts to navigate"
-        onKeyDown={handleKeyDown}
-        className={`block h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-purple-500/50${isReady ? '' : ' invisible'}`}
-      />
+      <DeviceFrame device={device}>
+        <canvas
+          id={CANVAS_ID}
+          data-editor-region="canvas"
+          tabIndex={isReady ? 0 : -1}
+          role="application"
+          aria-label="3D viewport — use keyboard shortcuts to navigate"
+          onKeyDown={handleKeyDown}
+          className={`block h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-purple-500/50${isReady ? '' : ' invisible'}`}
+        />
 
-      {/* The game's menus and HUDs. First, so that everything below is above them. */}
-      {engineMode !== 'edit' && <GameUi canvasId={CANVAS_ID} />}
+        {/* The game's menus and HUDs. First, so that everything below is above them. */}
+        {engineMode !== 'edit' && <GameUi canvasId={CANVAS_ID} insets={device?.insets} />}
 
-      {/* The screen that is being designed, while the UI Builder is on show */}
-      {engineMode === 'edit' && isDesigningUi && <UICanvasOverlay />}
+        {/* The screen that is being designed, while the UI Builder is on show */}
+        {engineMode === 'edit' && isDesigningUi && <UICanvasOverlay insets={device?.insets} />}
 
-      {/* Game HUD overlay - visible during play mode */}
-      {engineMode !== 'edit' && hudElements.length > 0 && (
-        <div className="pointer-events-none absolute inset-0">
-          {hudElements.map((el) => (
-            el.visible && (
-              <div
-                key={el.id}
-                className="absolute"
-                style={{
-                  left: `${el.x}%`,
-                  top: `${el.y}%`,
-                  fontSize: `${el.fontSize && el.fontSize > 0 ? el.fontSize : 24}px`,
-                  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank stored text color is unset; falls back to the default swatch
-                  color: el.color || 'white',
-                  textShadow: '1px 1px 2px rgba(0,0,0,0.8)',
-                  fontFamily: 'monospace',
-                  fontWeight: 'bold',
-                }}
-              >
-                {el.text}
-              </div>
-            )
-          ))}
-        </div>
-      )}
+        {/* Game HUD overlay - visible during play mode */}
+        {engineMode !== 'edit' && hudElements.length > 0 && (
+          <div className="pointer-events-none absolute inset-0">
+            {hudElements.map((el) => (
+              el.visible && (
+                <div
+                  key={el.id}
+                  className="absolute"
+                  style={{
+                    left: `${el.x}%`,
+                    top: `${el.y}%`,
+                    fontSize: `${el.fontSize && el.fontSize > 0 ? el.fontSize : 24}px`,
+                    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank stored text color is unset; falls back to the default swatch
+                    color: el.color || 'white',
+                    textShadow: '1px 1px 2px rgba(0,0,0,0.8)',
+                    fontFamily: 'monospace',
+                    fontWeight: 'bold',
+                  }}
+                >
+                  {el.text}
+                </div>
+              )
+            ))}
+          </div>
+        )}
 
-      {/* The visible "you won" surface for the core journey */}
-      {engineMode !== 'edit' && <WinOverlay />}
+        {/* The visible "you won" surface for the core journey */}
+        {engineMode !== 'edit' && <WinOverlay />}
+      </DeviceFrame>
 
       {/* Initialization overlay with progress and error handling */}
       <InitOverlay />
@@ -164,8 +172,11 @@ export function CanvasArea() {
 
       {/* Dimension indicator (only show when ready) */}
       {isReady && (
-        <div className="absolute bottom-2 right-2 rounded bg-zinc-900/80 px-2 py-1 text-xs text-zinc-400">
-          {dimensions.width} × {dimensions.height}
+        <div className="absolute bottom-2 right-2 flex items-center gap-2">
+          {showsScreens && <DevicePicker device={chosen} onChange={setChosen} />}
+          <div className="rounded bg-zinc-900/80 px-2 py-1 text-xs text-zinc-400">
+            {dimensions.width} × {dimensions.height}
+          </div>
         </div>
       )}
     </div>
