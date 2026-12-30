@@ -51,6 +51,14 @@ pub struct RemoveJointRequest {
     pub entity_id: String,
 }
 
+/// One queue for all kinds, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum JointChange {
+    Create(CreateJointRequest),
+    Update(UpdateJointRequest),
+    Remove(RemoveJointRequest),
+}
+
 #[derive(Debug, Clone)]
 pub struct ForceApplication {
     pub entity_id: String,
@@ -102,6 +110,14 @@ pub struct UpdateJoint2dRequest {
 #[derive(Debug, Clone)]
 pub struct RemoveJoint2dRequest {
     pub entity_id: String,
+}
+
+/// One queue for all kinds, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum Joint2dChange {
+    Create(CreateJoint2dRequest),
+    Update(UpdateJoint2dRequest),
+    Remove(RemoveJoint2dRequest),
 }
 
 #[derive(Debug, Clone)]
@@ -186,15 +202,15 @@ impl PendingCommands {
     }
 
     pub fn queue_create_joint(&mut self, request: CreateJointRequest) {
-        self.create_joint_requests.push(request);
+        self.joint_changes.push(JointChange::Create(request));
     }
 
     pub fn queue_update_joint(&mut self, request: UpdateJointRequest) {
-        self.update_joint_requests.push(request);
+        self.joint_changes.push(JointChange::Update(request));
     }
 
     pub fn queue_remove_joint(&mut self, request: RemoveJointRequest) {
-        self.remove_joint_requests.push(request);
+        self.joint_changes.push(JointChange::Remove(request));
     }
 
     pub fn queue_force_application(&mut self, application: ForceApplication) {
@@ -214,15 +230,15 @@ impl PendingCommands {
     }
 
     pub fn queue_create_joint2d(&mut self, request: CreateJoint2dRequest) {
-        self.create_joint2d_requests.push(request);
+        self.joint2d_changes.push(Joint2dChange::Create(request));
     }
 
     pub fn queue_update_joint2d(&mut self, request: UpdateJoint2dRequest) {
-        self.update_joint2d_requests.push(request);
+        self.joint2d_changes.push(Joint2dChange::Update(request));
     }
 
     pub fn queue_remove_joint2d(&mut self, request: RemoveJoint2dRequest) {
-        self.remove_joint2d_requests.push(request);
+        self.joint2d_changes.push(Joint2dChange::Remove(request));
     }
 
     pub fn queue_force_application2d(&mut self, application: ForceApplication2d) {

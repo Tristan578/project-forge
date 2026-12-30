@@ -423,57 +423,13 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, query::process_joint_queries)
             .add_systems(Update, query::process_joint2d_queries)
             .add_systems(Update, physics::apply_debug_physics_toggle)
-            // `.chain()` for the same reason as the 2D joint tuple below:
-            // `apply_create_joint_requests` inserts `JointData` through
-            // deferred `Commands`, while `apply_update_joint_requests` reads
-            // `Query<(&EntityId, &mut JointData)>` immediately. Bevy inserts an
-            // `ApplyDeferred` at every EXPLICIT ordering edge and at none
-            // otherwise, so a bare tuple loses a same-frame `create_joint` +
-            // `set_joint` pair silently. Order is create -> update -> remove.
-            //
-            // `apply_debug_physics_toggle` is registered separately rather than
-            // chained in front of them: it shares only `ResMut<PendingCommands>`
-            // with the three and has no ordering requirement against them, so
-            // an edge there would be a claim this file cannot justify. It is
-            // NOT the deliberately-unchained case — that one is the 3D
-            // `apply_physics_updates` / `apply_physics_toggles` pair, whose
-            // registration order `executors/engineDispatch.ts` depends on.
-            .add_systems(Update, (
-                physics::apply_create_joint_requests,
-                physics::apply_update_joint_requests,
-                physics::apply_remove_joint_requests,
-            ).chain().in_set(PlayCommandSet))
+            .add_systems(Update, physics::apply_joint_changes.in_set(PlayCommandSet))
             // `.in_set(Physics2dWriteSet)` for the same reason the
-            // physics2d toggle/update pair carries it (PF-1172 / #9274): these
-            // three write `PhysicsJoint2d`, and `apply_mode_change_requests`
+            // physics2d toggle/update pair carries it (PF-1172 / #9274): it
+            // writes `PhysicsJoint2d`, and `apply_mode_change_requests`
             // inserts and removes that very component on a Play->Edit snapshot
-            // restore (`core_systems.rs`, the `joint2d_data` arm). All four
-            // take `ResMut<PendingCommands>`, so Bevy must order them, and
-            // without an edge a mode change in the frame of a joint command
-            // resolves by topological accident.
-            //
-            // The set runs before the restore, and the edge also inserts an
-            // `ApplyDeferred`, so what these systems insert is flushed before the
-            // snapshot of Play or the restore of Stop reads it.
-            //
-            // `.chain()` for the SAME reason, one level down: these three
-            // order against each other, not just against the restore.
-            // `apply_create_joint2d_requests` inserts `PhysicsJoint2d`
-            // through deferred `Commands`, while `apply_update_joint2d_requests`
-            // reads `Query<(&EntityId, &mut PhysicsJoint2d)>` immediately — so
-            // a `create_joint_2d` and a `set_joint_2d` dispatched in the same
-            // frame lose the update entirely unless an `ApplyDeferred` sits
-            // between them, and the update returns Ok having matched nothing.
-            // A bare tuple gives Bevy no edge at all, so which way it resolved
-            // was stable-but-unspecified and would flip when any unrelated
-            // system was added. Order is create -> update -> remove: the
-            // update must see what the create inserted, and the remove must
-            // act on the state the update left.
-            .add_systems(Update, (
-                physics::apply_create_joint2d_requests,
-                physics::apply_update_joint2d_requests,
-                physics::apply_remove_joint2d_requests,
-            ).chain().in_set(Physics2dWriteSet))
+            // restore (`core_systems.rs`, the `joint2d_data` arm).
+            .add_systems(Update, physics::apply_joint2d_changes.in_set(Physics2dWriteSet))
             .add_systems(Update, (
                 physics::apply_gravity2d_updates,
                 physics::apply_debug_physics2d_toggle,
@@ -741,13 +697,13 @@ impl Plugin for SelectionPlugin {
                 game::process_game_camera_queries,
             ))
             .add_systems(Update, (
-                skeleton2d::apply_skeleton2d_creates,
-                skeleton2d::apply_bone2d_adds,
-                skeleton2d::apply_bone2d_removes,
-                skeleton2d::apply_bone2d_updates,
                 skeleton2d::apply_skeletal_animation2d_plays,
                 skeleton2d::apply_skeleton2d_skin_sets,
             ).in_set(PlayCommandSet))
+            // Drains `skeleton2d_resyncs` as well as applying the commands, so
+            // it must not be scheduled ahead of the undo/redo arms that
+            // fill that queue.
+            .add_systems(Update, skeleton2d::apply_skeleton2d_changes.in_set(ResyncDrainSet).in_set(PlayCommandSet))
             .add_systems(Update, skeleton2d::handle_skeleton2d_query);
 
         // Per-system-group CPU timing (performance.FR-1.OP-01/OP-04, #9880).
@@ -979,10 +935,6 @@ impl Plugin for SelectionPlugin {
                     skeleton2d::apply_auto_weight_skeleton2d,
                     skeleton2d::apply_add_mesh_attachment_requests,
                 ).in_set(PlayCommandSet))
-                // Drains `skeleton2d_resyncs` as well as applying removes, so
-                // it must not be scheduled ahead of the undo/redo arms that
-                // fill that queue.
-                .add_systems(Update, skeleton2d::apply_skeleton2d_removes.in_set(ResyncDrainSet).in_set(PlayCommandSet))
                 .add_systems(Update, skeleton2d::render_skeleton_bones)
                 .add_systems(Update, (
                     performance::apply_lod_commands,

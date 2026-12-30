@@ -6,17 +6,13 @@ use bevy::sprite_render::{ColorMaterial, MeshMaterial2d};
 use crate::core::{
     entity_id::EntityId,
     skeleton2d::{
-        SkeletonData2d, SkeletonEnabled2d, Bone2dDef, IkConstraint2d, AttachmentData,
+        self, SkeletonData2d, SkeletonEnabled2d, Bone2dDef, IkConstraint2d, AttachmentData,
         SkinnedMesh2d, BoneWorldTransforms2d, VertexWeights, SkinnedMeshInitialized,
     },
     skeletal_animation2d::{SkeletalAnimation2d, SkeletalAnimPlayer2d, EasingType2d, BoneKeyframe, insert_keyframe_sorted},
 };
 
-use crate::core::{
-    entity_factory,
-    pending_commands::{PendingCommands, QueryRequest},
-    history::UndoableAction,
-};
+use crate::core::pending_commands::{PendingCommands, QueryRequest};
 use crate::bridge::events;
 #[cfg(not(feature = "runtime"))]
 use crate::bridge::{Selection, SelectionChangedEvent};
@@ -33,193 +29,34 @@ pub(crate) struct SkinnedMeshHandles {
 
 // ========== Skeleton 2D Systems ==========
 
-pub(super) fn apply_skeleton2d_creates(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    mut history: ResMut<entity_factory::HistoryStack>,
-    entity_query: Query<(Entity, &EntityId, Option<&SkeletonData2d>, Option<&SkeletonEnabled2d>)>,
-) {
-    let requests: Vec<_> = pending.create_skeleton2d_requests.drain(..).collect();
-    for request in requests {
-        if let Some((entity, _, old_skeleton, old_enabled)) = entity_query.iter().find(|(_, eid, _, _)| eid.0 == request.entity_id) {
-            let old_skeleton = old_skeleton.cloned();
-            commands.entity(entity).insert((
-                request.skeleton_data.clone(),
-                SkeletonEnabled2d,
-            ));
-
-            history.push(UndoableAction::SkeletonChange {
-                entity_id: request.entity_id.clone(),
-                old_skeleton,
-                old_enabled: old_enabled.is_some(),
-                new_skeleton: Some(request.skeleton_data.clone()),
-                new_enabled: true,
-            });
-
-            events::emit_skeleton2d_updated(&request.entity_id, &request.skeleton_data, true);
-        }
+/// Applies the commands that change a skeleton, in the order that was sent, and drains
+/// `skeleton2d_resyncs` — the queue the undo and redo arms push to, since those live in
+/// `core/` and cannot emit. A resync applies nothing and records no history: the ECS write
+/// and the history entry are the undo arm's, and only the browser needs telling.
+pub(super) fn apply_skeleton2d_changes(world: &mut World) {
+    let applied = skeleton2d::apply_skeleton2d_changes(world);
+    for (entity_id, skeleton, enabled) in &applied {
+        emit_skeleton2d(entity_id, skeleton.as_ref(), *enabled);
     }
-}
 
-/// Applies `remove_skeleton_2d` commands, and drains `skeleton2d_resyncs` — the
-/// queue the undo and redo arms push to, since those live in `core/` and cannot
-/// emit. A resync applies nothing and records no history: the ECS write and the
-/// history entry are the undo arm's, and only the browser needs telling.
-#[cfg(not(feature = "runtime"))]
-pub(super) fn apply_skeleton2d_removes(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    mut history: ResMut<entity_factory::HistoryStack>,
-    skeleton_query: Query<(Entity, &EntityId, &SkeletonData2d)>,
-    // Enablement is looked up through its own query rather than off
-    // `skeleton_query`: that one requires a live `SkeletonData2d`, so on the
-    // undo-of-a-removal path — where the restoring insert is still sitting in a
-    // deferred `Commands` — it matches nothing, and the marker's real state
-    // would be inferred from the absence of an unrelated component.
-    enablement_query: Query<(&EntityId, Option<&SkeletonEnabled2d>)>,
-) {
-    let requests: Vec<_> = pending.remove_skeleton2d_requests.drain(..).collect();
+    let mut pending = world.resource_mut::<PendingCommands>();
     let resyncs: Vec<_> = pending.skeleton2d_resyncs.drain(..).collect();
-    let mut removed: Vec<String> = Vec::new();
-
-    for request in requests {
-        if let Some((entity, _, skeleton_data)) = skeleton_query.iter().find(|(_, eid, _)| eid.0 == request.entity_id) {
-            let old_skeleton = skeleton_data.clone();
-            let old_enabled = enablement_query
-                .iter()
-                .find(|(eid, _)| eid.0 == request.entity_id)
-                .is_some_and(|(_, marker)| marker.is_some());
-            commands.entity(entity).remove::<SkeletonData2d>();
-            commands.entity(entity).remove::<SkeletonEnabled2d>();
-            commands.entity(entity).remove::<BoneWorldTransforms2d>();
-            commands.entity(entity).remove::<SkinnedMeshInitialized>();
-
-            history.push(UndoableAction::SkeletonChange {
-                entity_id: request.entity_id.clone(),
-                old_skeleton: Some(old_skeleton),
-                old_enabled,
-                new_skeleton: None,
-                new_enabled: false,
-            });
-
-            // Every other skeleton mutator emits; without this one the browser
-            // keeps a rig the engine has dropped, and the next Apply Rig / bone
-            // edit is authored against a skeleton that no longer exists.
-            events::emit_skeleton2d_removed(&request.entity_id);
-            removed.push(request.entity_id);
-        }
-    }
-
     for resync in resyncs {
         // A command and a resync for the same entity in one frame is not
         // producible from the UI — undo is a discrete user action — but if it
         // ever were, the command is the later truth and already emitted.
-        if removed.iter().any(|id| *id == resync.entity_id) {
-            continue;
-        }
-        match &resync.data {
-            Some(data) => events::emit_skeleton2d_updated(&resync.entity_id, data, resync.enabled),
-            None => events::emit_skeleton2d_removed(&resync.entity_id),
+        if !applied.iter().any(|(id, ..)| *id == resync.entity_id) {
+            emit_skeleton2d(&resync.entity_id, resync.data.as_ref(), resync.enabled);
         }
     }
 }
 
-pub(super) fn apply_bone2d_adds(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    mut skeleton_query: Query<(Entity, &EntityId, &mut SkeletonData2d, Option<&SkeletonEnabled2d>)>,
-    mut history: ResMut<entity_factory::HistoryStack>,
-) {
-    let requests: Vec<_> = pending.add_bone2d_requests.drain(..).collect();
-    for request in requests {
-        if let Some((entity, _, mut skeleton_data, enabled)) = skeleton_query.iter_mut().find(|(_, eid, _, _)| eid.0 == request.entity_id) {
-            let old_skeleton = skeleton_data.clone();
-            skeleton_data.bones.push(request.bone);
-
-            // Clear the init guard so vertex_bone_indices are rebuilt with the new bone list.
-            commands.entity(entity).remove::<SkinnedMeshInitialized>();
-
-            history.push(UndoableAction::SkeletonChange {
-                entity_id: request.entity_id.clone(),
-                old_skeleton: Some(old_skeleton),
-                old_enabled: enabled.is_some(),
-                new_skeleton: Some(skeleton_data.clone()),
-                new_enabled: enabled.is_some(),
-            });
-
-            events::emit_skeleton2d_updated(&request.entity_id, &skeleton_data, enabled.is_some());
-        }
-    }
-}
-
-pub(super) fn apply_bone2d_removes(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    mut skeleton_query: Query<(Entity, &EntityId, &mut SkeletonData2d, Option<&SkeletonEnabled2d>)>,
-    mut history: ResMut<entity_factory::HistoryStack>,
-) {
-    let requests: Vec<_> = pending.remove_bone2d_requests.drain(..).collect();
-    for request in requests {
-        if let Some((entity, _, mut skeleton_data, enabled)) = skeleton_query.iter_mut().find(|(_, eid, _, _)| eid.0 == request.entity_id) {
-            let old_skeleton = skeleton_data.clone();
-            skeleton_data.bones.retain(|bone| bone.name != request.bone_name);
-
-            // Clear the init guard so `init_skinned_meshes_2d` re-runs and recomputes
-            // vertex_bone_indices with the updated (shorter) bone list. Without this,
-            // the skinning system would panic on stale out-of-bounds indices.
-            commands.entity(entity).remove::<SkinnedMeshInitialized>();
-
-            history.push(UndoableAction::SkeletonChange {
-                entity_id: request.entity_id.clone(),
-                old_skeleton: Some(old_skeleton),
-                old_enabled: enabled.is_some(),
-                new_skeleton: Some(skeleton_data.clone()),
-                new_enabled: enabled.is_some(),
-            });
-
-            events::emit_skeleton2d_updated(&request.entity_id, &skeleton_data, enabled.is_some());
-        }
-    }
-}
-
-pub(super) fn apply_bone2d_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut skeleton_query: Query<(&EntityId, &mut SkeletonData2d, Option<&SkeletonEnabled2d>)>,
-    mut history: ResMut<entity_factory::HistoryStack>,
-) {
-    let requests: Vec<_> = pending.update_bone2d_requests.drain(..).collect();
-    for request in requests {
-        if let Some((_, mut skeleton_data, enabled)) = skeleton_query.iter_mut().find(|(eid, _, _)| eid.0 == request.entity_id) {
-            let old_skeleton = skeleton_data.clone();
-
-            if let Some(bone) = skeleton_data.bones.iter_mut().find(|b| b.name == request.bone_name) {
-                if let Some(pos) = request.local_position {
-                    bone.local_position = pos;
-                }
-                if let Some(rot) = request.local_rotation {
-                    bone.local_rotation = rot;
-                }
-                if let Some(scale) = request.local_scale {
-                    bone.local_scale = scale;
-                }
-                if let Some(len) = request.length {
-                    bone.length = len;
-                }
-                if let Some(col) = request.color {
-                    bone.color = col;
-                }
-            }
-
-            history.push(UndoableAction::SkeletonChange {
-                entity_id: request.entity_id.clone(),
-                old_skeleton: Some(old_skeleton),
-                old_enabled: enabled.is_some(),
-                new_skeleton: Some(skeleton_data.clone()),
-                new_enabled: enabled.is_some(),
-            });
-
-            events::emit_skeleton2d_updated(&request.entity_id, &skeleton_data, enabled.is_some());
-        }
+fn emit_skeleton2d(entity_id: &str, skeleton: Option<&SkeletonData2d>, enabled: bool) {
+    match skeleton {
+        Some(data) => events::emit_skeleton2d_updated(entity_id, data, enabled),
+        // Without this one the browser keeps a rig the engine has dropped, and the next Apply
+        // Rig / bone edit is authored against a skeleton that no longer exists.
+        None => events::emit_skeleton2d_removed(entity_id),
     }
 }
 
@@ -1143,13 +980,14 @@ pub(super) fn emit_skeleton2d_on_selection(
 #[cfg(all(test, not(feature = "runtime")))]
 mod applier_tests {
     use super::*;
+    use crate::core::history::HistoryStack;
 
     #[test]
     fn remove_skeleton_clears_engine_components_and_records_undo() {
         let mut app = App::new();
         app.insert_resource(PendingCommands::default());
-        app.insert_resource(entity_factory::HistoryStack::default());
-        app.add_systems(Update, apply_skeleton2d_removes);
+        app.insert_resource(HistoryStack::default());
+        app.add_systems(Update, apply_skeleton2d_changes);
 
         let entity = app.world_mut().spawn((
             EntityId("rig-1".to_string()),
@@ -1158,8 +996,7 @@ mod applier_tests {
         )).id();
         app.world_mut()
             .resource_mut::<PendingCommands>()
-            .remove_skeleton2d_requests
-            .push(crate::core::pending_commands::RemoveSkeleton2dRequest {
+            .queue_remove_skeleton2d(crate::core::pending_commands::RemoveSkeleton2dRequest {
                 entity_id: "rig-1".to_string(),
             });
 
@@ -1167,7 +1004,7 @@ mod applier_tests {
 
         assert!(!app.world().entity(entity).contains::<SkeletonData2d>());
         assert!(!app.world().entity(entity).contains::<SkeletonEnabled2d>());
-        assert!(app.world().resource::<entity_factory::HistoryStack>().can_undo());
+        assert!(app.world().resource::<HistoryStack>().can_undo());
     }
 
     /// The undo-of-a-removal window: the restoring `SkeletonData2d` insert is
@@ -1184,8 +1021,8 @@ mod applier_tests {
     fn a_resync_for_a_rig_not_yet_reinserted_drains_without_touching_the_world() {
         let mut app = App::new();
         app.insert_resource(PendingCommands::default());
-        app.insert_resource(entity_factory::HistoryStack::default());
-        app.add_systems(Update, apply_skeleton2d_removes);
+        app.insert_resource(HistoryStack::default());
+        app.add_systems(Update, apply_skeleton2d_changes);
 
         // Marker present, rig data absent — the state mid-undo.
         let entity = app
@@ -1219,7 +1056,7 @@ mod applier_tests {
             "a resync must not disturb the enablement marker"
         );
         assert!(
-            !app.world().resource::<entity_factory::HistoryStack>().can_undo(),
+            !app.world().resource::<HistoryStack>().can_undo(),
             "the history entry belongs to the undo arm, not to the resync"
         );
     }
