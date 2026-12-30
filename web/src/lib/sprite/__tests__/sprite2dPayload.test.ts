@@ -218,6 +218,14 @@ describe('parseTilemapWire', () => {
     expect(parseTilemapWire(wire)).toEqual(wire);
   });
 
+  // `set_tilemap_data` replaces the whole map: what is left out here is erased by the next edit (#10045).
+  it('keeps the terrain rules of a layer, and adds no key to a layer without any', () => {
+    const autotileRuleSets = [{ id: 'grass', name: 'Grass', neighbors: 'eight', rules: [{ mask: 255, tile: 3 }], defaultTile: null }];
+    const parsed = parseTilemapWire({ ...wire, layers: [{ ...wire.layers[0], autotileRuleSets }, wire.layers[0]] });
+    expect(parsed?.layers[0].autotileRuleSets).toEqual(autotileRuleSets);
+    expect(parsed?.layers[1]).not.toHaveProperty('autotileRuleSets');
+  });
+
   it('rejects a payload with no tileset or no layers array', () => {
     expect(parseTilemapWire({ ...wire, tilesetAssetId: 42 })).toBeNull();
     expect(parseTilemapWire({ ...wire, layers: null })).toBeNull();

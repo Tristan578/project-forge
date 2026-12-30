@@ -35,6 +35,37 @@ pub struct TilemapLayer {
     /// neither field creates runtime colliders yet (#9814).
     #[serde(default)]
     pub collision_shapes: Vec<CollisionShape>,
+    /// How the terrains of this layer look at their edges. Absent in older scenes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub autotile_rule_sets: Vec<AutotileRuleSet>,
+}
+
+/// The tiles of one terrain, by what lies around a cell.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutotileRuleSet {
+    pub id: String,
+    pub name: String,
+    pub neighbors: AutotileNeighbors,
+    pub rules: Vec<AutotileRule>,
+    /// For a cell that no rule describes.
+    #[serde(default)]
+    pub default_tile: Option<u32>,
+}
+
+/// The tile of a cell with exactly these neighbors. See [`terrain_bitmask`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutotileRule {
+    pub mask: u8,
+    pub tile: u32,
+}
+
+/// The neighbors that a rule set looks at: the sides, or the corners as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutotileNeighbors {
+    Four,
+    Eight,
 }
 
 /// The authored collision silhouette of a single tile.
@@ -145,6 +176,7 @@ impl Default for TilemapData {
                 opacity: 1.0,
                 is_collision: false,
                 collision_shapes: Vec::new(),
+                autotile_rule_sets: Vec::new(),
             }],
             origin: TilemapOrigin::TopLeft,
         }
@@ -179,6 +211,106 @@ pub fn tile_flat_index(
         return None;
     }
     Some(index)
+}
+
+/// A rectangle of cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileRegion {
+    pub x: usize,
+    pub y: usize,
+    pub width: usize,
+    pub height: usize,
+}
+
+impl TileRegion {
+    fn contains(&self, x: usize, y: usize) -> bool {
+        x >= self.x && x - self.x < self.width && y >= self.y && y - self.y < self.height
+    }
+}
+
+/// Which neighbors of a cell are the same terrain, as a number.
+///
+/// Clockwise from the top (row 0 is the top row). `Four`: top 1, right 2, bottom 4, left 8.
+/// `Eight`: top 1, top right 2, right 4, bottom right 8, bottom 16, bottom left 32, left 64,
+/// top left 128. A corner only counts between two sides that count, because no tile looks
+/// different without them: 47 masks are left of 256.
+pub fn terrain_bitmask(
+    x: usize,
+    y: usize,
+    neighbors: AutotileNeighbors,
+    is_terrain: impl Fn(usize, usize) -> bool,
+) -> u8 {
+    // Left of column 0 wraps to a column that no map has.
+    let at = |dx: isize, dy: isize| is_terrain(x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
+    let (top, right, bottom, left) = (at(0, -1), at(1, 0), at(0, 1), at(-1, 0));
+    let bits = |set: &[bool]| set.iter().enumerate().map(|(bit, is_set)| u8::from(*is_set) << bit).sum();
+    match neighbors {
+        AutotileNeighbors::Four => bits(&[top, right, bottom, left]),
+        AutotileNeighbors::Eight => bits(&[
+            top,
+            top && right && at(1, -1),
+            right,
+            bottom && right && at(1, 1),
+            bottom,
+            bottom && left && at(-1, 1),
+            left,
+            top && left && at(-1, -1),
+        ]),
+    }
+}
+
+/// The tile for a mask: that of the rule with exactly this mask, or else the default.
+pub fn resolve_autotile_tile(rule_set: &AutotileRuleSet, mask: u8) -> Option<u32> {
+    rule_set.rules.iter().find(|rule| rule.mask == mask).map(|rule| rule.tile).or(rule_set.default_tile)
+}
+
+/// Which tile each cell gets when `region` becomes this terrain, as index and tile.
+///
+/// A cell next to the region that is this terrain already has a new neighbor, so it is
+/// resolved again. An error leaves nothing half done, because nothing is written here.
+pub fn resolve_terrain_region(
+    layer: &TilemapLayer,
+    map_size: [u32; 2],
+    region: TileRegion,
+    rule_set: &AutotileRuleSet,
+) -> Result<Vec<(usize, u32)>, String> {
+    let [map_w, map_h] = map_size.map(|size| size as usize);
+    let is_inside = |start: usize, size: usize, end: usize| {
+        size > 0 && start.checked_add(size).is_some_and(|region_end| region_end <= end)
+    };
+    if !is_inside(region.x, region.width, map_w) || !is_inside(region.y, region.height, map_h) {
+        return Err(format!("The region is empty or reaches outside the {map_w}x{map_h} map"));
+    }
+    let index_of = |x: usize, y: usize| tile_flat_index(x, y, map_w, map_h, layer.tiles.len());
+    let is_terrain = |x: usize, y: usize| {
+        region.contains(x, y)
+            || index_of(x, y).and_then(|index| layer.tiles[index]).is_some_and(|tile| {
+                rule_set.default_tile == Some(tile) || rule_set.rules.iter().any(|rule| rule.tile == tile)
+            })
+    };
+
+    let mut cells = Vec::new();
+    for y in region.y.saturating_sub(1)..(region.y + region.height + 1).min(map_h) {
+        for x in region.x.saturating_sub(1)..(region.x + region.width + 1).min(map_w) {
+            if !is_terrain(x, y) {
+                continue;
+            }
+            let mask = terrain_bitmask(x, y, rule_set.neighbors, is_terrain);
+            match (index_of(x, y), resolve_autotile_tile(rule_set, mask)) {
+                (Some(index), Some(tile)) => cells.push((index, tile)),
+                (None, _) => return Err(format!("The layer '{}' has no cell ({x}, {y})", layer.name)),
+                // A neighbor keeps the tile that it has.
+                (_, None) if !region.contains(x, y) => {}
+                (_, None) => {
+                    return Err(format!(
+                        "The rule set '{}' has no tile for the neighbors {mask} of cell ({x}, {y}), and no default tile",
+                        rule_set.name
+                    ));
+                }
+            }
+        }
+    }
+    Ok(cells)
 }
 
 /// Write one cell's collision shape into a layer, growing `collision_shapes` to
@@ -515,6 +647,7 @@ mod set_layer_collision_shape_tests {
             opacity: 1.0,
             is_collision: true,
             collision_shapes: Vec::new(),
+            autotile_rule_sets: Vec::new(),
         }
     }
 
@@ -760,6 +893,7 @@ mod collision_shape_history_tests {
                 opacity: 1.0,
                 is_collision: true,
                 collision_shapes: shapes,
+                autotile_rule_sets: Vec::new(),
             }],
             ..Default::default()
         }
@@ -880,5 +1014,127 @@ mod collision_shape_history_tests {
             assert!(history.can_redo());
             assert!(!history.dirty);
         }
+    }
+}
+
+#[cfg(test)]
+mod autotile_tests {
+    use super::*;
+
+    /// Each mask has a tile of its own: 100 + mask.
+    fn rules(neighbors: AutotileNeighbors) -> AutotileRuleSet {
+        AutotileRuleSet {
+            id: "grass".into(),
+            name: "Grass".into(),
+            neighbors,
+            rules: (0..=u8::MAX).map(|mask| AutotileRule { mask, tile: 100 + u32::from(mask) }).collect(),
+            default_tile: None,
+        }
+    }
+
+    fn layer(tiles: Vec<Option<u32>>) -> TilemapLayer {
+        TilemapLayer { tiles, ..TilemapData::default().layers.remove(0) }
+    }
+
+    fn region(x: usize, y: usize, width: usize, height: usize) -> TileRegion {
+        TileRegion { x, y, width, height }
+    }
+
+    #[test]
+    fn a_lone_cell_has_no_neighbors_and_a_covered_one_has_all() {
+        for (neighbors, all) in [(AutotileNeighbors::Four, 15), (AutotileNeighbors::Eight, 255)] {
+            assert_eq!(terrain_bitmask(0, 0, neighbors, |x, y| (x, y) == (0, 0)), 0);
+            assert_eq!(terrain_bitmask(5, 5, neighbors, |_, _| true), all);
+        }
+    }
+
+    #[test]
+    fn each_side_has_its_bit() {
+        let sides = [(5, 4), (6, 5), (5, 6), (4, 5)];
+        for (i, side) in sides.into_iter().enumerate() {
+            let is_side = |x, y| (x, y) == side;
+            assert_eq!(terrain_bitmask(5, 5, AutotileNeighbors::Four, is_side), 1 << i);
+            assert_eq!(terrain_bitmask(5, 5, AutotileNeighbors::Eight, is_side), 1 << (2 * i));
+        }
+    }
+
+    #[test]
+    fn a_corner_counts_only_between_two_sides() {
+        let mask = |cells: &[(usize, usize)]| terrain_bitmask(5, 5, AutotileNeighbors::Eight, |x, y| cells.contains(&(x, y)));
+        assert_eq!(mask(&[(6, 4)]), 0);
+        assert_eq!(mask(&[(6, 4), (5, 4)]), 1);
+        assert_eq!(mask(&[(6, 4), (5, 4), (6, 5)]), 1 + 2 + 4);
+        assert_eq!(mask(&[(6, 6), (6, 5), (5, 6)]), 4 + 8 + 16);
+        assert_eq!(mask(&[(4, 6), (5, 6), (4, 5)]), 16 + 32 + 64);
+        assert_eq!(mask(&[(4, 4), (4, 5), (5, 4)]), 64 + 128 + 1);
+    }
+
+    #[test]
+    fn a_mask_without_a_rule_gets_the_default() {
+        let mut set = rules(AutotileNeighbors::Four);
+        set.rules.truncate(1);
+        assert_eq!(resolve_autotile_tile(&set, 0), Some(100));
+        assert_eq!(resolve_autotile_tile(&set, 3), None);
+        set.default_tile = Some(7);
+        assert_eq!(resolve_autotile_tile(&set, 3), Some(7));
+    }
+
+    #[test]
+    fn a_region_gets_one_tile_for_each_cell_with_edges_at_the_border_of_the_map() {
+        // The whole of a 3x3 map.
+        let cells = resolve_terrain_region(&layer(vec![None; 9]), [3, 3], region(0, 0, 3, 3), &rules(AutotileNeighbors::Four));
+        let masks: Vec<u32> = cells.unwrap().into_iter().map(|(_, tile)| tile - 100).collect();
+        assert_eq!(masks, [6, 14, 12, 7, 15, 13, 3, 11, 9]);
+    }
+
+    #[test]
+    fn a_region_joins_the_terrain_beside_it_and_leaves_other_tiles() {
+        // One row: another tile, a cell of this terrain, then the two that are painted.
+        let row = layer(vec![Some(5), Some(100), None, None, None]);
+        let cells = resolve_terrain_region(&row, [5, 1], region(2, 0, 2, 1), &rules(AutotileNeighbors::Four)).unwrap();
+        assert_eq!(cells, [(1, 100 + 2), (2, 100 + 10), (3, 100 + 8)]);
+    }
+
+    #[test]
+    fn a_region_that_does_not_fit_is_refused() {
+        let map = layer(vec![None; 9]);
+        let set = rules(AutotileNeighbors::Four);
+        for bad in [region(1, 0, 3, 1), region(0, 2, 1, 2), region(0, 0, 0, 1), region(3, 0, 1, 1), region(1, 0, usize::MAX, 1)] {
+            let error = resolve_terrain_region(&map, [3, 3], bad, &set).unwrap_err();
+            assert!(error.contains("outside the 3x3 map"), "{bad:?}: {error}");
+        }
+        // The map says more than the layer holds.
+        assert!(resolve_terrain_region(&map, [3, 9], region(0, 5, 1, 1), &set).unwrap_err().contains("no cell"));
+    }
+
+    #[test]
+    fn a_cell_without_a_tile_refuses_the_region_but_a_neighbor_keeps_its_own() {
+        let mut set = rules(AutotileNeighbors::Four);
+        set.rules.retain(|rule| rule.mask != 2);
+        let row = layer(vec![Some(100), None, None]);
+        assert_eq!(resolve_terrain_region(&row, [3, 1], region(1, 0, 1, 1), &set).unwrap(), [(1, 100 + 8)]);
+        let error = resolve_terrain_region(&row, [3, 1], region(0, 0, 2, 1), &set).unwrap_err();
+        assert!(error.contains("'Grass'") && error.contains("neighbors 2 of cell (0, 0)"), "{error}");
+    }
+
+    #[test]
+    fn an_older_layer_has_no_rule_sets_and_is_saved_without_the_key() {
+        let json = r#"{"name":"L","tiles":[null],"visible":true,"opacity":1.0,"isCollision":false}"#;
+        let old: TilemapLayer = serde_json::from_str(json).unwrap();
+        assert!(old.autotile_rule_sets.is_empty());
+        assert!(!serde_json::to_string(&old).unwrap().contains("autotile"));
+    }
+
+    #[test]
+    fn a_rule_set_is_saved_in_the_spelling_of_the_editor() {
+        let json = serde_json::json!({
+            "id": "grass", "name": "Grass", "neighbors": "eight",
+            "rules": [{ "mask": 255, "tile": 3 }], "defaultTile": null,
+        });
+        let set: AutotileRuleSet = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(set.rules, [AutotileRule { mask: 255, tile: 3 }]);
+        assert_eq!(serde_json::to_value(&set).unwrap(), json);
+        // A mask above 255 is no mask.
+        assert!(serde_json::from_value::<AutotileRule>(serde_json::json!({ "mask": 256, "tile": 0 })).is_err());
     }
 }
