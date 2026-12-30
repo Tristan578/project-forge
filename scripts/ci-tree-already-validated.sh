@@ -22,6 +22,14 @@
 # therefore an honest join key, and comparing it is what makes a skip provable
 # rather than assumed.
 #
+# WHY THE COMMIT BELOW HAS TO HAVE PASSED TOO (#10837)
+#
+# CI on a pull request runs only the checks that the pull request can affect. Its green
+# is about the whole tree only when the commit it was merged onto was tested as well:
+# two merges that do not fit together leave a broken main, and the next pull request,
+# which touches something else, is green on exactly those broken files. In 3 of 12
+# deployments that skipped their tests, that commit had not passed.
+#
 # FAIL CLOSED, ALWAYS
 #
 # Every path that is not a positive proof prints `validated=false` and exits 0,
@@ -34,6 +42,15 @@
 #
 # It exits non-zero ONLY on a usage error (a missing repo/token), because that
 # is a misconfiguration rather than an answer.
+#
+# TWO CALLERS, TWO DEMANDS
+#
+# cd.yml asks before a deploy. ci.yml asks on the same push, to not repeat the
+# whole of CI (scripts/resolve-ci-diff-range.sh), and sets
+# REQUIRE_RUN_WITH_SECRETS=1: GitHub gives no secrets to the CI of a pull
+# request from a fork or from Dependabot, so its sign-in and Upstash specs were
+# not run there (E2E_CLERK_TEST_REQUIRED and E2E_UPSTASH_TEST_REQUIRED in
+# ci.yml). The run on main is the first that does, so it must not be skipped.
 #
 # TEST SEAM: $GH_CLI overrides the `gh` binary so the suite can drive every
 # branch against a stub; $TREE_OVERRIDE supplies the local tree hash.
@@ -51,6 +68,8 @@ GH="${GH_CLI:-gh}"
 # only one the ruleset requires, so it is the single signal that means "CI
 # passed for this content".
 REQUIRED_CHECK="${REQUIRED_CHECK_NAME:-CI Success}"
+# GitHub Actions. The ruleset accepts this check from no other app, so neither does this.
+REQUIRED_APP_ID=15368
 
 not_validated() {
   echo "Not proven validated: $1"
@@ -96,23 +115,37 @@ if [[ ! "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
   not_validated "pull request #$PR_NUMBER gave head sha '$PR_HEAD'"
 fi
 
+if [ "${REQUIRE_RUN_WITH_SECRETS:-0}" = "1" ]; then
+  if ! PR_ORIGIN="$("$GH" api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '"\(.head.repo.full_name) \(.user.login)"' 2>/dev/null)"; then
+    not_validated "could not read where pull request #$PR_NUMBER came from"
+  fi
+  case "$PR_ORIGIN" in
+    "$REPO dependabot[bot]") not_validated "#$PR_NUMBER is from Dependabot, so its CI ran without secrets" ;;
+    "$REPO "?*) ;;
+    *) not_validated "#$PR_NUMBER is not from a branch of $REPO, so its CI ran without secrets (saw: $PR_ORIGIN)" ;;
+  esac
+fi
+
 # --- 4. Did the required check pass on it? -----------------------------------
-# `select(.conclusion == "success")` rather than a negated test: a check that is
-# missing, queued, cancelled or failed all leave the list empty, which is the
-# fail-closed answer without having to enumerate every non-success state.
+# The NEWEST run of the check decides: a success does not count beside a later
+# failure on the same commit. `= success` rather than a negated test: a check that
+# is missing, queued, cancelled or failed is no proof, without having to enumerate
+# every non-success state. (`filter=latest`, GitHub's default, is per check suite,
+# so two CI runs of one commit give two results.)
 # --paginate with per_page=100, and both matter. The endpoint defaults to 30
 # per page: measured on c4ee8fdf that commit carried 40 check-runs, so an
 # unpaginated call sees 30 of them and whether the required check is among
 # those 30 is down to ordering luck. Missing it answers validated=false, which
 # is SAFE -- the full block runs -- but silent: the optimisation would simply
 # stop paying off and nothing would look wrong. gh applies --jq per page and
-# concatenates, so a match still arrives one conclusion per line.
-if ! CONCLUSIONS="$("$GH" api --paginate "repos/${REPO}/commits/${PR_HEAD}/check-runs?per_page=100" \
-      --jq ".check_runs[] | select(.name == \"${REQUIRED_CHECK}\") | .conclusion" 2>/dev/null)"; then
+# concatenates, so a match still arrives as one line: its start, then its conclusion.
+if ! RESULTS="$("$GH" api --paginate "repos/${REPO}/commits/${PR_HEAD}/check-runs?per_page=100" \
+      --jq ".check_runs[] | select(.name == \"${REQUIRED_CHECK}\" and .app.id == ${REQUIRED_APP_ID}) | \"\\(.started_at) \\(.conclusion)\"" 2>/dev/null)"; then
   not_validated "could not read check-runs for $PR_HEAD"
 fi
-if ! grep -qx 'success' <<<"$CONCLUSIONS"; then
-  not_validated "'${REQUIRED_CHECK}' is not success on $PR_HEAD (saw: $(tr '\n' ' ' <<<"${CONCLUSIONS:-none}"))"
+NEWEST="$(LC_ALL=C sort <<<"$RESULTS" | tail -n 1)"
+if [[ ! "$NEWEST" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z\ success$ ]]; then
+  not_validated "the newest '${REQUIRED_CHECK}' of GitHub Actions is not success on $PR_HEAD (saw: $(tr '\n' ' ' <<<"${RESULTS:-none}"))"
 fi
 
 # --- 5. Is it the SAME TREE? -------------------------------------------------
@@ -126,7 +159,25 @@ if [ "$PR_TREE" != "$HEAD_TREE" ]; then
   not_validated "tree mismatch: deploying $HEAD_TREE, but #$PR_NUMBER was validated at $PR_TREE"
 fi
 
-echo "Proven: '${REQUIRED_CHECK}' passed on ${PR_HEAD} (#${PR_NUMBER}) for the identical tree ${HEAD_TREE}"
+# --- 6. Had CI passed on the commit it was merged onto? ----------------------
+# A green run on main covers everything up to its commit (resolve-ci-diff-range.sh starts
+# at the last one that passed), so one step back is enough. "HEAD^2" must not exist: with
+# two parents, one of them would go unasked.
+if ! PARENT="$(git rev-parse --verify --quiet 'HEAD^1^{commit}')"; then
+  not_validated "the commit below HEAD is not here (a checkout needs fetch-depth: 2)"
+fi
+if git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then
+  not_validated "HEAD is a merge commit with more than one parent"
+fi
+if ! PASSED="$("$GH" api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=${DEFAULT_BRANCH:-main}&status=success&per_page=100" \
+      --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | select(.conclusion == "success") | .head_sha' 2>/dev/null)"; then
+  not_validated "could not read on which commits of main CI passed"
+fi
+if ! grep -qxF "$PARENT" <<<"$PASSED"; then
+  not_validated "CI has not passed on $PARENT, the commit below this one, so nobody tested what is broken there"
+fi
+
+echo "Proven: '${REQUIRED_CHECK}' passed on ${PR_HEAD} (#${PR_NUMBER}) for the identical tree ${HEAD_TREE}, and CI passed on ${PARENT} below it"
 echo "validated=true"
 [ -n "${GITHUB_OUTPUT:-}" ] && echo "validated=true" >> "$GITHUB_OUTPUT"
 exit 0

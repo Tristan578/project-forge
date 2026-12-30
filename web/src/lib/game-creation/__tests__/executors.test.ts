@@ -144,6 +144,8 @@ function makeMockStore(overrides: Partial<EditorState> = {}): EditorState {
     // staged scene audio is dropped with it (PF-1155).
     setScenes: vi.fn(),
     newScene: vi.fn(),
+    storeOpenScene: vi.fn(async () => null),
+    setProjectType: vi.fn(),
     // character_setup routes the controller and the input bindings through the
     // store rather than dispatching them itself, so store and engine cannot
     // drift apart (PF-1124). Both of these actions dispatch.

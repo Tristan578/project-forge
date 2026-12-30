@@ -222,7 +222,22 @@ export function generateUIRuntimeCode(uiData: string): string {
     }
   }
 
-  function showScreen(screenId) {
+  // By id or by name, and a second version before the one it stands for in this scene.
+  function findScreen(target) {
+    const second = uiData.screens.find(function(s) {
+      const shows = !s.sceneIds || s.sceneIds.includes(uiData.sceneId);
+      return shows && (s.standsFor || []).some(function(first) {
+        return first.sceneId === uiData.sceneId && (first.id === target || first.name === target);
+      });
+    });
+    if (second) return second.id;
+    if (screenElements.has(target)) return target;
+    const named = uiData.screens.find(function(s) { return s.name === target; });
+    return named ? named.id : target;
+  }
+
+  function showScreen(target) {
+    const screenId = findScreen(target);
     const el = screenElements.get(screenId);
     if (el) {
       el.style.display = 'block';
@@ -230,7 +245,8 @@ export function generateUIRuntimeCode(uiData: string): string {
     }
   }
 
-  function hideScreen(screenId) {
+  function hideScreen(target) {
+    const screenId = findScreen(target);
     const el = screenElements.get(screenId);
     if (el) {
       el.style.display = 'none';
@@ -238,7 +254,8 @@ export function generateUIRuntimeCode(uiData: string): string {
     }
   }
 
-  function toggleScreen(screenId) {
+  function toggleScreen(target) {
+    const screenId = findScreen(target);
     const visible = screenVisibility.get(screenId);
     if (visible) {
       hideScreen(screenId);

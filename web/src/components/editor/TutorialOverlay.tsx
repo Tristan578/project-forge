@@ -205,7 +205,7 @@ export function TutorialOverlay() {
           break;
 
         case 'edit-mode':
-          if (state.engineMode === 'edit' && prevState.engineMode === 'play') {
+          if (state.engineMode === 'edit' && prevState.engineMode !== 'edit') {
             setActionCompleted(true);
             if (currentStep.autoAdvance) {
               setTimeout(() => advanceTutorial(), 500);

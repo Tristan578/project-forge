@@ -1,12 +1,11 @@
 //! Material, texture, and lighting pending commands.
 
+use serde::Deserialize;
+
 use super::PendingCommands;
 use crate::core::lighting::LightData;
-use crate::core::material::MaterialData;
-use crate::core::post_processing::{
-    BloomSettings, ChromaticAberrationSettings, ColorGradingSettings, DepthOfFieldSettings,
-    MotionBlurSettings, SharpeningSettings, SsaoSettings,
-};
+use crate::core::material::{MaterialAlphaMode, MaterialData, ParallaxMethod};
+use crate::core::partial_change::PartialChange;
 use crate::core::shader_effects::ShaderEffectData;
 
 // === Request Structs ===
@@ -14,13 +13,148 @@ use crate::core::shader_effects::ShaderEffectData;
 #[derive(Debug, Clone)]
 pub struct MaterialUpdate {
     pub entity_id: String,
-    pub material_data: MaterialData,
+    pub patch: MaterialPatch,
+}
+
+/// The fields of a material that change. An absent one keeps its value.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialPatch {
+    pub base_color: Option<[f32; 4]>,
+    pub metallic: Option<f32>,
+    pub perceptual_roughness: Option<f32>,
+    pub reflectance: Option<f32>,
+    pub emissive: Option<[f32; 4]>,
+    pub emissive_exposure_weight: Option<f32>,
+    pub alpha_mode: Option<String>,
+    pub alpha_cutoff: Option<f32>,
+    pub double_sided: Option<bool>,
+    pub unlit: Option<bool>,
+    // UV Transform (E-1a)
+    pub uv_offset: Option<[f32; 2]>,
+    pub uv_scale: Option<[f32; 2]>,
+    pub uv_rotation: Option<f32>,
+    // Parallax (E-1b)
+    pub parallax_depth_scale: Option<f32>,
+    pub parallax_mapping_method: Option<String>,
+    pub max_parallax_layer_count: Option<f32>,
+    pub parallax_relief_max_steps: Option<u32>,
+    // Clearcoat (E-1c)
+    pub clearcoat: Option<f32>,
+    pub clearcoat_perceptual_roughness: Option<f32>,
+    // Transmission (E-1d)
+    pub specular_transmission: Option<f32>,
+    pub diffuse_transmission: Option<f32>,
+    pub ior: Option<f32>,
+    pub thickness: Option<f32>,
+    /// Three states, so an explicit `null` is not confused with an absent key:
+    /// absent → `None`, `null` → `Some(None)` (infinity, "no attenuation"),
+    /// a number → `Some(Some(v))`. See `apply_to`.
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub attenuation_distance: Option<Option<f32>>,
+    pub attenuation_color: Option<[f32; 3]>,
+
+}
+
+/// Wrap whatever is present — `null` included — in `Some`, so that with
+/// `#[serde(default)]` an absent key stays `None` while an explicit `null`
+/// becomes `Some(None)`. Plain `Option<Option<T>>` cannot tell them apart:
+/// serde maps both to the outer `None`.
+fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+impl MaterialPatch {
+    /// Texture ids are not part of it: `load_texture` and `remove_texture` own those.
+    pub fn apply_to(&self, mat: &mut MaterialData) {
+        if let Some(v) = self.base_color { mat.base_color = v; }
+        if let Some(v) = self.metallic { mat.metallic = v; }
+        if let Some(v) = self.perceptual_roughness { mat.perceptual_roughness = v; }
+        if let Some(v) = self.reflectance { mat.reflectance = v; }
+        if let Some(v) = self.emissive { mat.emissive = v; }
+        if let Some(v) = self.emissive_exposure_weight { mat.emissive_exposure_weight = v; }
+        if let Some(ref v) = self.alpha_mode {
+            mat.alpha_mode = match v.as_str() {
+                "blend" => MaterialAlphaMode::Blend,
+                "mask" => MaterialAlphaMode::Mask,
+                _ => MaterialAlphaMode::Opaque,
+            };
+        }
+        if let Some(v) = self.alpha_cutoff { mat.alpha_cutoff = v; }
+        if let Some(v) = self.double_sided { mat.double_sided = v; }
+        if let Some(v) = self.unlit { mat.unlit = v; }
+        // UV Transform (E-1a)
+        if let Some(v) = self.uv_offset { mat.uv_offset = v; }
+        if let Some(v) = self.uv_scale { mat.uv_scale = v; }
+        if let Some(v) = self.uv_rotation { mat.uv_rotation = v; }
+        // Parallax (E-1b)
+        if let Some(v) = self.parallax_depth_scale { mat.parallax_depth_scale = v; }
+        if let Some(ref v) = self.parallax_mapping_method {
+            mat.parallax_mapping_method = match v.as_str() {
+                "relief" => ParallaxMethod::Relief,
+                _ => ParallaxMethod::Occlusion,
+            };
+        }
+        if let Some(v) = self.max_parallax_layer_count { mat.max_parallax_layer_count = v; }
+        if let Some(v) = self.parallax_relief_max_steps { mat.parallax_relief_max_steps = v; }
+        // Clearcoat (E-1c)
+        if let Some(v) = self.clearcoat { mat.clearcoat = v; }
+        if let Some(v) = self.clearcoat_perceptual_roughness { mat.clearcoat_perceptual_roughness = v; }
+        // Transmission (E-1d)
+        if let Some(v) = self.specular_transmission { mat.specular_transmission = v; }
+        if let Some(v) = self.diffuse_transmission { mat.diffuse_transmission = v; }
+        if let Some(v) = self.ior { mat.ior = v; }
+        if let Some(v) = self.thickness { mat.thickness = v; }
+        match self.attenuation_distance {
+            None => {}
+            // Explicit `null`: infinity, "no attenuation" — the inspector's "Infinite"
+            // checkbox and the manifest's "send null for infinity".
+            Some(None) => mat.attenuation_distance = f32::INFINITY,
+            Some(Some(v)) => mat.attenuation_distance = v,
+        }
+        if let Some(v) = self.attenuation_color { mat.attenuation_color = v; }
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct LightUpdate {
     pub entity_id: String,
-    pub light_data: LightData,
+    pub patch: LightPatch,
+}
+
+/// The values of a light that change. An absent one keeps its value. The kind of the light
+/// cannot change.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightPatch {
+    pub color: Option<[f32; 3]>,
+    pub intensity: Option<f32>,
+    pub shadows_enabled: Option<bool>,
+    pub shadow_depth_bias: Option<f32>,
+    pub shadow_normal_bias: Option<f32>,
+    pub range: Option<f32>,
+    pub radius: Option<f32>,
+    pub inner_angle: Option<f32>,
+    pub outer_angle: Option<f32>,
+
+}
+
+impl LightPatch {
+    pub fn apply_to(&self, light: &mut LightData) {
+        if let Some(v) = self.color { light.color = v; }
+        if let Some(v) = self.intensity { light.intensity = v; }
+        if let Some(v) = self.shadows_enabled { light.shadows_enabled = v; }
+        if let Some(v) = self.shadow_depth_bias { light.shadow_depth_bias = v; }
+        if let Some(v) = self.shadow_normal_bias { light.shadow_normal_bias = v; }
+        if let Some(v) = self.range { light.range = v; }
+        if let Some(v) = self.radius { light.radius = v; }
+        if let Some(v) = self.inner_angle { light.inner_angle = v; }
+        if let Some(v) = self.outer_angle { light.outer_angle = v; }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -43,13 +177,7 @@ pub struct EnvironmentUpdate {
 
 #[derive(Debug, Clone)]
 pub struct PostProcessingUpdate {
-    pub bloom: Option<BloomSettings>,
-    pub chromatic_aberration: Option<ChromaticAberrationSettings>,
-    pub color_grading: Option<ColorGradingSettings>,
-    pub sharpening: Option<SharpeningSettings>,
-    pub ssao: Option<Option<SsaoSettings>>,
-    pub depth_of_field: Option<Option<DepthOfFieldSettings>>,
-    pub motion_blur: Option<Option<MotionBlurSettings>>,
+    pub change: PartialChange,
 }
 
 #[derive(Debug, Clone)]

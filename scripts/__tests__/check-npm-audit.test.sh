@@ -2000,7 +2000,7 @@ on:
         type: boolean
         default: true
       web-build-inputs-changed:
-        description: 'Whether any source or configuration input of the web production build changed'
+        description: 'Whether an input of the web production build, or the Lighthouse delta gate itself, changed'
         type: boolean
         default: true
       mcp-changed:
@@ -2008,7 +2008,7 @@ on:
         type: boolean
         default: true
       engine-changed:
-        description: 'Whether engine/** or Cargo.* changed (defaults to true when unset)'
+        description: 'Whether a file changed that WASM Build is made of, see scripts/engine-build-changes.mjs (defaults to true when unset)'
         type: boolean
         default: true
       ci-changed:
@@ -2025,6 +2025,10 @@ on:
         default: true
       chromatic-paused:
         description: 'Temporary pause of the Chromatic visual gate, tracking issue 10279. true = chromatic job skipped and a NOT-checked warning emitted'
+        type: boolean
+        default: true
+      lighthouse-paused:
+        description: 'Temporary pause of the Lighthouse effects delta gate, tracking issue 10589. true = lighthouse-delta job skipped and a NOT-checked warning emitted'
         type: boolean
         default: true
     outputs:
@@ -2070,6 +2074,7 @@ STEPS_EOF
   editor-boot:
   security:
   lighthouse-delta:
+  lighthouse-paused-notice:
   storybook-internal-gate:
   chromatic:
   chromatic-paused-notice:"
@@ -2324,6 +2329,7 @@ STEPS_EOF
   typecheck:
   test-web:
   test-mcp:
+  test-engine:
   check-validated:
   publish-engine-cache:
   check-changes:
@@ -2566,6 +2572,7 @@ STEPS_EOF
       (needs.typecheck.result == 'success' || (needs.typecheck.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.test-web.result == 'success' || (needs.test-web.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.test-mcp.result == 'success' || (needs.test-mcp.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
+      (needs.test-engine.result == 'success' || (needs.test-engine.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.security.result == 'success' || needs.security.result == 'skipped') &&
       (needs.e2e.result == 'success' || (needs.e2e.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
@@ -2580,6 +2587,7 @@ STEPS_EOF
          needs.typecheck.result == 'success' &&
          needs.test-web.result == 'success' &&
          needs.test-mcp.result == 'success' &&
+         needs.test-engine.result == 'success' &&
          (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
          (needs.e2e.result == 'success' || needs.e2e.result == 'skipped') &&
          needs.security.result == 'success' &&
@@ -2859,6 +2867,7 @@ STEPS_EOF
 
   assert_job_key_lines "$ci_exec" "ci.yml" "  ci-gate:
   quality-gates:
+  player-tests:
   observatory-tests:
   command-parity:
   build-nextjs:
@@ -2972,6 +2981,7 @@ STEPS_EOF
       needs-web: ${{ steps.changes.outputs.web }}
       needs-web-build-inputs: ${{ steps.changes.outputs.web-build-inputs }}
       needs-engine: ${{ steps.changes.outputs.engine }}
+      needs-engine-build: ${{ steps.changes.outputs.engine-build }}
       needs-mcp: ${{ steps.changes.outputs.mcp }}
       needs-ci: ${{ steps.changes.outputs.ci }}
       needs-docs: ${{ steps.changes.outputs.docs }}
@@ -2985,6 +2995,7 @@ STEPS_EOF
       needs-api: ${{ steps.changes.outputs.api }}
       needs-skills: ${{ steps.changes.outputs.skills }}
       needs-observatory: ${{ steps.changes.outputs.observatory }}
+      needs-player: ${{ steps.changes.outputs.player }}
       needs-any-code: ${{ steps.changes.outputs.any-code }}
 OUTPUTS_EOF
   readonly expected_ci_gate_outputs
@@ -3449,7 +3460,7 @@ OUTPUTS_EOF
             scripts/check-source-encoding.sh scripts/__tests__/check-source-encoding.test.sh \
             scripts/__tests__/claude-refs-resolve.test.sh \
             scripts/__tests__/e2e-tag-routing.test.sh \
-            scripts/__tests__/windows-suite-runner.test.sh \
+            scripts/windows-suite-part.sh scripts/__tests__/windows-suite-runner.test.sh \
             scripts/__tests__/lib/platform.sh scripts/__tests__/platform-contract.test.sh \
             scripts/changeset-version.sh scripts/__tests__/changeset-version.test.sh \
             scripts/__tests__/pr-workitem-check.test.sh \
@@ -3638,7 +3649,7 @@ fi
 # It is a pin whose evidence is the artifact's own text (round 30's lesson), not
 # one that consumes the audited program's output. Regenerate after editing any
 # fixture: the failure message prints the observed value, which IS the new pin.
-readonly SELF_EXEC_EXPECTED_DROP=694
+readonly SELF_EXEC_EXPECTED_DROP=712
 self_exec_total="$(awk 'END { print NR }' "$SELF")"
 self_exec_kept="$(awk 'END { print NR }' <<<"$SELF_EXEC")"
 self_exec_dropped=$(( self_exec_total - self_exec_kept ))
@@ -3988,7 +3999,7 @@ IFS= read -r -d '' expected_steps_3 <<'STEPS_EOF' || true
             scripts/check-source-encoding.sh scripts/__tests__/check-source-encoding.test.sh \
             scripts/__tests__/claude-refs-resolve.test.sh \
             scripts/__tests__/e2e-tag-routing.test.sh \
-            scripts/__tests__/windows-suite-runner.test.sh \
+            scripts/windows-suite-part.sh scripts/__tests__/windows-suite-runner.test.sh \
             scripts/__tests__/lib/platform.sh scripts/__tests__/platform-contract.test.sh \
             scripts/changeset-version.sh scripts/__tests__/changeset-version.test.sh \
             scripts/__tests__/pr-workitem-check.test.sh \
@@ -4011,6 +4022,8 @@ IFS= read -r -d '' expected_steps_3 <<'STEPS_EOF' || true
           node --test scripts/__tests__/validate-coverage-artifact.test.mjs scripts/__tests__/install-rust-cli.test.mjs scripts/__tests__/exact-optional-property-types.test.mjs
       - name: Verify scheduled hook-test contracts
         run: node --test scripts/__tests__/hook-tests-scheduled.test.mjs
+      - name: Verify the Lighthouse delta gate
+        run: node --test scripts/__tests__/lighthouse-delta.test.mjs
       - name: Run ci-success verifier test suite
         run: bash scripts/__tests__/check-ci-success.test.sh
       - name: Run agentic-config gate test suite
@@ -4208,20 +4221,22 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
           PUSH_HEAD_SHA: ${{ github.sha }}
           DISPATCH_SHA: ${{ github.sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/resolve-ci-diff-range.sh
       - name: Detect changed paths
         id: changes
         env:
           BASE_SHA: ${{ steps.refs.outputs.base-sha }}
           HEAD_SHA: ${{ steps.refs.outputs.head-sha }}
+          PROVEN: ${{ steps.refs.outputs.proven }}
         run: |
-          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
-          web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false
+          CHANGED=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA")
+          web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false; player=false
           echo "$CHANGED" | grep -qE '^web/|^docs/capability-matrix\.md$' && web=true
-          echo "$CHANGED" | grep -qE '^web/|^packages/ui/|(^|/)package\.json$|^package-lock\.json$|^\.node-version$' && web_build_inputs=true
+          echo "$CHANGED" | grep -qE '^web/|^packages/ui/|(^|/)package\.json$|^package-lock\.json$|^\.node-version$|^\.github/workflows/quality-gates\.yml$|^scripts/(__tests__/)?lighthouse-delta\.|^\.lighthouserc\.js$' && web_build_inputs=true
           echo "$CHANGED" | grep -qE '^engine/|^\.transform-gizmo-fork/' && engine=true
           echo "$CHANGED" | grep -q '^mcp-server/' && mcp=true
-          echo "$CHANGED" | grep -qE '^\.github/workflows/|^scripts/|^package\.json|^package-lock\.json|^\.claude/skills/.*/scripts/|^(apps/docs|mcp-server|packages/ui|web)/tsconfig\.json$' && ci=true
+          echo "$CHANGED" | grep -qE '^\.github/workflows/|^scripts/|^package\.json|^package-lock\.json|^\.claude/skills/.*/scripts/|^\.lighthouserc\.js$|^(apps/docs|mcp-server|packages/ui|web)/tsconfig\.json$' && ci=true
           echo "$CHANGED" | grep -qE '^apps/docs/|^mcp-server/manifest/|^web/src/data/commands\.json$|^docs/capability-matrix\.md$|^web/src/data/commandIndex\.json$' && docs=true
           echo "$CHANGED" | grep -qE '^apps/design/|^packages/ui/' && design=true
           echo "$CHANGED" | grep -qE '^\.claude/hooks/|^\.claude/workflows/|^\.claude/settings\.json$|^\.codex/hooks/|^tools/agentic-sync/port\.(mjs|json)$' && hooks=true
@@ -4233,14 +4248,21 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
           echo "$CHANGED" | grep -qE '^\.github/workflows/.*\.md$|^\.github/workflows/.*\.lock\.yml$|^\.github/aw/|^scripts/check-ghaw-lock-sync\.sh$|^scripts/get-ghaw-compiler-version\.sh$|^scripts/__tests__/check-ghaw-lock-sync\.test\.sh$' && ghaw=true
           echo "$CHANGED" | grep -qE '^web/src/app/api/|^docs/api/openapi\.json$|^docs/api/openapi-internal-routes\.json$|^scripts/check-openapi-route-sync\.sh$|^scripts/__tests__/check-openapi-route-sync\.test\.sh$' && api=true
           echo "$CHANGED" | grep -q '^tools/observatory/' && observatory=true
+          player=$(node scripts/player-changes.mjs <<<"$CHANGED") || player=""
+          case "$player" in true|false) ;; *) echo "::error::scripts/player-changes.mjs did not say whether the published-game player changed."; exit 1 ;; esac
+          if [ "$PROVEN" = "true" ]; then player=false; fi
+          engine_build=$(node scripts/engine-build-changes.mjs <<<"$CHANGED") || engine_build=""
+          case "$engine_build" in true|false) ;; *) echo "::error::scripts/engine-build-changes.mjs did not say whether the engine has to be built."; exit 1 ;; esac
+          if [ "$PROVEN" = "true" ]; then engine_build=false; fi
           any_code=false
-          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
+          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$engine_build" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
             any_code=true
           fi
           {
             echo "web=$web"
             echo "web-build-inputs=$web_build_inputs"
             echo "engine=$engine"
+            echo "engine-build=$engine_build"
             echo "mcp=$mcp"
             echo "ci=$ci"
             echo "docs=$docs"
@@ -4254,11 +4276,12 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
             echo "api=$api"
             echo "skills=$skills"
             echo "observatory=$observatory"
+            echo "player=$player"
             echo "any-code=$any_code"
           } >> "$GITHUB_OUTPUT"
           echo "Changed paths detected:"
-          echo "  web=$web engine=$engine mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory any-code=$any_code"
-          if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ]; then
+          echo "  web=$web engine=$engine engine-build=$engine_build mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
+          if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ] && [ "$player" = "false" ]; then
             echo "No relevant changes — downstream jobs will be skipped"
           fi
 STEPS_EOF

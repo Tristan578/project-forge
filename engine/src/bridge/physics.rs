@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use crate::core::{
     entity_id::EntityId,
     history::HistoryStack,
-    pending_commands::PendingCommands,
+    pending_commands::{EntityType, PendingCommands},
     physics::{PhysicsData, PhysicsEnabled},
     physics_2d::{Physics2dData, Physics2dEnabled},
     engine_mode::EngineMode,
@@ -113,11 +113,12 @@ pub(super) fn apply_physics_updates(
 pub(super) fn apply_physics_toggles(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&PhysicsData>, Option<&PhysicsEnabled>)>,
+    query: Query<(Entity, &EntityId, Option<&EntityType>, Option<&PhysicsData>, Option<&PhysicsEnabled>)>,
+    transforms: TransformHelper,
 ) {
     for toggle in pending.physics_toggles.drain(..) {
         let mut matched = false;
-        for (entity, entity_id, physics_data, phys_enabled) in query.iter() {
+        for (entity, entity_id, entity_type, physics_data, phys_enabled) in query.iter() {
             if entity_id.0 == toggle.entity_id {
                 matched = true;
                 if toggle.enabled {
@@ -126,7 +127,10 @@ pub(super) fn apply_physics_toggles(
                         commands.entity(entity).insert(PhysicsEnabled);
                     }
                     if physics_data.is_none() {
-                        let default_data = PhysicsData::default();
+                        let scale = transforms
+                            .compute_global_transform(entity)
+                            .map_or(Vec3::ONE, |global| global.to_scale_rotation_translation().0);
+                        let default_data = PhysicsData::for_object(entity_type.copied(), scale);
                         events::emit_physics_changed(&toggle.entity_id, &default_data, true);
                         commands.entity(entity).insert(default_data);
                     } else if let Some(pd) = physics_data {
@@ -843,7 +847,9 @@ pub(super) fn read_collision_events(
     entity_id_query: Query<&EntityId>,
     engine_mode: Res<EngineMode>,
 ) {
-    if !engine_mode.is_playing() {
+    // Not while paused only: the last step before a pause can still report a contact, and a
+    // script that misses its end believes for good that the two still touch.
+    if engine_mode.is_edit() {
         collision_events.clear();
         return;
     }
@@ -867,7 +873,9 @@ pub(super) fn read_collision_events_2d(
     entity_id_query: Query<&EntityId>,
     engine_mode: Res<EngineMode>,
 ) {
-    if !engine_mode.is_playing() {
+    // Not while paused only: the last step before a pause can still report a contact, and a
+    // script that misses its end believes for good that the two still touch.
+    if engine_mode.is_edit() {
         collision_events.clear();
         return;
     }

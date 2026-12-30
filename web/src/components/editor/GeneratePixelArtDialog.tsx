@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useId } from 'react';
 import { X, Wand2, Loader2 } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { toast } from 'sonner';
 import { useGenerationStore } from '@/stores/generationStore';
 import { useUserStore } from '@/stores/userStore';
@@ -102,10 +103,11 @@ export function GeneratePixelArtDialog({ isOpen, onClose }: Props) {
     }
   }, [canSubmit, execute, prompt, targetSize, palette, dithering, ditheringIntensity, style, addJob, onClose]);
 
+  const dialogRef = useDialogA11y();
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" role="dialog" aria-modal="true" aria-labelledby="pixel-art-dialog-title">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" role="dialog" aria-modal="true" aria-labelledby="pixel-art-dialog-title">
       <div className="bg-zinc-900 border border-zinc-700 rounded-lg w-[480px] max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-zinc-700">

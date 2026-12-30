@@ -331,6 +331,10 @@ queued heredocs open at the innermost level. Rules that follow from
 ## Platform contract (#9611)
 
 Suites run on Linux AND on Windows (Git Bash, `hook-tests-windows` in `ci.yml`).
+The Windows job is a matrix: `scripts/windows-suite-part.sh` gives each part its
+share of the suites on disk, balanced by `scripts/windows-suite-seconds.txt`, so a
+new suite needs no entry anywhere. Give a slow one (over a minute) a line there
+with the `time:` value its first run prints (#10696).
 Source `scripts/__tests__/lib/platform.sh` rather than writing a private skip
 helper:
 

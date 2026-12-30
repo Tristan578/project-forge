@@ -12,6 +12,7 @@ import {
   integer,
   timestamp,
   jsonb,
+  primaryKey,
   uniqueIndex,
   index,
   pgEnum,
@@ -184,6 +185,11 @@ export const projects = pgTable(
     entityCount: integer('entity_count').notNull().default(0),
     formatVersion: integer('format_version').notNull().default(1),
     theme: text('theme'),
+    // Every save of scenes adds one, so that a save which would replace a newer one is noticed (#10600).
+    saveRevision: integer('save_revision').notNull().default(0),
+    // All scenes in order (`ProjectSceneList`). `null` until the project is saved by an editor
+    // that knows it. `sceneData` holds the open scene, `project_scenes` the content of the others.
+    scenes: jsonb('scenes'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -191,6 +197,23 @@ export const projects = pgTable(
     index('idx_projects_user').on(table.userId),
     index('idx_projects_updated').on(table.userId, table.updatedAt),
   ]
+);
+
+/**
+ * Content of a project's scenes, one row for each version (#10600). `version` is the SHA-256
+ * of the content, and a row never changes. All writes are in lib/projects/scenes.ts.
+ */
+export const projectScenes = pgTable(
+  'project_scenes',
+  {
+    projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+    version: text('version').notNull(),
+    data: jsonb('data').notNull(),
+    // Of the content as JSON text, for the limits.
+    byteSize: integer('byte_size').notNull(),
+    storedAt: timestamp('stored_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.version] })]
 );
 
 export const tokenConfig = pgTable('token_config', {

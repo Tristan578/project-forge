@@ -7,7 +7,8 @@ import { SceneToolbar } from '../SceneToolbar';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
+  getCommandDispatcher: () => null,
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
 }));
 
 vi.mock('lucide-react', async () => {
@@ -30,6 +31,7 @@ vi.mock('@/lib/sceneFile', () => ({
 
 vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
+  showInfo: vi.fn(),
   showPersistentError: vi.fn(),
   dismissToast: vi.fn(),
 }));
@@ -57,7 +59,7 @@ vi.mock('@/lib/projects/cloudSave', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
-import { showError, showPersistentError } from '@/lib/toast';
+import { showError, showInfo, showPersistentError } from '@/lib/toast';
 import { EngineDispatchThrewError, ENGINE_THREW_RELOAD_GUIDANCE } from '@/lib/scenes/engineDispatchThrew';
 
 function mockEditorStore(overrides: Record<string, unknown> = {}) {
@@ -88,11 +90,16 @@ function mockEditorStore(overrides: Record<string, unknown> = {}) {
     saveToCloud: vi.fn(),
     setCloudSaveStatus: vi.fn(),
     setLastCloudSave: vi.fn(),
+    cloudModified: false,
+    setCloudModified: vi.fn(),
+    openSceneModified: false,
+    setOpenSceneModified: vi.fn(),
     sceneLoadError: null,
     ...overrides,
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector({ scenes: [], activeSceneId: null, ...state }));
+  vi.mocked(useEditorStore.getState).mockReturnValue(state as never);
 }
 
 describe('SceneToolbar', () => {
@@ -250,6 +257,19 @@ describe('SceneToolbar', () => {
       );
     });
 
+    // #10615: the engine answers with the scene from before Play, so the save itself
+    // goes on, and the person is told what is in it.
+    it.each([['edit', 0], ['play', 1], ['paused', 1]] as const)('says in %s mode what Ctrl+S saves (%i notice)', (engineMode, notices) => {
+      const saveToCloud = vi.fn();
+      mockEditorStore({ projectId: 'proj_1', engineMode, saveToCloud, setCloudSaveStatus: vi.fn(), setLastCloudSave: vi.fn() });
+      render(<SceneToolbar />);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+      });
+      expect(saveToCloud).toHaveBeenCalledOnce();
+      expect(vi.mocked(showInfo)).toHaveBeenCalledTimes(notices);
+    });
+
     it('downloads the already-folded JSON unmodified, without re-reading the live registry', () => {
       const saveScene = vi.fn();
       mockEditorStore({ saveScene });
@@ -299,7 +319,7 @@ describe('SceneToolbar', () => {
         screen.getByRole('button', { name: /load scene/i }).click();
       });
 
-      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false });
+      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'both' });
       // No refusal recorded (engine not attached): an ordinary, self-closing toast.
       expect(vi.mocked(showError)).toHaveBeenCalledExactlyOnceWith(
         'The scene was not loaded. The engine is not ready yet — try again in a moment. The current scene is unchanged.',
@@ -342,7 +362,7 @@ describe('SceneToolbar', () => {
         screen.getByRole('button', { name: /load scene/i }).click();
       });
 
-      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false });
+      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'both' });
       expect(vi.mocked(showError)).not.toHaveBeenCalled();
     });
 

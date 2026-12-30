@@ -222,6 +222,22 @@ describe('PlayPage 404 on missing game (PF-1029)', () => {
       .rejects.toThrow('database unreachable');
   });
 
+  it('shows the game in the player, on an origin of its own, when the player is set', async () => {
+    vi.stubEnv('PLAYER_ORIGIN', 'https://player.example');
+    vi.stubEnv('NEXT_PUBLIC_PLAYER_BUILD', 'abc');
+    try {
+      limitResults = [[USER_ROW], [GAME_ROW]];
+      const tree = await renderPlayPage();
+      const { GamePlayer } = await import('@/components/play/GamePlayer');
+      const { player } = findComponent(tree, GamePlayer)!.props as { player: { origin: string; url: string } };
+      const { gameLabel } = await import('@/lib/play/gamePlayer');
+      expect(player.origin).toBe(`https://${gameLabel('user_abc', 'cave-escape')}.player.example`);
+      expect(player.url).toBe(`${player.origin}/abc/index.html`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('does NOT call notFound() when a published game exists', async () => {
     // Guards the guard: proves the 404 is conditional on absence, not always on.
     limitResults = [[USER_ROW], [GAME_ROW]];
@@ -235,7 +251,7 @@ describe('PlayPage 404 on missing game (PF-1029)', () => {
     const player = findComponent(tree, GamePlayer);
     const breadcrumb = findComponent(tree, Breadcrumbs);
     expect(player).not.toBeNull();
-    expect(player!.props).toEqual({ userId: 'user_abc', slug: 'cave-escape', isAuthenticated: false });
+    expect(player!.props).toEqual({ userId: 'user_abc', slug: 'cave-escape', isAuthenticated: false, player: null });
     expect(breadcrumb).not.toBeNull();
     expect(breadcrumb!.props).toEqual({ items: [
       { label: 'Community', href: '/community' },

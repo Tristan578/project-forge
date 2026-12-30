@@ -27,6 +27,8 @@ export type SceneLoadRefusal =
    * a cycle. The engine was never asked.
    */
   | { kind: 'prefab_invalid' }
+  /** The file is no scene, or is nested too deeply to be read. The engine was never asked. */
+  | { kind: 'unreadable' }
   /**
    * The engine answered `{ success: false }`. `details` is its reason, already
    * bounded (`boundEngineError`) and worded for people (`describeSceneRefusal`),
@@ -51,6 +53,8 @@ export function describeSceneLoadRefusal(refusal: SceneLoadRefusal | null): stri
   switch (refusal.kind) {
     case 'prefab_invalid':
       return 'Its prefab data is invalid, or its prefabs reference each other in a loop.';
+    case 'unreadable':
+      return 'The file could not be read. It is damaged, or it is not a SpawnForge scene.';
     case 'engine_refused':
       return refusal.details
         ? `The engine refused it: ${endSentence(refusal.details)}`

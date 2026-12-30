@@ -102,6 +102,14 @@ describe('RENDER_ERROR wire matches the engine', () => {
     ).toHaveLength(1);
   });
 
+  it('init_engine installs the handler for deleted objects in release builds only, and registers its drain (#10721)', () => {
+    const lines = codeLines(read('bridge', 'mod.rs')).map((line) => line.trim());
+    const at = lines.indexOf('app.set_error_handler(core::command_errors::keep_running_without_the_object);');
+    expect(lines[at - 1]).toBe('#[cfg(not(debug_assertions))]');
+    expect(lines).toContain('.add_systems(Update, render_errors::emit_command_error_reports)');
+    expect(read('bridge', 'events.rs')).toContain('emit_event("COMMAND_ERROR"');
+  });
+
   it('the plugin installs the SpawnForge handler, not Bevy\'s default', () => {
     const lines = codeLines(core);
     expect(

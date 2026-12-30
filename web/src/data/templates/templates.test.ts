@@ -2,6 +2,9 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { TEMPLATE_REGISTRY, loadTemplate, getTemplateInfo } from './index';
 import type { GameTemplate } from './index';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
+import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
+import { readCompletionModeFromSceneJson } from '@/lib/scenes/sceneCompletionMode';
+import { buildTemplateGameComponents, buildTemplateSceneFile } from '@/lib/templates/templateSceneFile';
 
 describe('game templates', () => {
   it('registry has 11 templates', () => {
@@ -220,6 +223,24 @@ describe('game templates', () => {
     expect(command!.parameters.properties.templateId.enum).toEqual(
       TEMPLATE_REGISTRY.map((t) => t.id)
     );
+  });
+});
+
+describe('Play starts every template (#10670)', () => {
+  // Each one alone. Opened after another in the same tab, it could pass with the win condition of that one.
+  it.each(TEMPLATE_REGISTRY.map(({ id }) => id))('%s', async (id) => {
+    const template = await loadTemplate(id);
+    if (!template) throw new Error(`No template ${id}`);
+    const { sceneJson } = buildTemplateSceneFile(template);
+    const { entities } = JSON.parse(sceneJson) as { entities: Array<{ entityId: string; name: string }> };
+    const nodes = Object.fromEntries(entities.map(({ entityId, name }) => [
+      entityId, { entityId, name, parentId: null, children: [], components: [], visible: true },
+    ]));
+    const components = Object.fromEntries(template.sceneData.entities
+      .map((entity) => [entity.entityId, buildTemplateGameComponents(entity)] as const)
+      .filter(([entityId, list]) => entityId in nodes && list.length > 0));
+    const mode = readCompletionModeFromSceneJson(sceneJson);
+    expect(validateWinnability({ nodes, rootIds: Object.keys(nodes) }, components, mode).issues).toEqual([]);
   });
 });
 
