@@ -71,6 +71,7 @@ pub(super) mod scan {
         ("core/reparent.rs", include_str!("../reparent.rs")),
         ("core/shader_effects.rs", include_str!("../shader_effects.rs")),
         ("core/simulation_clock.rs", include_str!("../simulation_clock.rs")),
+        ("core/sprite_changes.rs", include_str!("../sprite_changes.rs")),
     ];
 
     /// Where systems are registered. `bridge/mod.rs` carries almost all of

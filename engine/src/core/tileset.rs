@@ -4,6 +4,8 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use super::pending::TilesetChange;
+
 /// Tileset configuration for a sprite sheet-based tile atlas.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +23,13 @@ pub struct TilesetData {
 pub struct TilesetRegistry(pub HashMap<String, TilesetData>);
 
 impl TilesetRegistry {
+    pub fn apply(&mut self, change: TilesetChange) {
+        match change {
+            TilesetChange::Set(request) => self.insert(request.tileset_data),
+            TilesetChange::Remove(request) => self.remove(&request.asset_id),
+        }
+    }
+
     pub fn insert(&mut self, data: TilesetData) {
         self.0.insert(data.asset_id.clone(), data);
     }

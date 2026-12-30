@@ -209,6 +209,28 @@ pub struct AddMeshAttachment2dRequest {
     pub weights: Vec<crate::core::skeleton2d::VertexWeights>,
 }
 
+/// One queue for all kinds, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum SpriteChange {
+    Set(SpriteDataUpdate),
+    Remove(SpriteRemoval),
+    SetSheet(SpriteSheetUpdate),
+    RemoveSheet(SpriteSheetRemoval),
+    SetAnimator(SpriteAnimatorUpdate),
+    RemoveAnimator(SpriteAnimatorRemoval),
+    SetStateMachine(AnimationStateMachineUpdate),
+    RemoveStateMachine(AnimationStateMachineRemoval),
+    SetTilemap(TilemapDataUpdate),
+    RemoveTilemap(TilemapDataRemoval),
+}
+
+/// One queue for both kinds, as above.
+#[derive(Debug, Clone)]
+pub enum TilesetChange {
+    Set(SetTilesetRequest),
+    Remove(RemoveTilesetRequest),
+}
+
 // === Queue Methods ===
 
 impl PendingCommands {
@@ -221,11 +243,11 @@ impl PendingCommands {
     }
 
     pub fn queue_sprite_data_update(&mut self, update: SpriteDataUpdate) {
-        self.sprite_data_updates.push(update);
+        self.sprite_changes.push(SpriteChange::Set(update));
     }
 
     pub fn queue_sprite_removal(&mut self, removal: SpriteRemoval) {
-        self.sprite_removals.push(removal);
+        self.sprite_changes.push(SpriteChange::Remove(removal));
     }
 
     pub fn queue_camera_2d_data_update(&mut self, update: Camera2dDataUpdate) {
@@ -233,27 +255,27 @@ impl PendingCommands {
     }
 
     pub fn queue_sprite_sheet_update(&mut self, update: SpriteSheetUpdate) {
-        self.sprite_sheet_updates.push(update);
+        self.sprite_changes.push(SpriteChange::SetSheet(update));
     }
 
     pub fn queue_sprite_sheet_removal(&mut self, removal: SpriteSheetRemoval) {
-        self.sprite_sheet_removals.push(removal);
+        self.sprite_changes.push(SpriteChange::RemoveSheet(removal));
     }
 
     pub fn queue_sprite_animator_update(&mut self, update: SpriteAnimatorUpdate) {
-        self.sprite_animator_updates.push(update);
+        self.sprite_changes.push(SpriteChange::SetAnimator(update));
     }
 
     pub fn queue_sprite_animator_removal(&mut self, removal: SpriteAnimatorRemoval) {
-        self.sprite_animator_removals.push(removal);
+        self.sprite_changes.push(SpriteChange::RemoveAnimator(removal));
     }
 
     pub fn queue_animation_state_machine_update(&mut self, update: AnimationStateMachineUpdate) {
-        self.animation_state_machine_updates.push(update);
+        self.sprite_changes.push(SpriteChange::SetStateMachine(update));
     }
 
     pub fn queue_animation_state_machine_removal(&mut self, removal: AnimationStateMachineRemoval) {
-        self.animation_state_machine_removals.push(removal);
+        self.sprite_changes.push(SpriteChange::RemoveStateMachine(removal));
     }
 
     pub fn queue_spawn_sprite(&mut self, request: SpawnSpriteRequest) {
@@ -265,19 +287,19 @@ impl PendingCommands {
     }
 
     pub fn queue_set_tileset(&mut self, request: SetTilesetRequest) {
-        self.set_tileset_requests.push(request);
+        self.tileset_changes.push(TilesetChange::Set(request));
     }
 
     pub fn queue_remove_tileset(&mut self, request: RemoveTilesetRequest) {
-        self.remove_tileset_requests.push(request);
+        self.tileset_changes.push(TilesetChange::Remove(request));
     }
 
     pub fn queue_tilemap_data_update(&mut self, update: TilemapDataUpdate) {
-        self.tilemap_data_updates.push(update);
+        self.sprite_changes.push(SpriteChange::SetTilemap(update));
     }
 
     pub fn queue_tilemap_data_removal(&mut self, removal: TilemapDataRemoval) {
-        self.tilemap_data_removals.push(removal);
+        self.sprite_changes.push(SpriteChange::RemoveTilemap(removal));
     }
 
     pub fn queue_paint_tile(&mut self, request: PaintTileRequest) {
