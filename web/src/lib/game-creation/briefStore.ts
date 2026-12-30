@@ -10,7 +10,8 @@
 import { create, type StateCreator } from 'zustand';
 import { validateBrief, type BriefIssue, type GameBrief } from './briefSchema';
 import {
-  addItem, closeDecision, emptyBrief, moveItem, removeItem, setConstraint, staleEdit, updateItem, withItemIds,
+  addItem, brokenLock, closeDecision, emptyBrief, moveItem, removeItem, setConstraint, setLocked, staleEdit, updateItem,
+  whyLocked, withItemIds,
   type BriefEditIssue, type BriefFields, type BriefList, type BriefOpResult,
 } from './briefOps';
 
@@ -20,7 +21,26 @@ export interface BriefEditResult {
   issues: BriefEditIssue[];
 }
 
-export interface BriefSlice {
+/** Every change to the brief. The author's are in the store itself, the assistant's in its `ai`. */
+interface BriefChanges {
+  /** Starts a brief: an empty one, or one from a design. */
+  createBrief: (design?: unknown) => BriefEditResult;
+  replaceBrief: (next: unknown) => BriefEditResult;
+  /** Why no other brief can take the place of this one, or `null`. To ask before a design is paid for. */
+  whyNotReplace: () => string | null;
+  deleteBrief: () => BriefEditResult;
+  setFields: (fields: BriefFields) => BriefEditResult;
+  setFeel: (feel: Partial<GameBrief['feelDirective']>) => BriefEditResult;
+  addItem: (list: BriefList, item: object) => BriefEditResult;
+  updateItem: (list: BriefList, id: string, patch: object) => BriefEditResult;
+  removeItem: (list: BriefList, id: string) => BriefEditResult;
+  moveItem: (list: BriefList, id: string, toIndex: number) => BriefEditResult;
+  setConstraint: (index: number, expected: string | undefined, next: string | undefined) => BriefEditResult;
+  resolveDecision: (id: string, option: string) => BriefEditResult;
+  dismissDecision: (id: string) => BriefEditResult;
+}
+
+export interface BriefSlice extends BriefChanges {
   brief: GameBrief | null;
   /** The problems of the brief as it is now. */
   issues: BriefIssue[];
@@ -34,21 +54,10 @@ export interface BriefSlice {
   /** The brief as it was opened or saved the last time. */
   savedBrief: GameBrief | null;
 
-  /** Starts a brief: an empty one, or one from a design. */
-  createBrief: (design?: unknown) => BriefEditResult;
-  replaceBrief: (next: unknown) => BriefEditResult;
-  /** Why no other brief can take the place of this one, or `null`. To ask before a design is paid for. */
-  whyNotReplace: () => string | null;
-  deleteBrief: () => void;
-  setFields: (fields: BriefFields) => BriefEditResult;
-  setFeel: (feel: Partial<GameBrief['feelDirective']>) => BriefEditResult;
-  addItem: (list: BriefList, item: object) => BriefEditResult;
-  updateItem: (list: BriefList, id: string, patch: object) => BriefEditResult;
-  removeItem: (list: BriefList, id: string) => BriefEditResult;
-  moveItem: (list: BriefList, id: string, toIndex: number) => BriefEditResult;
-  setConstraint: (index: number, expected: string | undefined, next: string | undefined) => BriefEditResult;
-  resolveDecision: (id: string, option: string) => BriefEditResult;
-  dismissDecision: (id: string) => BriefEditResult;
+  /** The same changes for the assistant. One that would touch a locked part is refused (#10183). */
+  ai: BriefChanges;
+  /** Locks a system, scene, entity or asset against the assistant, or unlocks it. */
+  setLocked: (id: string, isLocked: boolean) => BriefEditResult;
 
   /** Another project was opened, with this stored brief or `undefined`. Untrusted. Ends the history. */
   hydrate: (stored: unknown) => void;
@@ -75,22 +84,55 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
   const record = (next: GameBrief | null) =>
     set((s) => ({ ...showing(next), past: [...s.past, s.brief].slice(-HISTORY_LIMIT), future: [] }));
 
-  const commit = (draft: unknown): BriefEditResult => {
-    const reason = get().whyNotReplace();
-    if (reason !== null) return { ok: false, issues: [staleEdit([], reason).issue] };
-    const { brief, issues } = validateBrief(draft);
-    if (!brief) return { ok: false, issues };
-    const next = withItemIds(brief);
-    // A field that was left without a change is not a step of undo.
-    if (JSON.stringify(next) !== JSON.stringify(get().brief)) record(next);
-    return { ok: true, issues };
-  };
+  const changesBy = (actor: 'manual' | 'ai') => {
+    const refusal = (next: GameBrief | null) => (actor === 'ai' ? brokenLock(get().brief, next) : null);
 
-  const edit = (change: (brief: GameBrief) => BriefOpResult): BriefEditResult => {
-    const { brief } = get();
-    const result = brief ? change(brief) : staleEdit([], 'there is no brief to change');
-    return 'draft' in result ? commit(result.draft) : { ok: false, issues: [result.issue] };
+    const whyUnreadable = () => (get().unreadable === null ? null
+      : 'The stored game brief could not be read, and this would replace it. Decide about it in the Game Brief panel first.');
+    const whyNotReplace = () => whyUnreadable() ?? (actor === 'ai' ? whyLocked(get().brief) : null);
+
+    const commit = (draft: unknown): BriefEditResult => {
+      const reason = whyUnreadable();
+      if (reason !== null) return { ok: false, issues: [staleEdit([], reason).issue] };
+      const { brief, issues } = validateBrief(draft);
+      if (!brief) return { ok: false, issues };
+      const next = withItemIds(brief);
+      const locked = refusal(next);
+      if (locked) return { ok: false, issues: [locked] };
+      // A field that was left without a change is not a step of undo.
+      if (JSON.stringify(next) !== JSON.stringify(get().brief)) record(next);
+      return { ok: true, issues };
+    };
+
+    const edit = (change: (brief: GameBrief) => BriefOpResult): BriefEditResult => {
+      const { brief } = get();
+      const result = brief ? change(brief) : staleEdit([], 'there is no brief to change');
+      return 'draft' in result ? commit(result.draft) : { ok: false, issues: [result.issue] };
+    };
+
+    return {
+      createBrief: (design = emptyBrief()) => commit(design),
+      replaceBrief: commit,
+      whyNotReplace,
+      deleteBrief: () => {
+        const locked = refusal(null);
+        if (locked) return { ok: false, issues: [locked] };
+        if (get().brief) record(null);
+        return { ok: true, issues: [] };
+      },
+      setFields: (fields) => edit((brief) => ({ draft: { ...brief, ...fields } })),
+      setFeel: (feel) => edit((brief) => ({ draft: { ...brief, feelDirective: { ...brief.feelDirective, ...feel } } })),
+      addItem: (list, item) => edit((brief) => addItem(brief, list, item)),
+      updateItem: (list, id, patch) => edit((brief) => updateItem(brief, list, id, patch)),
+      removeItem: (list, id) => edit((brief) => removeItem(brief, list, id)),
+      moveItem: (list, id, toIndex) => edit((brief) => moveItem(brief, list, id, toIndex)),
+      setConstraint: (index, expected, next) => edit((brief) => setConstraint(brief, index, expected, next)),
+      resolveDecision: (id, option) => edit((brief) => closeDecision(brief, id, option)),
+      dismissDecision: (id) => edit((brief) => closeDecision(brief, id)),
+      setLocked: (id, isLocked) => edit((brief) => setLocked(brief, id, isLocked)),
+    } satisfies BriefChanges & Pick<BriefSlice, 'setLocked'>;
   };
+  const { setLocked: _notForTheAssistant, ...ai } = changesBy('ai');
 
   return {
     ...showing(null),
@@ -99,22 +141,8 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
     unreadable: null,
     savedBrief: null,
 
-    createBrief: (design = emptyBrief()) => commit(design),
-    replaceBrief: commit,
-    whyNotReplace: () => (get().unreadable === null ? null
-      : 'The stored game brief could not be read, and this would replace it. Decide about it in the Game Brief panel first.'),
-    deleteBrief: () => {
-      if (get().brief) record(null);
-    },
-    setFields: (fields) => edit((brief) => ({ draft: { ...brief, ...fields } })),
-    setFeel: (feel) => edit((brief) => ({ draft: { ...brief, feelDirective: { ...brief.feelDirective, ...feel } } })),
-    addItem: (list, item) => edit((brief) => addItem(brief, list, item)),
-    updateItem: (list, id, patch) => edit((brief) => updateItem(brief, list, id, patch)),
-    removeItem: (list, id) => edit((brief) => removeItem(brief, list, id)),
-    moveItem: (list, id, toIndex) => edit((brief) => moveItem(brief, list, id, toIndex)),
-    setConstraint: (index, expected, next) => edit((brief) => setConstraint(brief, index, expected, next)),
-    resolveDecision: (id, option) => edit((brief) => closeDecision(brief, id, option)),
-    dismissDecision: (id) => edit((brief) => closeDecision(brief, id)),
+    ...changesBy('manual'),
+    ai,
 
     hydrate: (stored) => {
       const { brief } = validateBrief(stored);

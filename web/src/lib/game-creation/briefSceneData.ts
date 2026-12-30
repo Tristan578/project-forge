@@ -64,19 +64,24 @@ export function hasOtherBrief(json: string): boolean {
 
 /**
  * A file or a recovery copy was opened in the project. Its brief replaces the project's, which one undo brings back.
+ * @param isByAssistant The assistant opened it. A brief with locked parts is then not replaced (#10183).
  * @returns `false` when it has another brief that was refused. The author has been told then.
  */
-export function takeBriefFromFile(json: string): boolean {
+export function takeBriefFromFile(json: string, isByAssistant = false): boolean {
   const found = hasOtherBrief(json) ? readBriefFromSceneData(JSON.parse(json)) : null;
   if (!found) return true;
-  const { brief: own, unreadable, replaceBrief } = useBriefStore.getState();
+  const { brief: own, unreadable, ai } = useBriefStore.getState();
+  const { replaceBrief, whyNotReplace } = isByAssistant ? ai : useBriefStore.getState();
   if (own === null && unreadable === null && !found.brief) {
     openBrief({ [BRIEF_SCENE_DATA_KEY]: found.stored });
-  } else if (!found.brief || !replaceBrief(found.brief).ok) {
-    showPersistentError(`The game brief in the file was not opened, because ${found.brief ? 'the one of this project' : 'it'} could not be read. `
-      + 'The brief of this project is unchanged.', { id: TOAST });
+    return true;
+  }
+  const refused = found.brief ? whyNotReplace() : 'It could not be read.';
+  if (refused !== null || !replaceBrief(found.brief).ok) {
+    showPersistentError(`The game brief in the file was not opened. ${refused ?? 'It could not be read.'} The brief of this project is unchanged.`, { id: TOAST });
     return false;
-  } else if (own !== null && canonical(own) !== canonical(useBriefStore.getState().brief)) {
+  }
+  if (own !== null && canonical(own) !== canonical(useBriefStore.getState().brief)) {
     showPersistentInfo('The file has a game brief, which is now the one of this project. Undo in the Game Brief panel brings yours back.', { id: TOAST });
   }
   return true;

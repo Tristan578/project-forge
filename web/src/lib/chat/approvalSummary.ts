@@ -95,7 +95,8 @@ export function describeToolAction(
     case 'clear_world':
       return 'Delete every entity in the current world';
     case 'load_scene':
-      return `Replace the current scene with the contents of a scene file${replacesMenus(input, 'file')}`;
+      return `Replace the current scene with the contents of a scene file${replacesMenus(input, 'file')}`
+        + (input.menus === 'project' ? '' : '. A game brief in the file replaces the project\'s, unless parts of that are locked');
     case 'switch_scene':
       return `Leave the current scene and open ${quoted(input.sceneId, 'another scene')}`;
     case 'load_scene_with_transition':

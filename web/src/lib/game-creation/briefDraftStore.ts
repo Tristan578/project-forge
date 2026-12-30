@@ -23,7 +23,7 @@ export const useBriefDraftStore = create<BriefDraftState>()((set, get) => ({
   error: null,
   write: async (idea, projectType) => {
     if (get().running) return false;
-    const { whyNotReplace, replaceBrief } = useBriefStore.getState();
+    const { whyNotReplace, replaceBrief } = useBriefStore.getState().ai;
     // Before anything is paid for.
     const reason = whyNotReplace();
     if (reason !== null) {

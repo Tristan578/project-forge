@@ -258,7 +258,7 @@ describe('load_scene', () => {
       'Scene load triggered. Added to the project\'s UI screens and dialogue trees: "Menu". Different versions of the same ones were kept as: "HUD (from the file)". The project had these, and they now show in this scene, too: "Shop".',
     );
     // Loading over an intact current scene must not strand the editor (#10056).
-    expect(store.loadScene).toHaveBeenCalledWith(json, { rejectionStrandsEditor: false, projectSet: 'both' });
+    expect(store.loadScene).toHaveBeenCalledWith(json, { rejectionStrandsEditor: false, projectSet: 'both', isByAssistant: true });
   });
 
   it('returns failure when json parameter is missing', async () => {

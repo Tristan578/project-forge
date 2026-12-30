@@ -643,6 +643,8 @@ export interface LoadSceneOptions {
   projectSet?: SetChoice | 'ignore' | 'own';
   /** The file is this project's recovery copy, so it can be another of its scenes. */
   isRecoveryCopy?: boolean;
+  /** The assistant opens it, which may not replace a game brief with locked parts (#10183). */
+  isByAssistant?: boolean;
 }
 
 /**
@@ -1393,7 +1395,7 @@ export const createSceneSlice: StateCreator<
       plan?.commit();
       if (projectSet === 'own') takeFileSet(json);
       // A recovery copy is this project as it was later. It is deleted after this, so its brief is taken in any case.
-      if (opts?.isRecoveryCopy || (joins && projectSet !== 'project')) takeBriefFromFile(json);
+      if (opts?.isRecoveryCopy || (joins && projectSet !== 'project')) takeBriefFromFile(json, opts?.isByAssistant);
       if (opts?.isRecoveryCopy) adoptOpenScene(json, get().projectId, get().setScenes);
     }
     // Only the editor page opens the project, and only it asks for a deferred load.

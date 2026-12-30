@@ -135,7 +135,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     const { json, turnedOff } = turnOffFileScripts(p.data.json);
     let accepted: boolean;
     try {
-      accepted = ctx.store.loadScene(json, { rejectionStrandsEditor: false, projectSet: p.data.menus ?? 'both' });
+      accepted = ctx.store.loadScene(json, { rejectionStrandsEditor: false, projectSet: p.data.menus ?? 'both', isByAssistant: true });
     } catch (error) {
       // A rejection returns `false`; a THROWN dispatch is re-raised after the
       // store has locked saving (#10079, #10202). "Try again" is the wrong

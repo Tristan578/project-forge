@@ -475,7 +475,7 @@ export const createOrchestratorSlice: StateCreator<
     set({ orchestratorStatus: 'decomposing', ...openingState(opts?.autoApproveGateIds ?? []) });
 
     try {
-      const { replaceBrief, whyNotReplace } = useBriefStore.getState();
+      const { replaceBrief, whyNotReplace } = useBriefStore.getState().ai;
       // Before the design is paid for.
       const reason = whyNotReplace();
       if (reason !== null) throw new Error(reason);

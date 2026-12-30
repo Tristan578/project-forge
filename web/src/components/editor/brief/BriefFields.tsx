@@ -241,7 +241,10 @@ interface ItemsProps<T> {
 /** A list of systems, scenes or entities: one open at a time, with Add and Remove. */
 export function Items<T extends { id?: string | undefined }>({ noun, list, path, items, titleOf, fresh, children }: ItemsProps<T>) {
   const { goTo, idOf, say } = useBriefView();
-  const { addItem, removeItem } = useBriefStore.getState();
+  const { addItem, removeItem, setLocked } = useBriefStore.getState();
+  const locked = useBriefStore((s) => s.brief?.lockedIds) ?? [];
+  // The lock of a scene holds for the entities in it.
+  const byScene = typeof list !== 'string' && locked.includes(list.sceneId);
   const addId = `${idOf(path)}-add`;
   const add = () => {
     const refusal = refusalOf(addItem(list, fresh()));
@@ -260,10 +263,16 @@ export function Items<T extends { id?: string | undefined }>({ noun, list, path,
         {items.map((item, index) => {
           // The store gives every item an id.
           const id = item.id ?? String(index);
+          const isLocked = byScene || locked.includes(id);
           return (
             <li key={id}>
-              <Fold title={titleOf(item)} path={[...path, index]} id={id}>
+              <Fold title={`${titleOf(item)}${isLocked ? ' (locked)' : ''}`} path={[...path, index]} id={id}>
                 {children(item, [...path, index], id)}
+                <Checkbox
+                  label={`Keep the AI from changing this ${noun}${noun === 'scene' ? ' and what is in it' : ''}`}
+                  checked={isLocked} disabled={byScene}
+                  onChange={({ target }) => say(refusalOf(setLocked(id, target.checked)) ?? (target.checked ? 'Locked. You can still change it.' : 'Unlocked.'))}
+                />
                 <Button type="button" variant="ghost" size="sm" onClick={() => remove(item, id)}>
                   <Trash2 size={14} aria-hidden="true" /> Remove {noun}
                 </Button>

@@ -30,6 +30,12 @@ When you ask for a game in the chat, the game becomes the brief of the project i
 
 The assistant in the chat can also read your brief and change one part at a time, for example "make the player faster in the brief" or "add a second scene to the brief". It works under the same rules as you do, and asks before it removes something. Each change is one step of **Undo** in the panel.
 
+### Keeping the AI Away From a Part
+
+Tick **Keep the AI from changing this** on a system, a scene, an entity or an asset. The assistant is then refused when it tries to change or remove it. A lock on a scene also protects what is in it. You can still change a locked part yourself.
+
+While anything is locked, the AI does not write a whole new brief either, and the brief in a scene file that the assistant opens is left out. The message names what to unlock first.
+
 ## Sections
 
 | Section | What goes in it |

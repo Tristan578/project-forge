@@ -91,6 +91,7 @@ export const BRIEF_LIMITS = Object.freeze({
   assets: 100,
   constraints: 50,
   openDecisions: 20,
+  lockedIds: 1000,
   /** What the model may ask about one description. */
   askedDecisions: 5,
   decisionOptions: 8,
@@ -297,6 +298,8 @@ export const zGameBrief = z.object({
   constraints: zBriefContent.shape.constraints.max(BRIEF_LIMITS.constraints),
   completionMode: zBriefContent.shape.completionMode,
   openDecisions: z.array(zOpenDecision).max(BRIEF_LIMITS.openDecisions).optional(),
+  // The systems, scenes, entities and assets that the assistant may not change (#10183).
+  lockedIds: z.array(zItemId).max(BRIEF_LIMITS.lockedIds).optional(),
 }).strict();
 
 export type GameBrief = z.infer<typeof zGameBrief>;

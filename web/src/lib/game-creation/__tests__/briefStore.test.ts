@@ -86,6 +86,7 @@ const CASES: Case[] = [
     expect(brief().feelDirective.pacing).toBe('fast');
     expect(brief().openDecisions).toEqual([]);
   }],
+  ['setLocked', 'a part', () => s().setLocked('sys-camera', true), () => expect(brief()).toEqual({ ...FIXTURE, lockedIds: ['sys-camera'] })],
   ['dismissDecision', 'keeps the brief', () => s().dismissDecision('dec-pace'), () =>
     expect(brief()).toEqual({ ...FIXTURE, openDecisions: [] })],
 ];
@@ -225,5 +226,40 @@ describe('a correction by hand', () => {
       }
       expect(brief().systems.find(({ id }) => id === 'sys-movement'), `seed ${seed}`).toEqual(corrected);
     }
+  });
+});
+
+// The author's lock (#10183). `briefHandlers.test.tsx` tries every command of the assistant on it.
+describe('a locked part', () => {
+  it('is for the author to change, and is locked still', () => {
+    s().setLocked('sys-camera', true);
+    expect(s().updateItem('systems', 'sys-camera', { type: 'orbit' }).ok).toBe(true);
+    expect(brief().lockedIds).toEqual(['sys-camera']);
+    expect(s().setLocked('sys-camera', false).ok).toBe(true);
+    expect(brief().lockedIds).toEqual([]);
+    expect(s().setLocked('sys-gone', true)).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+  });
+
+  it('cannot be locked or unlocked by the assistant', () => {
+    expect(s().ai).not.toHaveProperty('setLocked');
+  });
+
+  it('stops the assistant from putting another brief in its place, which names what is locked', () => {
+    expect(s().ai.whyNotReplace()).toBeNull();
+    for (const id of ['sys-camera', 'scene-yard', 'ent-lantern', 'asset-lantern']) s().setLocked(id, true);
+    const before = s().brief;
+    expect(s().ai.whyNotReplace()).toContain('"follow", "Yard", "Lantern" and 1 more');
+    expect(s().ai.replaceBrief({ ...winFixture, systems: [NEW_SYSTEM] })).toMatchObject({ ok: false, issues: [{ code: 'LOCKED' }] });
+    expect(s().brief).toBe(before);
+    expect(s().whyNotReplace()).toBeNull();
+    expect(s().replaceBrief(winFixture).ok).toBe(true);
+  });
+
+  it('that the author removed stops nothing, and is locked again after Undo', () => {
+    s().setLocked('ent-lantern', true);
+    s().removeItem(YARD, 'ent-lantern');
+    expect(s().ai.whyNotReplace()).toBeNull();
+    s().undo();
+    expect(s().ai.whyNotReplace()).toContain('"Lantern"');
   });
 });
