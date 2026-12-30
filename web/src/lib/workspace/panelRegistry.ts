@@ -337,6 +337,13 @@ export const PANEL_DEFINITIONS: Record<string, PanelDefinition> = {
     minHeight: 200,
     category: 'tools',
   },
+  'game-brief': {
+    id: 'game-brief',
+    title: 'Game Brief',
+    component: 'game-brief',
+    minWidth: 280,
+    minHeight: 200,
+  },
   'gdd-generator': {
     id: 'gdd-generator',
     title: 'GDD Generator',
