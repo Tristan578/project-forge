@@ -37,6 +37,7 @@ fn engine() -> World {
     let mut world = World::new();
     world.init_resource::<Assets<Image>>();
     world.init_resource::<TextureHandleMap>();
+    world.init_resource::<TextureSizes>();
     world.init_resource::<GltfMemoryDir>();
     world
 }
@@ -256,5 +257,40 @@ fn a_texture_goes_to_every_slot_that_reads_it_the_way_it_was_decoded() {
         assert!(textures.assign(images, OTHER_ID, "base_color", &mut material).unwrap_err().contains("not loaded"));
         assert!(textures.assign(images, ID, "sprite", &mut material).unwrap_err().contains("no texture slot"));
         assert!(material.texture_ids().is_empty());
+    }
+}
+
+/// The same file under two ids is decoded once (#10682).
+#[test]
+fn a_file_with_two_ids_has_one_path() {
+    let mut models = GltfMemoryDir::default();
+    let path = models.store(ID, glb());
+    assert_eq!(models.store(OTHER_ID, glb()), path);
+    assert!(models.size_of(&path).is_some());
+    // Another file under the first id: the second one still has the old one.
+    let new = models.store(ID, GLTF.into());
+    assert_ne!(new, path);
+    assert!(models.dir().get_asset(Path::new(&path)).is_some());
+    assert_eq!(models.stored_model(OTHER_ID), Some(&*path));
+    assert_eq!(models.store(OTHER_ID, GLTF.into()), new);
+    assert!(models.dir().get_asset(Path::new(&path)).is_none(), "nothing uses it any more");
+}
+
+#[test]
+fn a_texture_over_the_limit_of_the_scene_is_left_out() {
+    use crate::core::image_inspect::Size;
+    use crate::core::scene_images::{MAX_SCENE_DECODING, MAX_SCENE_PIXELS};
+    let used = [(MAX_SCENE_PIXELS, 0), (0, MAX_SCENE_DECODING)].map(|(pixels, time)| Size { pixels, scanned: 0, time });
+    for used in used {
+        let mut world = engine();
+        world.resource_mut::<TextureHandleMap>().0.insert(OTHER_ID.into(), default());
+        world.resource_mut::<TextureSizes>().0.insert(OTHER_ID.into(), used);
+        let reason = restore(&mut world, request(RestoreKind::Texture, PNG.into())).0.unwrap_err();
+        assert!(reason.contains("too large together"), "{reason}");
+        assert!(!world.resource::<TextureHandleMap>().0.contains_key(ID));
+        // Another project forgets the handles of the one before, and its sizes with them.
+        world.resource_mut::<TextureHandleMap>().0.clear();
+        assert_eq!(restore(&mut world, request(RestoreKind::Texture, PNG.into())).0, Ok(()));
+        assert_eq!(world.resource::<TextureSizes>().0[ID].pixels, 1);
     }
 }

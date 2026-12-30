@@ -336,6 +336,7 @@ pub(super) fn build_full_app() -> App {
         .init_resource::<SceneName>()
         .init_resource::<AssetRegistry>()
         .init_resource::<TextureHandleMap>()
+        .init_resource::<super::scene_images::TextureSizes>()
         .init_resource::<AudioBusConfig>()
         .init_resource::<QualitySettings>()
         .init_resource::<SkyboxHandles>()

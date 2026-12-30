@@ -18,10 +18,11 @@ use super::asset_import_guard::{
     check_texture_payload, gltf_payload_base64, inspect_gltf_base64, inspect_gltf_bytes,
     MAX_GLTF_BASE64_LEN, MAX_TEXTURE_BASE64_LEN,
 };
-use super::asset_manager::{AssetRef, GltfBytesMissing, GltfMemoryDir, TextureHandleMap};
+use super::asset_manager::{AssetRef, GltfBytesMissing, GltfMemoryDir, GltfSourceHandle, TextureHandleMap};
 use super::gltf_file::with_known_image_types;
 use super::image_inspect::inspect_image;
 use super::material::MaterialData;
+use super::scene_images::{SceneImages, Start, TextureSizes, TOO_MUCH};
 use super::sprite::SpriteData;
 
 /// What the bytes are, which also says how to decode them.
@@ -90,9 +91,11 @@ pub fn decode_texture(bytes: &[u8], mime_type: &'static str, is_srgb: bool) -> R
 pub struct AssetStores<'w, 's> {
     images: ResMut<'w, Assets<Image>>,
     texture_handles: ResMut<'w, TextureHandleMap>,
+    texture_sizes: ResMut<'w, TextureSizes>,
     models: ResMut<'w, GltfMemoryDir>,
     materials: Query<'w, 's, &'static mut MaterialData>,
     sprites: Query<'w, 's, &'static mut SpriteData>,
+    shown_models: Query<'w, 's, &'static GltfSourceHandle>,
     waiting_models: Query<'w, 's, (Entity, &'static AssetRef), With<GltfBytesMissing>>,
     commands: Commands<'w, 's>,
 }
@@ -116,7 +119,15 @@ impl AssetStores<'_, '_> {
             RestoreKind::Texture | RestoreKind::DataTexture => {
                 let source = check_texture_payload(&request.data_base64).map_err(|e| e.to_string())?;
                 let is_srgb = request.kind == RestoreKind::Texture;
-                let image = decode_texture(&decode(source.base64)?, source.mime_type, is_srgb)?;
+                let bytes = decode(source.base64)?;
+                let size = inspect_image(&bytes, source.mime_type).map_err(|refusal| refusal.text)?;
+                let shown = self.shown_models.iter().map(|model| (model, true));
+                let mut scene = SceneImages::in_use(&self.texture_handles, &self.texture_sizes, &self.models, shown);
+                if scene.start(&request.asset_id, size) == Start::TooMuch {
+                    return Err(TOO_MUCH.to_string());
+                }
+                let image = decode_texture(&bytes, source.mime_type, is_srgb)?;
+                self.texture_sizes.0.insert(request.asset_id.clone(), size);
                 self.restore_texture(&request.asset_id, image);
             }
         }

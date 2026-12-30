@@ -23,7 +23,7 @@ impl Inspector<'_> {
     pub(super) fn animations(&mut self) -> Check {
         // Only what the parser knows can be loaded; an extension may be the reason.
         let names = self.names;
-        let unknown = || match names.blame() {
+        let unknown = || match names.blame::<()>() {
             Err(refusal) if refusal.code == "extension" => Err(refusal),
             _ => damaged("animation", "an animation does not match what it moves"),
         };

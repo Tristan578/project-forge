@@ -7,9 +7,11 @@ import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
 import { settlePlacement } from '@/lib/engine/placement';
 import { modelUnusable } from '@/lib/assets/projectAssets';
-import { showInfo, showPersistentError } from '@/lib/toast';
+import { dismissToast, showInfo, showLoading, showPersistentError } from '@/lib/toast';
 import { modelLoadFailureMessage, textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
+
+const MODELS_LOADING_TOAST = 'models-loading';
 
 export function handleMaterialEvent(
   type: string,
@@ -101,6 +103,14 @@ export function handleMaterialEvent(
 
     case 'MODEL_SHOWN': {
       settlePlacement(castPayload<{ assetId: string }>(data).assetId);
+      return true;
+    }
+
+    // Decoding stops the page, so the engine says this first, and again after each model (#10682).
+    case 'MODELS_LOADING': {
+      const { left } = castPayload<{ left: number }>(data);
+      if (left === 0) dismissToast(MODELS_LOADING_TOAST);
+      else showLoading(`Loading ${left === 1 ? '1 model' : `${left} models`}. The editor can stand still for some seconds.`, { id: MODELS_LOADING_TOAST });
       return true;
     }
 

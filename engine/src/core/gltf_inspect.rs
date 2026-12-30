@@ -20,7 +20,7 @@ use gltf::json::mesh::{Mode, Primitive, Semantic};
 use gltf::json::validation::Checked;
 use gltf::json::{Accessor, Extras, Index, Root};
 
-use super::image_inspect::{refuse, size_of, work_of, Refusal, Work, MAX_DECODING, MAX_IMAGE_BYTES, MAX_SCANNED};
+use super::image_inspect::{refuse, size_of, work_of, Refusal, Size, Work, MAX_DECODING, MAX_IMAGE_BYTES, MAX_SCANNED};
 use super::scene_file::MAX_SCENE_ENTITIES;
 
 // `docs/features/asset-pipeline.md` names these limits too.
@@ -57,6 +57,11 @@ fn not_gltf<T>() -> Result<T, Refusal> {
 /// `bytes` is a whole GLB or JSON glTF file, whose JSON has passed
 /// `gltf_file::check_json_size`.
 pub fn inspect(bytes: &[u8]) -> Check {
+    size_of_images(bytes).map(|_| ())
+}
+
+/// The same check, and what the images of the model take together.
+pub fn size_of_images(bytes: &[u8]) -> Result<Size, Refusal> {
     let (json, binary) = if bytes.starts_with(b"glTF") {
         let glb = gltf::Glb::from_slice(bytes)
             .or_else(|_| damaged("file_size", "a part of the file is missing"))?;
@@ -98,7 +103,7 @@ struct ExtensionNames {
 impl ExtensionNames {
     /// The reason for a file that the parser refuses. An extension can change what the rest
     /// of the file means, and exporting the same again would not help.
-    fn blame(&self) -> Check {
+    fn blame<T>(&self) -> Result<T, Refusal> {
         let advice = |name: &str| {
             Some(match name {
                 "EXT_texture_webp" | "EXT_texture_avif" | "MSFT_texture_dds" => "Use PNG or JPEG textures, and export it again",
@@ -205,7 +210,7 @@ struct Inspector<'a> {
 }
 
 impl Inspector<'_> {
-    fn run(&mut self) -> Check {
+    fn run(&mut self) -> Result<Size, Refusal> {
         let root = self.root;
         for (count, what) in [
             (root.nodes.len(), "nodes"),
@@ -225,11 +230,12 @@ impl Inspector<'_> {
             }
         }
         self.views_and_accessors()?;
-        self.textures()?;
+        let images = self.textures()?;
         self.meshes()?;
         self.skins()?;
         self.scenes()?;
-        self.animations()
+        self.animations()?;
+        Ok(images)
     }
 
     /// Count data that the loader copies.
@@ -298,7 +304,7 @@ impl Inspector<'_> {
     /// `load_image` cuts an image out of the data without a check, and decodes it without a
     /// limit, once for each texture. An image that no texture uses is never decoded, so it is
     /// not looked at.
-    fn textures(&self) -> Check {
+    fn textures(&self) -> Result<Size, Refusal> {
         let mut images = HashMap::new();
         for texture in &self.root.textures {
             let index = texture.source.value();
@@ -363,7 +369,7 @@ impl Inspector<'_> {
         if scanned > MAX_SCANNED || time > MAX_DECODING {
             return too_slow();
         }
-        Ok(())
+        Ok(Size { pixels, scanned, time })
     }
 
     /// The bytes of an image, and their type.
