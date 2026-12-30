@@ -13,6 +13,25 @@ const DEAD_ZONE = 0.12;
 /** A direction counts within 67.5 degrees of it, so that there are eight. */
 const DIAGONAL = Math.sin(Math.PI / 8);
 
+/** Between the controls and the HUD, in pixels. */
+const HUD_GAP = 8;
+/** Scripts change the HUD at any time, and a phone is turned. */
+const LOOK_AT_HUD_MS = 250;
+/** The game's HUD, and the messages of ours that go away by themselves or stay. */
+const HUD = '#hud > div, #ui [role="group"] > div > *, #notice, #no-scripts';
+
+type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+
+/** How far up `box` has to go to be clear of `others`, or 0 when there is no room below `ceiling`. */
+export function liftOver(box: Box, others: readonly Box[], ceiling: number): number {
+  let lift = 0;
+  // From the lowest up, so that what it was lifted over stays below it.
+  for (const { left, right, top, bottom } of [...others].sort((a, b) => b.top - a.top)) {
+    if (left < box.right && right > box.left && top < box.bottom - lift && bottom > box.top - lift) lift = box.bottom - top + HUD_GAP;
+  }
+  return box.top - lift < ceiling ? 0 : lift;
+}
+
 export interface TouchControlsHost {
   root: HTMLElement;
   /** What the engine draws on, and gets its keys from. */
@@ -27,6 +46,7 @@ export function createTouchControls({ root, game, layout, session }: TouchContro
   const holders = new Map<string, number>();
   /** Lets go of each control. */
   const releases: (() => void)[] = [];
+  let looking: ReturnType<typeof setInterval> | undefined;
   let isTouch = window.matchMedia('(pointer: coarse)').matches;
 
   const send = ({ type, value }: TouchKey, isDown: boolean) => {
@@ -116,11 +136,32 @@ export function createTouchControls({ root, game, layout, session }: TouchContro
     }
   }
 
+  const groups = ([...root.children] as HTMLElement[]).map((element) => ({ element, lift: 0 }));
+  /** Move the controls up to where the HUD leaves room. What is drawn all over the game is no reason. */
+  const keepClear = () => {
+    // Not from under a finger.
+    if (root.querySelector('.held')) return;
+    const area = root.getBoundingClientRect();
+    const hud = [...document.querySelectorAll(HUD)].map((element) => element.getBoundingClientRect())
+      .filter(({ width, height }) => width > 0 && height > 0 && (width < area.width / 2 || height < area.height / 2));
+    for (const group of groups) {
+      const { left, right, top, bottom } = group.element.getBoundingClientRect();
+      group.lift = liftOver({ left, right, top: top + group.lift, bottom: bottom + group.lift }, hud, area.top);
+      group.element.style.transform = `translateY(${-group.lift}px)`;
+    }
+  };
+
   const update = () => {
     const ui = session.ui();
     // A menu has the keys and taps while it is open.
     root.hidden = !isTouch || ui === null || ui.screens.open().some(({ blockInput }) => blockInput);
-    if (root.hidden) for (const release of releases) release();
+    if (!root.hidden) {
+      looking ??= setInterval(keepClear, LOOK_AT_HUD_MS);
+      return;
+    }
+    clearInterval(looking);
+    looking = undefined;
+    for (const release of releases) release();
   };
   /** A laptop with a touch screen shows them once it is touched. */
   const onTouch = (event: PointerEvent) => {
@@ -135,6 +176,7 @@ export function createTouchControls({ root, game, layout, session }: TouchContro
   return () => {
     window.removeEventListener('pointerdown', onTouch, true);
     stopFollowing();
+    clearInterval(looking);
     for (const release of releases) release();
     root.replaceChildren();
     root.hidden = true;
