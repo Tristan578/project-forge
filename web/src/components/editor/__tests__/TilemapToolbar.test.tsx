@@ -18,6 +18,7 @@ vi.mock('lucide-react', () => ({
   PaintBucket: (props: Record<string, unknown>) => <span data-testid="paint-bucket-icon" {...props} />,
   Square: (props: Record<string, unknown>) => <span data-testid="square-icon" {...props} />,
   Pipette: (props: Record<string, unknown>) => <span data-testid="pipette-icon" {...props} />,
+  Mountain: (props: Record<string, unknown>) => <span data-testid="mountain-icon" {...props} />,
 }));
 
 const baseTilemapData = {

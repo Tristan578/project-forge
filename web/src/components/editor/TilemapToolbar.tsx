@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useId } from 'react';
-import { Paintbrush, Eraser, PaintBucket, Square, Pipette } from 'lucide-react';
+import { Paintbrush, Eraser, PaintBucket, Square, Pipette, Mountain } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
+import { TerrainBrush } from './TerrainBrush';
 
-type TilemapTool = 'paint' | 'erase' | 'fill' | 'rectangle' | 'picker';
+type TilemapTool = 'paint' | 'erase' | 'fill' | 'rectangle' | 'picker' | 'terrain';
 
 export function TilemapToolbar() {
   // useId, not literal ids: the panel can mount more than once, and a
@@ -34,10 +35,11 @@ export function TilemapToolbar() {
     { id: 'fill', icon: PaintBucket, label: 'Fill (G)' },
     { id: 'rectangle', icon: Square, label: 'Rectangle (R)' },
     { id: 'picker', icon: Pipette, label: 'Tile Picker (Alt+Click)' },
+    { id: 'terrain', icon: Mountain, label: 'Terrain' },
   ];
 
   return (
-    <div className="flex items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-2">
+    <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-2">
       {/* Tool buttons */}
       <div className="flex items-center gap-1">
         {tools.map((tool) => {
@@ -79,6 +81,8 @@ export function TilemapToolbar() {
           ))}
         </select>
       </div>
+
+      {activeTool === 'terrain' && <TerrainBrush />}
     </div>
   );
 }

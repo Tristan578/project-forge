@@ -9,6 +9,7 @@ import { TILE_COLLISION_SHAPES } from '@/stores/slices/types';
 import type { CollisionShape } from '@/stores/slices/types';
 import { resizeTilemap } from '@/lib/tilemap/resizeTilemap';
 import { AutotileRuleSets } from './AutotileRuleSets';
+import { TerrainBrush } from './TerrainBrush';
 import { getCollisionShapeFromLayers, isCollisionShape } from '@/lib/tilemap/collisionShapes';
 
 interface _TilemapLayer {
@@ -347,6 +348,7 @@ export function TilemapInspector() {
             }))}
           />
           <AutotileRuleSets />
+          <TerrainBrush />
         </div>
 
         {/* Stored shape authoring; runtime collider generation remains unavailable. */}

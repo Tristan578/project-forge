@@ -79,6 +79,7 @@ Manual verification checklist for user-facing features. Run these after major ch
 ### Tilemaps
 - [ ] Create tilemap → select tile from palette → paint tiles
 - [ ] Use fill tool → verify flood fill works
+- [ ] In the Tilemap inspector make a terrain, give it tiles, paint a region → edges and corners join; one Undo takes the whole region back
 - [ ] Add second layer → paint on layer 2 → verify layering
 
 ### Tile collision-shape authoring
