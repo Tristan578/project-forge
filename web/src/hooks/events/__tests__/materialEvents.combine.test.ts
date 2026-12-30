@@ -69,7 +69,7 @@ describe('a merge or a cut that is refused or done', () => {
     expect(dismissToast).toHaveBeenCalledWith('mesh-operation-refused');
   });
 
-  // #10760: the tab does not answer during a detailed cut.
+  // #10760: a detailed cut takes seconds.
   it.each([
     ['CSG_COMPLETED', { entityId: 'r', name: 'Cut', operation: 'union' }],
     ['CSG_ERROR', { message }],

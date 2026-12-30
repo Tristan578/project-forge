@@ -33,8 +33,8 @@ export function nameLeftOut(names: string[], count = names.length): string {
   return shown.join(', ') + (more > 0 ? ` and ${more} more` : '');
 }
 
-/** Long, because one cut of two detailed shapes can take the engine seconds. */
-export const MESH_OPERATION_TIMEOUT_MS = 10_000;
+/** Long, because the engine does a cut of two detailed shapes in the pauses between its pictures. */
+export const MESH_OPERATION_TIMEOUT_MS = 30_000;
 
 const waiting = new Map<string, (answer: MeshOperationAnswer) => void>();
 

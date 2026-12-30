@@ -79,7 +79,10 @@ pub fn empty_result(operation: CsgOperation, a: &str, b: &str) -> String {
 /// The game started while a cut waited for its message.
 pub const GAME_STARTED: &str = "The game started first, so nothing was changed. Stop the game and try again.";
 
-/// Before a cut that blocks the tab. See `core::slow_cut`.
+/// An original was moved or changed while the cut was done. See `core::slow_cut`.
+pub const CHANGED: &str = "One of the two objects was changed during the cut, so nothing was done. Try again.";
+
+/// Before a cut that takes long. See `core::slow_cut`.
 pub fn working(operation: CsgOperation, a: &str, b: &str) -> String {
     let (a, b) = (short(a), short(b));
     let what = match operation {
@@ -87,7 +90,7 @@ pub fn working(operation: CsgOperation, a: &str, b: &str) -> String {
         CsgOperation::Subtract => format!("Cutting \"{b}\" out of \"{a}\"."),
         CsgOperation::Intersect => format!("Keeping what \"{a}\" and \"{b}\" have in common."),
     };
-    format!("{what} This can take several seconds, and the editor does not answer until it is done.")
+    format!("{what} This can take several seconds. You can go on, but leave these two objects as they are.")
 }
 
 pub fn too_detailed(a: &str, b: &str, reason: &TooDetailed) -> String {
@@ -138,7 +141,7 @@ mod tests {
         assert_eq!(empty_result(Intersect, "Box", "Wall"), "\"Box\" and \"Wall\" do not overlap, so they have no part in common.");
         assert_eq!(
             working(Subtract, "Box", "Ball"),
-            "Cutting \"Ball\" out of \"Box\". This can take several seconds, and the editor does not answer until it is done.",
+            "Cutting \"Ball\" out of \"Box\". This can take several seconds. You can go on, but leave these two objects as they are.",
         );
         let message = too_detailed("Hill", "Ball", &TooDetailed::Faces { faces: 5000, limit: 4000 });
         assert!(message.starts_with("\"Hill\" and \"Ball\" are too detailed for this: 5000 faces meet, and the limit is 4000. Use"));

@@ -297,9 +297,9 @@ test('turned and mirrored shapes are as bright from outside as a cylinder @engin
   expect(await bright('Merged') / cylinder, 'merged with a mirrored part').toBeGreaterThan(0.85);
 });
 
-// #10760. The cut runs on the thread that draws, so what is not on the screen before it
-// starts is not seen until it is over. Only the real engine takes that long.
-test('a detailed union says so on the screen before it starts @engine-smoke', async ({ page, editor }, testInfo) => {
+// #10760. The cut runs on the thread that draws, a part of it in each frame. Only the real
+// engine takes that long.
+test('a detailed union says so on the screen, and the editor goes on meanwhile @engine-smoke', async ({ page, editor }, testInfo) => {
   await editor.load();
   await page.evaluate(() => {
     const { spawnEntity } = (window.__EDITOR_STORE as Store).getState();
@@ -363,11 +363,15 @@ test('a detailed union says so on the screen before it starts @engine-smoke', as
   await expect.poll(() => seen.evaluate(({ done }) => done), { timeout: E2E_TIMEOUT_WASM_MS }).toBeGreaterThan(0);
 
   const { frames, done } = await seen.jsonValue();
-  const last = frames.filter(({ at }) => at < done).at(-1)!;
-  const seconds = ((done - last.at) / 1000).toFixed(1);
-  testInfo.annotations.push({ type: 'blocked', description: `The tab did not answer for ${seconds} s` });
-  console.log(`The union of two large balls kept the tab from answering for ${seconds} s`);
-  expect(last.readable, 'the last frame before the work did not show the message').toBe(true);
+  const during = frames.filter(({ at, readable }) => readable && at < done).map(({ at }) => at);
+  const gaps = [...during, done].slice(1).map((at, i) => at - during[i]);
+  const seconds = ((done - during[0]) / 1000).toFixed(1);
+  const longest = Math.round(Math.max(...gaps));
+  testInfo.annotations.push({ type: 'cut', description: `${seconds} s, at most ${longest} ms between two frames` });
+  console.log(`The union of two large balls took ${seconds} s, with at most ${longest} ms between two frames`);
+  // The work alone took 3.2 to 4.6 s here when it was done in one frame.
+  expect(during.length, 'the message was not on the screen during the work').toBeGreaterThan(20);
+  expect(longest, 'the tab did not answer during the work').toBeLessThan(1_500);
   await expect(page.getByText('Uniting "Moon" and "Sun"', { exact: false })).toHaveCount(0, soon);
   await expect.poll(() => parents(page), soon).toMatchObject({ 'Union Result': null });
 });

@@ -11,7 +11,7 @@ import { textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
 
 /** One toast for the last refusal. It stays, because it says what to do. */
 const MESH_REFUSAL_TOAST = 'mesh-operation-refused';
-/** Up while a cut blocks the tab (#10760). */
+/** Up while the engine does a slow cut (#10760). */
 const MESH_WORK_TOAST = 'mesh-operation-works';
 
 export function handleMaterialEvent(
@@ -72,8 +72,7 @@ export function handleMaterialEvent(
       return true;
     }
 
-    // The engine waits a moment after this, so that the message is on the screen before a cut
-    // that blocks the tab.
+    // A slow cut starts. The engine does it over many frames, so the editor goes on.
     case 'CSG_STARTED': {
       const payload = castPayload<{ message: string }>(data);
       console.log(`CSG started: ${payload.message}`);
