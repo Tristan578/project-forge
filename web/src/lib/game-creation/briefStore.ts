@@ -37,6 +37,8 @@ export interface BriefSlice {
   /** Starts a brief: an empty one, or one from a design. */
   createBrief: (design?: unknown) => BriefEditResult;
   replaceBrief: (next: unknown) => BriefEditResult;
+  /** Why no other brief can take the place of this one, or `null`. To ask before a design is paid for. */
+  whyNotReplace: () => string | null;
   deleteBrief: () => void;
   setFields: (fields: BriefFields) => BriefEditResult;
   setFeel: (feel: Partial<GameBrief['feelDirective']>) => BriefEditResult;
@@ -74,9 +76,8 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
     set((s) => ({ ...showing(next), past: [...s.past, s.brief].slice(-HISTORY_LIMIT), future: [] }));
 
   const commit = (draft: unknown): BriefEditResult => {
-    if (get().unreadable !== null) {
-      return { ok: false, issues: [staleEdit([], 'the stored brief could not be read, and a change would replace it').issue] };
-    }
+    const reason = get().whyNotReplace();
+    if (reason !== null) return { ok: false, issues: [staleEdit([], reason).issue] };
     const { brief, issues } = validateBrief(draft);
     if (!brief) return { ok: false, issues };
     const next = withItemIds(brief);
@@ -100,6 +101,8 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
 
     createBrief: (design = emptyBrief()) => commit(design),
     replaceBrief: commit,
+    whyNotReplace: () => (get().unreadable === null ? null
+      : 'The stored game brief could not be read, and this would replace it. Decide about it in the Game Brief panel first.'),
     deleteBrief: () => {
       if (get().brief) record(null);
     },

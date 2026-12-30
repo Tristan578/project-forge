@@ -20,6 +20,8 @@ import type {
 } from '@/lib/game-creation/types';
 import type { ProjectType } from './types';
 import { validateBrief, type BriefIssue } from '@/lib/game-creation/briefSchema';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
+import { requestDesign } from '@/lib/game-creation/requestDesign';
 import { buildPlan } from '@/lib/game-creation/planBuilder';
 import { runPipeline } from '@/lib/game-creation/pipelineRunner';
 import type { PipelineCallbacks } from '@/lib/game-creation/pipelineRunner';
@@ -224,6 +226,17 @@ async function planFor(gdd: OrchestratorGDD) {
     currentStepIndex: 0,
   };
 }
+
+/** Lists what the brief leaves open. The plan has the best guess at those places. */
+function withDecisions(planned: Awaited<ReturnType<typeof planFor>>, issues: ReadonlyArray<Pick<BriefIssue, 'message' | 'severity'>>) {
+  const decisions = issues.filter(({ severity }) => severity === 'decision').map(({ message }) => message);
+  // On the plan as well: a run clears the warnings when it starts, and adds the plan's own at its end.
+  if (decisions.length > 0) planned.currentPlan.warnings = [...(planned.currentPlan.warnings ?? []), ...decisions];
+  return { ...planned, orchestratorWarnings: decisions.map((message) => ({ message })) };
+}
+
+/** Changes when another project is opened. The editor's store has it beside this slice. */
+const projectNow = (get: () => OrchestratorSlice) => (get() as OrchestratorSlice & { projectRevision?: number }).projectRevision;
 
 /**
  * Find a step's index by id, tolerating the same hole/`null` slots
@@ -457,34 +470,34 @@ export const createOrchestratorSlice: StateCreator<
   startDecomposition: async (prompt, projectType, opts) => {
     // Create abort controller so cancelPipeline can stop in-flight fetches
     _abortController = new AbortController();
+    const { signal } = _abortController;
 
     set({ orchestratorStatus: 'decomposing', ...openingState(opts?.autoApproveGateIds ?? []) });
 
     try {
-      const res = await fetch('/api/game/decompose', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, projectType }),
-        signal: _abortController.signal,
-      });
-
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: 'Unknown error' }));
-        // `message` before `error`: /api/game/decompose sends a machine code in
-        // `error` (e.g. 'decomposition_failed', 'validation_error') and the
-        // human-readable text in `message` — picking `error` first showed users
-        // the code itself. Falls back to `error` for the one response shape
-        // that has no `message` (the ApiKeyError branch, where `error` IS the
-        // human-readable text), then to the generic status-code string.
-        throw new Error(body.message ?? body.error ?? `Decomposition failed (${res.status})`);
+      const { replaceBrief, whyNotReplace } = useBriefStore.getState();
+      // Before the design is paid for.
+      const reason = whyNotReplace();
+      if (reason !== null) throw new Error(reason);
+      const project = projectNow(get);
+      const design = await requestDesign(prompt, projectType, signal);
+      // Cancelled, or another project was opened: this design is not for its brief.
+      if (signal.aborted) return;
+      if (projectNow(get) !== project) {
+        set({ orchestratorStatus: 'cancelled' });
+        return;
       }
 
-      const { gdd } = await res.json();
+      // The design becomes the project's brief, as one step of undo, and the plan is made from
+      // exactly that brief. So what is built is what the creator can read and change.
+      const { ok, issues } = replaceBrief(design);
+      if (!ok) throw new Error(`The design could not be used: ${issues[0]?.message ?? 'it is not a brief'}`);
+      const brief = useBriefStore.getState().brief!;
 
       // Build plan client-side
       set({ orchestratorStatus: 'planning' });
 
-      const planned = await planFor(gdd);
+      const planned = withDecisions(await planFor(brief), issues);
 
       // If cancelled during decomposition, don't override status
       if (get().orchestratorStatus === 'cancelled') return;
@@ -516,12 +529,9 @@ export const createOrchestratorSlice: StateCreator<
 
     set({ orchestratorStatus: 'planning', ...openingState(autoApproveGateIds) });
     try {
-      const planned = await planFor(snapshot);
+      const planned = withDecisions(await planFor(snapshot), issues);
       if (get().orchestratorStatus === 'cancelled') return [];
-      // On the plan as well: a run clears the warnings when it starts, and adds the plan's own at its end.
-      const decisions = issues.map(({ message }) => message);
-      if (decisions.length > 0) planned.currentPlan.warnings = [...(planned.currentPlan.warnings ?? []), ...decisions];
-      set({ ...planned, orchestratorWarnings: decisions.map((message) => ({ message })) });
+      set(planned);
     } catch (err) {
       set({ orchestratorStatus: 'failed', orchestratorError: err instanceof Error ? err.message : String(err) });
     }

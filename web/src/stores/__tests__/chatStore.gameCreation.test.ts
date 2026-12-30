@@ -21,6 +21,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useChatStore } from '../chatStore';
 import { useEditorStore } from '../editorStore';
 import { useWorkspaceStore } from '../workspaceStore';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
+import winFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
 import { mockSSEResponse, makeChatSSEEvents } from '@/test/utils/streamingTestUtils';
 
 const startDecomposition = vi.fn<(prompt: string, projectType: string) => Promise<void>>();
@@ -102,6 +104,21 @@ describe('chatStore — game-creation routing', () => {
 
     expect(startDecomposition).not.toHaveBeenCalled();
     expect(global.fetch).toHaveBeenCalled();
+  });
+
+  it('puts the game in the brief of the project, and plans exactly that brief (idea.FR-1.OP-02)', async () => {
+    restoreEditor();
+    useBriefStore.getState().hydrate(undefined);
+    global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ gdd: winFixture })));
+
+    await useChatStore.getState().sendMessage('make me a game about a yard');
+
+    expect(global.fetch).toHaveBeenCalledExactlyOnceWith('/api/game/decompose', expect.anything());
+    const { currentPlan, orchestratorStatus } = useEditorStore.getState();
+    expect(orchestratorStatus).toBe('awaiting_approval');
+    expect(useBriefStore.getState().brief?.title).toBe(winFixture.title);
+    expect(currentPlan?.gdd).toEqual(useBriefStore.getState().brief);
+    useEditorStore.getState().cancelPipeline();
   });
 
   it('surfaces a decomposition failure as a chat error rather than throwing', async () => {

@@ -3,6 +3,7 @@ vi.mock('server-only', () => ({}));
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiMiddleware } from '@/lib/api/middleware';
+import { validateBrief } from '@/lib/game-creation/briefSchema';
 import { decomposeIntoSystems } from '@/lib/game-creation/decomposer';
 import { resolveApiKey, ApiKeyError } from '@/lib/keys/resolver';
 import { refundTokens } from '@/lib/tokens/service';
@@ -124,6 +125,18 @@ describe('POST /api/game/decompose', () => {
     const body = await res.json();
     expect(body.gdd).toBeDefined();
     expect(body.gdd.title).toBe('Test Game');
+  });
+
+  // What the brief panel and the chat do with the answer (idea.FR-1.OP-02, #10180).
+  it('answers with a design that is a brief, with its open questions', async () => {
+    const openDecisions = [{ id: 'd1', path: 'completionMode', question: 'Can it be won?', options: ['win', 'sandbox'] }];
+    mockMiddlewareSuccess();
+    vi.mocked(decomposeIntoSystems).mockResolvedValue({ ...MOCK_GDD, openDecisions } as never);
+    const { POST } = await import('./route');
+    const { gdd } = await (await POST(makeReq({ prompt: 'A game.', projectType: '3d' }))).json();
+    const { brief, issues } = validateBrief(gdd);
+    expect(brief?.openDecisions).toEqual(openDecisions);
+    expect(issues.map(({ code }) => code)).toContain('OPEN_DECISION');
   });
 
   it('calls decomposeIntoSystems with correct args', async () => {

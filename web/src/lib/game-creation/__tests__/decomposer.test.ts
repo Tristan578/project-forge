@@ -918,3 +918,76 @@ describe('decomposeIntoSystems — the AI gate is the build-blocking subset', ()
     expect(generateDecomposition).toHaveBeenCalledTimes(3);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Open decisions (idea.FR-1.OP-02, #10180)
+// ---------------------------------------------------------------------------
+
+describe('decomposeIntoSystems — open decisions', () => {
+  const GENRE_PATTERN = /\b(platformer|rpg|shooter|racing|puzzle|roguelike|metroidvania|fps|mmorpg|rts|moba)\b/i;
+  const ASKED = { path: 'feelDirective.pacing', question: 'Should it be quick or calm?', options: ['medium', 'slow', 'fast'] };
+
+  it('a description of two words gives a brief that asks, and names no genre', async () => {
+    const { id: _id, description, projectType, ...content } = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../__fixtures__/vague-prompt.json'), 'utf8'),
+    ) as { id: string; description: string; projectType: '2d' };
+    generateDecomposition.mockResolvedValue({ ...content, openDecisions: [ASKED] });
+    const { brief, issues } = validateBrief(await decomposeIntoSystems(description, projectType));
+    expect(brief?.openDecisions).toEqual([{ ...ASKED, id: expect.any(String) as string }]);
+    expect(issues).toEqual([expect.objectContaining({ code: 'OPEN_DECISION', severity: 'decision' })]);
+    expect(JSON.stringify(brief)).not.toMatch(GENRE_PATTERN);
+  });
+
+  it('leaves the field off when nothing is open', async () => {
+    generateDecomposition.mockResolvedValue(makeValidDecomposition({ openDecisions: [] }));
+    expect(await decomposeIntoSystems('a game', '3d')).not.toHaveProperty('openDecisions');
+  });
+
+  it('drops a question that is unsafe, has an unsafe answer, or is about no field', async () => {
+    sanitizePrompt.mockImplementation((text: string) => ({ safe: !text.includes('evil'), filtered: text }));
+    generateDecomposition.mockResolvedValue(makeValidDecomposition({
+      openDecisions: [{ ...ASKED, question: 'evil?' }, { ...ASKED, options: ['slow', 'evil'] }, { ...ASKED, path: 'a b' }, ASKED],
+    }));
+    expect((await decomposeIntoSystems('a game', '3d')).openDecisions).toEqual([{ ...ASKED, id: expect.any(String) as string }]);
+  });
+
+  it('asks again when the model asks too much', async () => {
+    generateDecomposition.mockResolvedValue(makeValidDecomposition({ openDecisions: Array(6).fill(ASKED) }));
+    await expect(decomposeIntoSystems('a game', '3d')).rejects.toThrow('openDecisions');
+    expect(generateDecomposition).toHaveBeenCalledTimes(3);
+  });
+
+  it('tells the model when to ask, how many times, and never with a genre', async () => {
+    generateDecomposition.mockResolvedValue(makeValidDecomposition());
+    await decomposeIntoSystems('a game', '3d');
+    const prompt = generateDecomposition.mock.calls[0][1] as string;
+    const rule = prompt.split('\n').find((line) => line.startsWith('12. "openDecisions"'))!;
+    expect(rule).toContain('at most 5');
+    expect(rule).toContain('that only its author can decide');
+    expect(rule).toContain('never offer a genre label');
+    expect(prompt).toContain('"openDecisions": [{ "path"');
+  });
+
+  // Limits that only the brief has. The editor would refuse the design after it was paid for.
+  it.each([
+    ['51 constraints', { constraints: Array.from({ length: 51 }, (_, i) => `rule ${i}`) }],
+    ['17 dependsOn', { systems: [{ category: 'camera', type: 'follow', config: {}, priority: 'core', dependsOn: Array.from({ length: 17 }, () => 'world') }] }],
+  ])('asks again for a design with %s, and gives up with an error', async (_what, tooBig) => {
+    generateDecomposition.mockResolvedValueOnce(makeValidDecomposition(tooBig)).mockResolvedValueOnce(makeValidDecomposition());
+    expect(validateBrief(await decomposeIntoSystems('a game', '3d')).brief).not.toBeNull();
+    expect(generateDecomposition).toHaveBeenCalledTimes(2);
+    expect(generateDecomposition.mock.calls[0][1]).toContain('at most 200 systems, 16 "dependsOn" per system');
+    // The route refunds what throws.
+    generateDecomposition.mockResolvedValue(makeValidDecomposition(tooBig));
+    await expect(decomposeIntoSystems('a game', '3d')).rejects.toThrow('LIMIT_EXCEEDED');
+  });
+
+  // A brief needs a word here (`zGameBrief`). An empty one would have it refused as a whole.
+  it('gives a transition with an unsafe trigger another one', async () => {
+    sanitizePrompt.mockImplementation((text: string) => ({ safe: text !== 'player dies', filtered: text }));
+    generateDecomposition.mockResolvedValue(makeValidDecomposition());
+    const design = await decomposeIntoSystems('a game', '3d');
+    expect(design.scenes[0].transitions).toEqual([{ to: 'Game Over', trigger: 'reach the exit' }]);
+    expect(validateBrief(design).brief).not.toBeNull();
+  });
+});

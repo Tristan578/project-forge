@@ -92,7 +92,7 @@ const CASES: Case[] = [
 
 /** What does not change a brief: going through the history, and opening and saving it. */
 const NO_CHANGE = [
-  'undo', 'redo', 'canUndo', 'canRedo', 'hydrate', 'serialize', 'editedSinceLoad', 'markSaved', 'discardUnreadable',
+  'undo', 'redo', 'canUndo', 'canRedo', 'hydrate', 'serialize', 'editedSinceLoad', 'markSaved', 'discardUnreadable', 'whyNotReplace',
 ];
 
 describe('each change (idea.FR-1.OP-01)', () => {

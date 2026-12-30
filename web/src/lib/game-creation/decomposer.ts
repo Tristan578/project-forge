@@ -33,8 +33,8 @@ import { COMPLETION_MODES, COMPLETION_MODE_INFO } from '@/lib/playMode/completio
 // `zBriefOutput` is not expressible in JSON Schema — the provider would
 // silently drop it. The split is deliberate: the provider enforces the
 // shape, the re-validation below enforces the invariants.
-import { briefCodeOf, zBriefContent, zBriefOutput } from './briefSchema';
-import type { BriefOutput } from './briefSchema';
+import { BRIEF_LIMITS, briefCodeOf, validateBrief, zBriefContent, zBriefOutput } from './briefSchema';
+import type { BriefOutput, OpenDecision } from './briefSchema';
 
 // ---------------------------------------------------------------------------
 // Prompt vocabulary
@@ -76,6 +76,8 @@ ${behaviorPromptLines().join('\n')}
 11. "completionMode" is OPTIONAL and says how the game is complete. When present it must be EXACTLY one of ${COMPLETION_MODES.map(m => `"${m}"`).join(', ')}:
 ${COMPLETION_MODES.map(m => `   - "${m}": ${COMPLETION_MODE_INFO[m].description}`).join('\n')}
 11b. Set it only when the description says so -- a sandbox or toy, an endless or survival game, a story to explore. Omit it for a game with a goal to reach; an omitted completionMode means "win". Never pick a mode from entity names.
+12. "openDecisions" is OPTIONAL, at most ${BRIEF_LIMITS.askedDecisions}. When the description leaves open something that changes the game and that only its author can decide, still fill the field with your best guess, AND add an entry: "path" is that field, which must hold text, in dotted form (such as "completionMode", "feelDirective.pacing" or "systems.0.type"); "question" asks the author in one plain sentence; "options" are 2 to 4 values that the field can hold, your guess first. A description of a few words leaves something open. Never ask about what the description says, and never offer a genre label.
+13. A bigger design is refused as a whole: at most ${BRIEF_LIMITS.systems} systems, ${BRIEF_LIMITS.dependsOn} "dependsOn" per system, ${BRIEF_LIMITS.scenes} scenes, ${BRIEF_LIMITS.entitiesPerScene} entities and ${BRIEF_LIMITS.transitionsPerScene} transitions per scene, ${BRIEF_LIMITS.assets} assets and ${BRIEF_LIMITS.constraints} constraints.
 
 ## Output Format
 Respond with ONLY valid JSON matching this exact structure (no markdown, no explanation):
@@ -88,7 +90,8 @@ Respond with ONLY valid JSON matching this exact structure (no markdown, no expl
   "styleDirective": "string",
   "feelDirective": { "mood": "string", "pacing": "slow|medium|fast", "weight": "floaty|light|medium|heavy|weighty", "referenceGames": ["string"], "oneLiner": "string" },
   "constraints": ["string"],
-  "completionMode": "${COMPLETION_MODES.join('|')} (optional)"
+  "completionMode": "${COMPLETION_MODES.join('|')} (optional)",
+  "openDecisions": [{ "path": "feelDirective.pacing", "question": "string", "options": ["slow", "fast"] }]
 }`;
 
 // ---------------------------------------------------------------------------
@@ -235,7 +238,16 @@ export async function decomposeIntoSystems(
       // downstream LLM prompts.
     }
 
-    return {
+    // An answer goes into the design, and from there into later prompts. A question
+    // with an unsafe part, or about no place in the design, is dropped as a whole.
+    const openDecisions: OpenDecision[] = [];
+    for (const { path, question, options } of data.openDecisions ?? []) {
+      const [asked, ...answers] = [question, ...options].map((text) => sanitizePrompt(text, BRIEF_LIMITS.decisionText));
+      if (!/^\w+(\.\w+)*$/.test(path) || !asked.safe || !answers.every(({ safe }) => safe)) continue;
+      openDecisions.push({ id: crypto.randomUUID(), path, question: asked.filtered!, options: answers.map(({ filtered }) => filtered!) });
+    }
+
+    const design: OrchestratorGDD = {
       id: crypto.randomUUID(),
       // [FIX: Sentry] Never fall back to raw unsanitized LLM output.
       // If title is unsafe (injection content), use a generic fallback.
@@ -258,7 +270,8 @@ export async function decomposeIntoSystems(
             const tTrigger = sanitizePrompt(t.trigger, 200);
             return {
               to: tTo.safe ? tTo.filtered! : '',
-              trigger: tTrigger.safe ? tTrigger.filtered! : '',
+              // Not empty: a brief needs a word here, and would be refused as a whole (#10180).
+              trigger: tTrigger.safe ? tTrigger.filtered! : 'reach the exit',
             };
           }).filter(t => t.to.length > 0),
           entities: scene.entities.map(entity => {
@@ -311,7 +324,13 @@ export async function decomposeIntoSystems(
       // absent key is the legacy `win` brief, and a key present with
       // `undefined` would read as a stated mode to anything checking `in`.
       ...(data.completionMode !== undefined ? { completionMode: data.completionMode } : {}),
+      ...(openDecisions.length > 0 ? { openDecisions } : {}),
     };
+    // The editor keeps it as a brief, which has limits that the provider's shape does not. One
+    // that it would refuse is asked for again, or refunded, and never paid for and thrown away.
+    const { brief, issues } = validateBrief(design);
+    if (brief) return design;
+    lastError = new Error(`Attempt ${attempt + 1}: Not a brief: ${issues.map(({ path, message, code }) => `${path.join('.')}: ${message} [${code}]`).join('; ')}`);
   }
 
   throw lastError ?? new Error('decomposeIntoSystems failed after all retries');
