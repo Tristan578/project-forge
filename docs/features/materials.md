@@ -71,35 +71,36 @@ Apply image textures to material slots:
 - Emissive Glow, Ceramic, Fabric, Ice
 
 ## MCP Commands
+Only the given values change; the object keeps the others.
+
 ```json
 {"command": "update_material", "params": {
   "entityId": "entity_1",
   "baseColor": [1.0, 0.0, 0.0, 1.0],
   "metallic": 0.9,
-  "roughness": 0.1,
+  "perceptualRoughness": 0.1,
   "emissive": [0.0, 0.0, 0.0, 0.0]
 }}
 
-{"command": "set_material_preset", "params": {
+{"command": "apply_material_preset", "params": {
   "entityId": "entity_1",
-  "preset": "polished_metal"
+  "presetId": "polished_metal"
 }}
 
-{"command": "update_material_extended", "params": {
+{"command": "update_material", "params": {
   "entityId": "entity_1",
-  "uvOffsetX": 0.0,
-  "uvOffsetY": 0.0,
-  "uvScaleX": 2.0,
-  "uvScaleY": 2.0,
+  "uvOffset": [0.0, 0.0],
+  "uvScale": [2.0, 2.0],
   "clearcoat": 0.8,
-  "transmission": 0.0,
+  "specularTransmission": 0.0,
   "ior": 1.5
 }}
 
-{"command": "set_material_texture", "params": {
+{"command": "load_texture", "params": {
   "entityId": "entity_1",
   "slot": "base_color",
-  "assetId": "texture_001"
+  "name": "Bricks",
+  "dataBase64": "..."
 }}
 ```
 

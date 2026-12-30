@@ -5,7 +5,9 @@
 
 import { z } from 'zod';
 import type { ToolHandler, ExecutionResult } from './types';
-import { zEntityId, zVec2, zVec4, parseArgs, ownEntry } from './types';
+import { zEntityId, zVec2, parseArgs, ownEntry } from './types';
+import { askAbout } from './objectTools';
+import { resizeTilemap } from '@/lib/tilemap/resizeTilemap';
 import { defaultPhysics2dData } from '@/lib/physics/physics2dPayload';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import type {
@@ -94,7 +96,7 @@ const zCameraBounds = z.object({
 const zSortingLayerData = z.object({
   name: z.string(),
   order: z.number(),
-  visible: z.boolean(),
+  visible: z.boolean().default(true),
 });
 
 const zTransitionCondition = z.union([
@@ -142,15 +144,7 @@ const zPhysics2dData = z.object({
   surfaceVelocity: zVec2.optional(),
 });
 
-const zBone2dDef = z.object({
-  name: z.string(),
-  parentBone: z.string().nullable(),
-  localPosition: zVec2,
-  localRotation: z.number(),
-  localScale: zVec2,
-  length: z.number(),
-  color: zVec4,
-});
+const FORCE_NEEDS_PLAY = 'Forces only act while the game is playing. Start Play first, or apply the force from a script.';
 
 // ---------------------------------------------------------------------------
 // Sprite Commands
@@ -1008,20 +1002,7 @@ const tilemapHandlers: Record<string, ToolHandler> = {
         return { success: false, error: `No tilemap for entity ${entityId}` };
       }
 
-      const [oldW] = tilemap.mapSize;
-      const newSize: [number, number] = [width, height];
-
-      const layers = tilemap.layers.map(layer => {
-        const newTiles: (number | null)[] = new Array(width * height).fill(null);
-        for (let y = 0; y < Math.min(height, tilemap.mapSize[1]); y++) {
-          for (let x = 0; x < Math.min(width, oldW); x++) {
-            newTiles[y * width + x] = layer.tiles[y * oldW + x] ?? null;
-          }
-        }
-        return { ...layer, tiles: newTiles };
-      });
-
-      ctx.store.setTilemapData(entityId, { ...tilemap, mapSize: newSize, layers });
+      ctx.store.setTilemapData(entityId, resizeTilemap(tilemap, width, height));
       return { success: true, result: { message: `Resized tilemap to ${width}x${height}` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to resize tilemap' };
@@ -1133,13 +1114,18 @@ const physics2dHandlers: Record<string, ToolHandler> = {
         z.object({
           entityId: zEntityId,
           force: zVec2,
-          point: zVec2.optional(),
         }),
         args,
       );
       if (p.error) return p.error;
-      ctx.store.togglePhysics2d(p.data.entityId, true);
-      return { success: true, result: { message: 'Force application queued (only takes effect during Play mode via scripts)' } };
+      // The engine drops forces outside Play, so a success here would be untrue.
+      if (ctx.store.engineMode !== 'play') return { success: false, error: FORCE_NEEDS_PLAY };
+      const { object, error } = await askAbout(ctx, p.data.entityId);
+      if (error) return error;
+      if (!object.physics2dEnabled) return { success: false, error: `${object.name ?? p.data.entityId} has no 2D physics, so this does nothing to it.` };
+      const [forceX, forceY] = p.data.force;
+      ctx.dispatchCommand('apply_force2d', { entityId: p.data.entityId, forceX, forceY });
+      return { success: true, result: { message: `Applied a force to ${p.data.entityId}. It goes on until Play stops; use apply_impulse2d for a single push.` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to apply 2D force' };
     }
@@ -1151,13 +1137,17 @@ const physics2dHandlers: Record<string, ToolHandler> = {
         z.object({
           entityId: zEntityId,
           impulse: zVec2,
-          point: zVec2.optional(),
         }),
         args,
       );
       if (p.error) return p.error;
-      ctx.store.togglePhysics2d(p.data.entityId, true);
-      return { success: true, result: { message: 'Impulse application queued (only takes effect during Play mode via scripts)' } };
+      if (ctx.store.engineMode !== 'play') return { success: false, error: FORCE_NEEDS_PLAY };
+      const { object, error } = await askAbout(ctx, p.data.entityId);
+      if (error) return error;
+      if (!object.physics2dEnabled) return { success: false, error: `${object.name ?? p.data.entityId} has no 2D physics, so this does nothing to it.` };
+      const [impulseX, impulseY] = p.data.impulse;
+      ctx.dispatchCommand('apply_impulse2d', { entityId: p.data.entityId, impulseX, impulseY });
+      return { success: true, result: { message: `Applied an impulse to ${p.data.entityId}` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to apply 2D impulse' };
     }
@@ -1451,16 +1441,12 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
   create_skeleton2d: async (args, ctx): Promise<ExecutionResult> => {
     try {
       const p = parseArgs(
-        z.object({ entityId: zEntityId, rootBone: zBone2dDef.optional() }),
+        z.object({ entityId: zEntityId }),
         args,
       );
       if (p.error) return p.error;
-      const { entityId, rootBone } = p.data;
-      const data: SkeletonData2d = defaultSkeleton2d();
-      if (rootBone) {
-        data.bones.push(rootBone as Bone2dDef);
-      }
-      ctx.store.setSkeleton2d(entityId, data);
+      const { entityId } = p.data;
+      ctx.store.setSkeleton2d(entityId, defaultSkeleton2d());
       return { success: true, result: { message: `Created skeleton on entity ${entityId}` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to create skeleton 2D' };
@@ -1711,15 +1697,15 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
         z.object({
           entityId: zEntityId,
           skinName: z.string(),
-          attachments: z.record(z.string(), z.unknown()).optional(),
         }),
         args,
       );
       if (p.error) return p.error;
-      const { entityId, skinName, attachments } = p.data;
+      const { entityId, skinName } = p.data;
 
       const existing = ownEntry(ctx.store.skeletons2d, entityId) ?? defaultSkeleton2d();
-      const skin = { name: skinName, attachments: (attachments ?? {}) as SkeletonData2d['skins'][string]['attachments'] };
+      // Changing to a skin the rig already has must keep what is attached to it.
+      const skin = ownEntry(existing.skins, skinName) ?? { name: skinName, attachments: {} };
 
       ctx.store.setSkeleton2d(entityId, {
         ...existing,

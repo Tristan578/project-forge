@@ -123,7 +123,7 @@ describe('attachments', () => {
     expect(skins.default).toEqual({
       name: 'default',
       attachments: {
-        body: { type: 'sprite', textureId: 'tex-1', offset: [0, 0], rotation: 0, scale: [1, 1] },
+        body: { type: 'sprite', texture_id: 'tex-1', offset: [0, 0], rotation: 0, scale: [1, 1] },
       },
     });
   });
@@ -147,7 +147,7 @@ describe('attachments', () => {
 
     expect(skins.default.attachments.cloak).toEqual({
       type: 'mesh',
-      textureId: 'tex-2',
+      texture_id: 'tex-2',
       vertices: [[0, 0], [1, 0], [0, 1]],
       uvs: [[0, 0], [1, 0], [0, 1]],
       triangles: [0, 1, 2],
@@ -655,7 +655,7 @@ describe('String fields survive a source the declared types do not constrain', (
     expect(built.activeSkin).toBe('default');
 
     const body = built.skins.hero.attachments.body;
-    expect(body.type === 'sprite' && body.textureId).toBe('');
+    expect(body.type === 'sprite' && body.texture_id).toBe('');
 
     // Nothing anywhere in the payload may still be a number where the engine
     // declares a String — a per-field assertion above misses a field nobody
@@ -1071,7 +1071,8 @@ describe('the wire shape matches engine/src/core/skeleton2d.rs', () => {
       const from = head.index! + head[0].length;
       const to = i + 1 < heads.length ? heads[i + 1]!.index! : enumBody.length;
       const fields = [...enumBody.slice(from, to).matchAll(/^\s*(\w+):\s*(.+),\s*$/gm)]
-        .map(m => camel(m[1]));
+        // Not camelCased: `rename_all` on an enum renames the variants, not their fields.
+        .map(m => m[1]);
       expect(fields.length, `no fields parsed from variant ${head[1]}`).toBeGreaterThan(0);
       variantKeys[head[1]] = fields.sort();
     });

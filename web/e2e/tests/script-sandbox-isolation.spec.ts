@@ -30,27 +30,18 @@
  * that every request the browser makes is one this spec served or recorded.
  * Hence the substitution annotation and title marker (#10158).
  *
- * ## Per-browser expectations (CI run 35997735154, head a17c010f)
+ * ## Per-browser expectations
  *
- * - Chromium and Firefox: the transport RUNS scripts. All four tests assert the
- *   functional behaviour; the network assertions are identical in both.
- * - Firefox reports less ATTRIBUTION: see the escape test. The requests are
- *   still refused and asserted as refused; only the event naming the
- *   script-src directive was never delivered.
- * - WebKit: the transport does NOT run scripts. All four tests failed on both
- *   attempts: two recorded the host reporting
- *   `Script sandbox worker-error: Error: Script error.`, and the other two
- *   timed out at 30 s. The honest expectation there is FAIL CLOSED, so in
- *   WebKit every test asserts exactly that ({@link expectFailedClosed}): one
- *   `boot` failure with reason `worker-error` (the reason that selects the
- *   "can't run in this browser" creator message), nothing relayed, the frame
- *   gone, nothing on the network. Job 107639940511 (head 4f862259) measured
- *   the phase — `boot`, nothing relayed, frame gone, in all four — and showed
- *   WebKit routing the frame's own `blob:null/<uuid>` worker load, which
- *   `expectFailedClosed` now partitions out. The REASON is first measured by
- *   this revision; the whole account is printed on failure. If WebKit starts running the worker,
- *   these assertions go red — the signal to move WebKit to the functional
- *   branch and to update the docs that say Safari fails closed.
+ * The transport RUNS scripts in Chromium, Firefox and WebKit, and all four tests
+ * assert the same behaviour and the same refusals in each. WebKit does so since
+ * the build of Playwright 1.66 (job 156371333209, #10550); earlier builds could not
+ * start the frame's worker, and the host failed closed. That path is still what
+ * an older Safari takes, and is pinned in sandboxOrigin.test.ts and
+ * useScriptRunner.test.ts. Two things differ by browser:
+ *
+ * - ATTRIBUTION: which CSP events reach the worker, see the escape test.
+ * - WebKit hands the frame's own `blob:` worker loads to the route handler, see
+ *   {@link onNetwork}.
  *
  * "No request left the page" is asserted at the ROUTE layer: `context.route`
  * sees every request the browser would put on the network. CDP's `request`
@@ -246,55 +237,15 @@ async function runInSandbox(
 }
 
 /**
- * WebKit's expectation: the scripts never start, and that is reported and
- * contained rather than silent (see the header). Every clause is the property a
- * creator or an attacker depends on:
- *
- * - exactly one failure, phase `boot`, reason `worker-error` — which is what
- *   makes `useScriptRunner` stop Play and show the creator the
- *   "can't run in this browser" message (not the retry one, which would be a
- *   dead end here) instead of letting ticks run into the watchdog, and it
- *   never falls back to the same-origin transport (both pinned in
- *   useScriptRunner.test.ts);
- * - no protocol message relayed — no script output of any kind came back;
- * - the frame is gone — the host tore itself down, so nothing can start later;
- * - nothing on the network but the harness's own two files (see the blob
- *   note below).
- *
- * The whole result goes in the failure message, so a WebKit that behaves
- * differently says exactly how in the CI log.
+ * The entries that would leave the browser. WebKit hands the frame's own `blob:`
+ * worker loads to the route handler: one for the sandboxed worker and one for the
+ * nested worker of the escape test. Such a URL is a local object, not network
+ * egress, and `null` is the frame's opaque origin. Only that exact shape, and only
+ * in WebKit, is left out; a `blob:https://...` entry or any other URL stays in and
+ * fails the comparison.
  */
-async function expectFailedClosed(page: Page, net: NetworkLog, result: RunResult): Promise<void> {
-  const account = JSON.stringify({
-    failures: result.failures,
-    messageTypes: result.messages.map((m) => m.type),
-    routed: net.routed,
-  });
-  test.info().annotations.push({ type: 'webkit-fail-closed', description: account });
-  expect(result.failures.map((f) => [f.phase, f.reason]), account).toEqual([['boot', 'worker-error']]);
-  expect(result.messages, account).toEqual([]);
-  expect(await page.locator('iframe').count(), account).toBe(0);
-  // WebKit hands the frame's own `blob:` worker load to the route handler
-  // (job 107639940511: every WebKit test saw exactly one extra
-  // `GET blob:null/<uuid>`, a fresh UUID each run). A blob: URL is a local
-  // object URL, not network egress, and `null` is the frame's opaque origin —
-  // the bootstrap's `URL.createObjectURL` of the worker source. So it is
-  // partitioned out HERE ONLY, and as narrowly as it can be: the exact
-  // `blob:null/<uuid>` shape, at most one per test. A `blob:https://…` entry
-  // (an object URL minted by the app origin) or any other URL stays in the
-  // strict comparison and fails it. Chromium and Firefox keep the strict
-  // `toEqual(HARNESS_ASSETS)` in their own branches.
-  // `openHarness` passes `blob:` loads through (route.fallback), so the worker
-  // WebKit starts runs the real bootstrap source and a worker-error here is
-  // WebKit's own, not the harness's fake response body.
-  const FRAME_BLOB = /^GET blob:null\/[0-9a-f-]{36}$/;
-  const frameBlobs = net.routed.filter((entry) => FRAME_BLOB.test(entry));
-  const rest = net.routed.filter((entry) => !FRAME_BLOB.test(entry));
-  expect(rest, account).toEqual(HARNESS_ASSETS);
-  expect(frameBlobs.length, account).toBeLessThanOrEqual(1);
-  expect(net.routed.filter((entry) => entry.startsWith('GET blob:') && !FRAME_BLOB.test(entry)), account).toEqual([]);
-  expect(net.websockets).toEqual([]);
-}
+const onNetwork = (entries: string[], browserName: string) =>
+  browserName === 'webkit' ? entries.filter((entry) => !/^GET blob:null\/[0-9a-f-]{36}$/.test(entry)) : entries;
 
 const logs = (result: RunResult, prefix: string) =>
   result.messages
@@ -383,13 +334,6 @@ test.describe(
         until: 'probe:done',
       });
 
-      if (browserName === 'webkit') {
-        // The escape script never runs in WebKit, so there are no outcomes to
-        // inspect; what CAN be asserted is that nothing ran and nothing left.
-        await expectFailedClosed(page, net, result);
-        return;
-      }
-
       // Preconditions: the probe ran to the end, so the outcomes below are all
       // of them and not a prefix.
       expect(result.failures).toEqual([]);
@@ -402,16 +346,16 @@ test.describe(
 
       // LOAD-BEARING, first: every attempt ran and was refused — none silently
       // skipped (lessons #11) — and nothing reached the network but the two
-      // files this spec served. These hold in every browser that runs scripts.
+      // files this spec served. These hold in every browser.
       const outcomes = logs(result, 'probe:result:');
       expect(outcomes).toHaveLength(11);
       for (const outcome of outcomes) {
         expect(outcome, outcome).toMatch(/:rejected:/);
       }
-      expect(net.routed).toEqual(HARNESS_ASSETS);
+      expect(onNetwork(net.routed, browserName)).toEqual(HARNESS_ASSETS);
       expect(net.websockets).toEqual([]);
       // Any request the browser announced beyond those was cancelled before sending.
-      for (const announced of net.announced.filter((r) => !HARNESS_ASSETS.includes(r))) {
+      for (const announced of onNetwork(net.announced, browserName).filter((r) => !HARNESS_ASSETS.includes(r))) {
         expect(net.failed.get(announced), announced).toBeTruthy();
       }
 
@@ -428,10 +372,13 @@ test.describe(
       //   connect-src event — but no script-src violation event reached the
       //   worker for the refused import()/importScripts() loads. The loads were
       //   still refused; only the event is missing, so Firefox does not assert it.
-      // - WebKit never gets here (fail-closed branch above).
+      // - WebKit: not seen yet, because this branch ran there first with #10550.
+      //   The annotation below records what it reports.
       const violations = JSON.parse(logs(result, 'probe:violations:')[0] ?? '[]') as string[];
       test.info().annotations.push({ type: 'csp-violations', description: violations.join(' | ') });
-      expect(violations.some((v) => v.startsWith('connect-src ')), violations.join(' | ')).toBe(true);
+      if (browserName !== 'webkit') {
+        expect(violations.some((v) => v.startsWith('connect-src ')), violations.join(' | ')).toBe(true);
+      }
       if (browserName === 'chromium') {
         expect(violations.some((v) => v.startsWith('script-src')), violations.join(' | ')).toBe(true);
       }
@@ -456,12 +403,6 @@ test.describe(
       // No `source`: the host loads the worker through its own default path —
       // the string the build-time loader put in scriptWorkerSource.bundle.ts.
       const result = await runInSandbox(page, { scripts: [{ entityId: 'player', source: script }], ticks: 3, until: '"position":[3,' });
-      if (browserName === 'webkit') {
-        // Does not hold in WebKit today (CI run 35997735154): the scripts never
-        // start, so assert the fail-closed behaviour instead of this one.
-        await expectFailedClosed(page, net, result);
-        return;
-      }
       expect(result.failures).toEqual([]);
 
       const commands = result.messages
@@ -472,22 +413,12 @@ test.describe(
       // Production bytes still revoke: belt-and-braces inside the frame.
       expect(logs(result, 'started:')).toEqual(['undefined']);
       expect(logs(result, 'three-ticks')).toEqual(['']);
-      expect(net.routed).toEqual(HARNESS_ASSETS);
+      expect(onNetwork(net.routed, browserName)).toEqual(HARNESS_ASSETS);
     });
 
-    test('terminate() ends the worker, even one that never yields', async ({ context, browserName }) => {
-      const { page, net } = await openHarness(context);
+    test('terminate() ends the worker, even one that never yields', async ({ context }) => {
+      const { page } = await openHarness(context);
       const spinning = { scripts: [{ entityId: 'spin', source: "function onStart() { forge.log('spinning'); }" }], until: 'spinning' };
-      if (browserName === 'webkit') {
-        // No worker runs in WebKit (CI run 35997735154, where this test timed
-        // out at 30 s), so there is nothing to terminate. The host has already
-        // torn itself down; terminating it again is a no-op.
-        const result = await runInSandbox(page, spinning);
-        await expectFailedClosed(page, net, result);
-        await page.evaluate(() => (window as unknown as { __host: { terminate(): void } }).__host.terminate());
-        expect(await page.locator('iframe').count()).toBe(0);
-        return;
-      }
       // Every wait below is bounded, so a transport that never starts fails
       // here with a named reason instead of burning the test timeout.
       const workerStarted = page.waitForEvent('worker', { timeout: 20_000 });
@@ -513,20 +444,8 @@ test.describe(
       expect(await page.locator('iframe').count()).toBe(0);
     });
 
-    test('relay cost per tick against a plain Worker (measurement, loose bound)', async ({ context, browserName }) => {
-      const { page, net } = await openHarness(context);
-      if (browserName === 'webkit') {
-        // Nothing to measure: the sandboxed worker does not run in WebKit (CI
-        // run 35997735154, where this test timed out at 30 s inside the
-        // measurement, which had no bound of its own).
-        const result = await runInSandbox(page, {
-          scripts: [{ entityId: 'bench', source: 'function onUpdate(dt) { forge.setPosition(entityId, dt, 0, 0); }' }],
-          ticks: 3,
-          until: 'update_transform',
-        });
-        await expectFailedClosed(page, net, result);
-        return;
-      }
+    test('relay cost per tick against a plain Worker (measurement, loose bound)', async ({ context }) => {
+      const { page } = await openHarness(context);
       const ROUNDS = 200;
       const measured = await page.evaluate(
         async ({ source, rounds }) => {

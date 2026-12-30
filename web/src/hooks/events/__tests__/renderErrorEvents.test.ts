@@ -48,6 +48,15 @@ describe('handleRenderErrorEvent', () => {
     });
   });
 
+  it('sends a command for a deleted object to Sentry and shows nothing', () => {
+    expect(handleRenderErrorEvent('COMMAND_ERROR', { command: 'insert<GizmoTarget>' }, set, get)).toBe(true);
+    expect(useRenderErrorStore.getState().notice).toBeNull();
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(captureException).mock.calls[0][1]).toEqual({
+      source: 'command_error_handler', command: 'insert<GizmoTarget>', engineBackend: 'webgpu',
+    });
+  });
+
   it('claims an unreadable payload, shows nothing, and reports it', () => {
     expect(handleRenderErrorEvent('RENDER_ERROR', { errorClass: 'nope' }, set, get)).toBe(true);
     expect(useRenderErrorStore.getState().notice).toBeNull();

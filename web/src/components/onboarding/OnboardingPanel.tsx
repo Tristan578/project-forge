@@ -1,6 +1,7 @@
 'use client';
 
 import { X, CheckCircle2, Circle, Lock } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { TUTORIALS } from '@/data/tutorials';
 import { ONBOARDING_TASKS, getTasksForProjectType } from '@/data/onboardingTasks';
@@ -56,6 +57,7 @@ export function OnboardingPanel() {
   } = useOnboardingStore();
   const { projectType } = useProjectType();
 
+  const dialogRef = useDialogA11y(() => setShowOnboardingPanel(false));
   if (!showOnboardingPanel) return null;
 
   const filteredTasks = getTasksForProjectType(ONBOARDING_TASKS, (projectType ?? '3d') as ProjectType);
@@ -66,10 +68,10 @@ export function OnboardingPanel() {
   const advancedProgress = Object.keys(advancedTasks).length / advancedTasksArray.length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="onboarding-panel-title" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className="bg-zinc-900 rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
         <div className="sticky top-0 bg-zinc-900 border-b border-zinc-800 px-6 py-4 flex items-center justify-between">
-          <h2 className="text-xl font-semibold text-zinc-100">Getting Started</h2>
+          <h2 id="onboarding-panel-title" className="text-xl font-semibold text-zinc-100">Getting Started</h2>
           <button
             onClick={() => setShowOnboardingPanel(false)}
             className="p-1 hover:bg-zinc-800 rounded transition-colors"

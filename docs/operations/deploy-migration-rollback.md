@@ -46,6 +46,18 @@ Prefer, in this order:
    the schema unusable, and only with an explicit decision to accept the write
    loss.
 
+### Known case: scenes in the cloud (#10600)
+
+Its migration only adds, so the previous code runs. But that code knows only `projects.scene_data`, and neither the list of scenes (`projects.scenes`) nor `project_scenes`. While it runs:
+
+- A save stores the open scene and nothing else. Other scenes stay as they were at the last save by the new code, and are not lost.
+- People who open a project on another computer see only its open scene. Nothing is missing after the roll forward.
+- A scene that someone creates and saves then is stored as the open one, but the list does not have it.
+- Tabs that were opened with the new code tell their authors that only the open scene was saved, and keep the unsaved mark.
+- Do not drop the columns or the table: they hold all scenes but the open one.
+
+After the roll forward the new code notices such saves. A scene that the list lacks is added when the project is opened, and is in the cloud's list after the next save. You do not have to repair anything. Prefer rolling forward soon, because edits to scenes that are not open stay in people's browsers until then.
+
 ---
 
 ## 2. Find the snapshot branch id

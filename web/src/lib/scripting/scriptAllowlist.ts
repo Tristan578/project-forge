@@ -29,7 +29,7 @@
  * method `forgeTypes.ts` declares and Monaco autocompletes — got no error and no
  * effect. PF-1180 wired nine of them JS-SIDE, deleted the other seven along with
  * the `forge.*` methods and typings that reached them, and made an unanswered
- * dispatch log loudly (`reportDispatchFailure` in `useScriptRunner.ts`).
+ * dispatch log loudly (`reportDispatchFailure` in `scriptRunner.ts`).
  *
  * Names deleted rather than fixed, and why:
  *

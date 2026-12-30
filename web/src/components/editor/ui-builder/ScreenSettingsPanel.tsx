@@ -1,6 +1,7 @@
 'use client';
 
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { ScreenScenes } from './ScreenScenes';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 
 export function ScreenSettingsPanel() {
@@ -26,7 +27,7 @@ export function ScreenSettingsPanel() {
   };
 
   const handleDelete = async () => {
-    if (await confirm(`Delete screen "${activeScreen.name}"?`)) {
+    if (await confirm(`Delete screen "${activeScreen.name}"? It will be gone from every scene.`)) {
       deleteScreen(activeScreen.id);
     }
   };
@@ -43,6 +44,8 @@ export function ScreenSettingsPanel() {
           className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300"
         />
       </label>
+
+      <ScreenScenes screen={activeScreen} onChange={(sceneIds) => handleChange('sceneIds', sceneIds)} />
 
       {/* Visibility settings */}
       <div className="space-y-2">

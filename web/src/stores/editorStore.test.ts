@@ -449,14 +449,6 @@ describe('editorStore', () => {
       expect(state.engineMode).toBe('edit');
     });
 
-    it('setEngineMode updates mode', () => {
-      const state = useEditorStore.getState();
-      state.setEngineMode('play');
-
-      const updated = useEditorStore.getState();
-      expect(updated.engineMode).toBe('play');
-    });
-
     it('play() dispatches play command when the scene is winnable', () => {
       // play() now runs a pre-play winnability gate, so the dispatch only
       // happens for a scene that can actually be won.

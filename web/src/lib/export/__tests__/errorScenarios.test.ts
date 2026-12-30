@@ -131,6 +131,19 @@ describe('exportGame: missing scene data', () => {
     vi.useRealTimers();
   });
 
+  it.each(['play', 'paused'])('refuses the store as a fallback in %s mode, because it follows the game (#10615)', async (engineMode) => {
+    vi.useFakeTimers();
+    mocks.getState.mockReturnValue(makeStoreState({ engineMode }));
+    const { exportGame } = await import('../exportEngine');
+    const result = exportGame({
+      title: 'Test Game', mode: 'single-html', resolution: 'responsive', bgColor: '#000000', includeDebug: false,
+    }).catch((e: Error) => e);
+    scheduleSceneExportedEvent({ json: null }, 50);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await result).toMatchObject({ message: expect.stringContaining('Press Stop') });
+    vi.useRealTimers();
+  });
+
   it('rejects when engine never fires the export event (timeout)', async () => {
     // saveScene is a no-op — the timeout fires after 5 s and rejects
     // with a clear error rather than producing an unplayable shell (#8185).

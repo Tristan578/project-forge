@@ -29,6 +29,7 @@ import { useShaderEditorStore } from '@/stores/shaderEditorStore';
 import { SHADER_PORT_COMPATIBILITY, SHADER_NODE_DEFINITIONS } from '@/lib/shaders/shaderNodeTypes';
 import { compileToWgsl } from '@/lib/shaders/wgslCompiler';
 import { X, Save, Code } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 
 export function ShaderEditorPanel() {
   const {
@@ -203,14 +204,15 @@ export function ShaderEditorPanel() {
     saveGraph(name);
   }, [activeGraph, saveGraph]);
 
+  const dialogRef = useDialogA11y();
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-zinc-950">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="shader-editor-title" className="fixed inset-0 z-50 flex flex-col bg-zinc-950">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-zinc-700 bg-zinc-900 px-4 py-2">
         <div className="flex items-center gap-3">
-          <h2 className="text-sm font-semibold text-zinc-300">Shader Editor</h2>
+          <h2 id="shader-editor-title" className="text-sm font-semibold text-zinc-300">Shader Editor</h2>
           {/* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank shader graph name is unset; falls back to a display placeholder */}
           <span className="text-xs text-zinc-400">{activeGraph?.name || 'Untitled'}</span>
         </div>
