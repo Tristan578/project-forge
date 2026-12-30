@@ -60,6 +60,7 @@ const SETTINGS_STEPS: ReadonlySet<string | null> = new Set([
   'Environment Change',
   'Effects Change',
   'Controls Change',
+  '2D/3D Change',
   'Scene Settings Change',
 ]);
 
