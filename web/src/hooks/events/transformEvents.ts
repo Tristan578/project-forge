@@ -6,6 +6,7 @@ import { notifyCaptureWorkloadChange, observeCaptureGraph } from '@/lib/perf/cap
 import { useEditorStore, type SceneGraph, type TransformData, type SnapSettings, type CameraPreset, type CoordinateMode, type EngineMode } from '@/stores/editorStore';
 import { saveAutoSave } from '@/lib/sceneFile';
 import { settleReparent } from '@/lib/engine/reparentResults';
+import { noteHistoryReport } from '@/lib/chat/agentUndo';
 import { showError } from '@/lib/toast';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
@@ -186,6 +187,7 @@ export function handleTransformEvent(
         payload.undoDescription,
         payload.redoDescription
       );
+      noteHistoryReport();
       return true;
     }
 

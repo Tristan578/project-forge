@@ -68,7 +68,7 @@ use a project URL, `/editor/<id>?mcp=<token>`, and that one does go through
 sign-in whenever Clerk is configured and you are signed out: sign in first, then
 open it.
 Once attached, a persistent indicator names each command that ran or was
-refused, with a one-click **Detach**. The bridge runs an **allowlist**: 323 of
+refused, and why it was refused, with a one-click **Detach**. The bridge runs an **allowlist**: 323 of
 the 383 commands are permitted by name, and anything not enumerated — including
 any command added to the manifest later — is refused. Scripting is denied
 outright: `create_script` source reaches `Function(...)` in the editor (see SEC-2
@@ -81,7 +81,8 @@ brings one. Without a script, `configure_game_mechanics` runs.
 script on, just as they do for a call that deletes something. A call over the
 bridge has no such step: consent is given once, when the tab attaches. That is why
 the bridge refuses the commands that take a script from the agent, instead of
-asking. `setup_character`, `load_template` and the scene builders do run over the
+asking. An undo or redo by an agent can turn an earlier script back on; the editor
+tells the person when it does. `setup_character`, `load_template` and the scene builders do run over the
 bridge, and can turn on scripts that SpawnForge itself wrote. In the tool list,
 every command that can need approval in chat has `destructiveHint: true`, so an MCP
 client that asks before such tools asks for these too.

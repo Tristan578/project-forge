@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 
 import { McpBridgeIndicator } from '../McpBridgeIndicator';
 import { announceBridgeActivity, resetBridgeActivity } from '@/lib/mcp/bridgeActivity';
+import { handleBridgeFrame } from '@/lib/mcp/bridgeFrame';
 import { MCP_TOKEN_PARAM } from '@/lib/mcp/tokenParam';
 
 class FakeWebSocket {
@@ -91,6 +92,14 @@ describe('McpBridgeIndicator', () => {
     expect(screen.getByTestId('mcp-bridge-activity')).toHaveTextContent('ran spawn_entity');
     act(() => announceBridgeActivity('create_script', 'refused'));
     expect(screen.getByTestId('mcp-bridge-activity')).toHaveTextContent('refused create_script');
+  });
+
+  it('says why a command was refused (#10588)', async () => {
+    await attach();
+    await act(() => handleBridgeFrame(JSON.stringify({ type: 'command', requestId: 'r1', name: 'load_scene' }), vi.fn()));
+    expect(screen.getByTestId('mcp-bridge-activity')).toHaveTextContent(
+      "refused: 'load_scene' is not available over the MCP bridge (a scene file can hold scripts)",
+    );
   });
 
   it('detaches in one click, and closes the socket', async () => {
