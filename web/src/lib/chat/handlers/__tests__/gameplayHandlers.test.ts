@@ -523,7 +523,7 @@ describe('get_game_components', () => {
 // ===========================================================================
 
 describe('save_as_prefab', () => {
-  it('does not serialize inherited scene or audio records, while preserving own records', async () => {
+  it('takes the type, the sound and the rest from the object itself, whatever the store says', async () => {
     const audio = { volume: 0.75 };
     const lightNode = { components: ['PointLight'] };
     const inherited = await invokeHandler(gameplayHandlers, 'save_as_prefab', {
@@ -544,14 +544,23 @@ describe('save_as_prefab', () => {
     const own = await invokeHandler(gameplayHandlers, 'save_as_prefab', {
       entityId: 'ghost', name: 'Own prefab',
     }, {
-      sceneGraph: { nodes: { ghost: lightNode }, rootIds: [] },
-      entityAudio: { ghost: audio },
-      primaryLight: { lightType: 'point' },
-    });
+    }, { objects: { ghost: { entityType: 'point_light', audio } as never } });
     expect(own.result.success).toBe(true);
     expect(mockSavePrefab).toHaveBeenCalledWith('Own prefab', 'uncategorized', '', expect.objectContaining({
       entityType: 'point_light', audio,
     }));
+  });
+
+  it('saves a sphere as a sphere, and does not save a picture as a cube', async () => {
+    mockSavePrefab.mockClear();
+    const save = (entityType: 'sphere' | 'sprite') => invokeHandler(gameplayHandlers, 'save_as_prefab', {
+      entityId: 'ball', name: 'Ball',
+    }, {}, { objects: { ball: { entityType, name: 'Knight' } } });
+    expect((await save('sphere')).result.success).toBe(true);
+    expect(mockSavePrefab).toHaveBeenCalledWith('Ball', 'uncategorized', '', expect.objectContaining({ entityType: 'sphere', name: 'Ball' }));
+    mockSavePrefab.mockClear();
+    expect((await save('sprite')).result).toEqual({ success: false, error: expect.stringContaining('"Knight" cannot be a prefab') });
+    expect(mockSavePrefab).not.toHaveBeenCalled();
   });
 });
 

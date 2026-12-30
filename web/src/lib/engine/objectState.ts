@@ -9,6 +9,8 @@
 import type {
   AnimationClipData,
   AnimationPlaybackState,
+  AudioData,
+  EntityType,
   JointData,
   LightData,
   MaterialData,
@@ -24,6 +26,7 @@ import { askEngine } from './engineAnswers';
 export interface ObjectState {
   entityId: string;
   found: true;
+  entityType: EntityType | null;
   name: string | null;
   transform: Pick<TransformData, 'position' | 'rotation' | 'scale'> | null;
   material: MaterialData | null;
@@ -35,6 +38,7 @@ export interface ObjectState {
   particle: ParticleData | null;
   particleEnabled: boolean;
   script: ScriptData | null;
+  audio: AudioData | null;
   shader: ShaderEffectData | null;
   animation: AnimationPlaybackState | null;
   animationClip: AnimationClipData | null;

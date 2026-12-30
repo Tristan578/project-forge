@@ -130,7 +130,7 @@ function stableStringify(value: unknown): string {
 }
 
 /** FNV-1a 32-bit hash of a stable serialization; stable across key insertion order. */
-export function hashSnapshot(snapshot: PrefabSnapshot): string {
+export function hashSnapshot(snapshot: unknown): string {
   const serialized = stableStringify(snapshot);
   let hash = 0x811c9dc5;
   for (let i = 0; i < serialized.length; i += 1) {

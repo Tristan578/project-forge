@@ -88,7 +88,7 @@ function start(): void {
       const { entityId, requestId } = payload as { entityId: string; requestId: string };
       const has = entityId === 'a' ? component : null;
       offerEngineAnswer('OBJECT_STATE', {
-        entityId, requestId, found: true, name: `Object ${entityId}`, transform: has,
+        entityId, requestId, found: true, entityType: 'cube', audio: has, name: `Object ${entityId}`, transform: has,
         // B has a material and a light, and nothing else.
         material: { emissive: [0, 0, 0, 1] }, light: {}, physics: has, joint: has, particle: has, script: has,
         shader: has, animation: has, animationClip: has, animationGraph: has,
