@@ -14,7 +14,10 @@ use super::camera::EditorCamera;
 use super::environment::EnvironmentSettings;
 use super::history::{HistoryStack, UndoableAction};
 use super::input::InputMap;
+use super::pending::sprites::SetProjectTypeRequest;
+use super::pending_commands::PendingCommands;
 use super::post_processing::PostProcessingSettings;
+use super::project_type::ProjectType;
 
 /// The settings that a step of the history holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +32,8 @@ pub struct SceneSettings {
     /// Bloom and the others.
     effects: PostProcessingSettings,
     controls: InputMap,
+    /// 2D or 3D.
+    project_type: ProjectType,
 }
 
 /// The same settings where the engine keeps them.
@@ -39,6 +44,8 @@ pub struct LiveSettings<'w, 's> {
     sky: Query<'w, 's, &'static Skybox, With<EditorCamera>>,
     effects: Res<'w, PostProcessingSettings>,
     controls: Res<'w, InputMap>,
+    project_type: Res<'w, ProjectType>,
+    pending: Res<'w, PendingCommands>,
 }
 
 impl LiveSettings<'_, '_> {
@@ -48,6 +55,7 @@ impl LiveSettings<'_, '_> {
             || self.environment.is_changed()
             || self.effects.is_changed()
             || self.controls.is_changed()
+            || self.project_type.is_changed()
     }
 
     fn read(&self) -> SceneSettings {
@@ -57,6 +65,10 @@ impl LiveSettings<'_, '_> {
             sky: self.sky.iter().next().map(|sky| (sky.image.clone(), sky.brightness)),
             effects: self.effects.clone(),
             controls: self.controls.clone(),
+            // An undo asks the bridge to switch, which happens in the next frame at the latest.
+            project_type: self.pending.set_project_type_requests.iter().rev()
+                .find_map(|request| request.project_type)
+                .unwrap_or(*self.project_type),
         }
     }
 }
@@ -69,6 +81,7 @@ impl SceneSettings {
             (old.environment != new.environment || old.sky != new.sky, "Environment Change"),
             (old.effects != new.effects, "Effects Change"),
             (old.controls != new.controls, "Controls Change"),
+            (old.project_type != new.project_type, "2D/3D Change"),
         ];
         let mut names = changed.into_iter().filter_map(|(is_changed, name)| is_changed.then_some(name));
         match (names.next(), names.next()) {
@@ -114,6 +127,15 @@ impl SceneSettings {
             *world.resource_mut::<InputMap>() = self.controls.clone();
             if let Some(known) = &mut known {
                 known.controls = self.controls.clone();
+            }
+        }
+        if self.project_type != from.project_type {
+            // Not written here: the bridge also switches the cameras.
+            world
+                .resource_mut::<PendingCommands>()
+                .queue_set_project_type(SetProjectTypeRequest { project_type: Some(self.project_type) });
+            if let Some(known) = &mut known {
+                known.project_type = self.project_type;
             }
         }
         world.resource_mut::<HistoryStack>().known_settings = known;
@@ -162,7 +184,7 @@ mod tests {
         queue_redo_from_bridge, queue_undo_from_bridge, GroupRequest,
     };
     use crate::core::input::InputPreset;
-    use crate::core::pending_commands::{AmbientLightUpdate, PendingCommands};
+    use crate::core::pending_commands::AmbientLightUpdate;
     use crate::core::quality::QualitySettings;
 
     /// The engine's order: begin, edits, undo and redo, record, end.
@@ -178,6 +200,7 @@ mod tests {
             .insert_resource(EnvironmentSettings::default())
             .insert_resource(PostProcessingSettings::default())
             .insert_resource(InputMap::default())
+            .insert_resource(ProjectType::ThreeD)
             .add_systems(First, (follow_engine_mode, open_history_group).chain())
             .add_systems(Update, (apply_ambient_light_updates, apply_undo_requests, apply_redo_requests).chain())
             .add_systems(Last, (record_setting_changes.run_if(no_setting_is_held), close_history_group).chain());
@@ -313,6 +336,39 @@ mod tests {
         redo(&mut app);
         assert!(app.world().resource::<PostProcessingSettings>().bloom.enabled);
         assert_eq!(*app.world().resource::<InputMap>(), changed);
+    }
+
+    /// The bridge may do what an undo asks for in the same frame or in the next one.
+    #[test]
+    fn the_choice_between_2d_and_3d_is_undone_and_redone() {
+        fn switch(mut pending: ResMut<PendingCommands>, mut project_type: ResMut<ProjectType>) {
+            for request in pending.set_project_type_requests.drain(..) {
+                *project_type = project_type.apply_request(request.project_type).0;
+            }
+        }
+        for is_first in [true, false] {
+            let mut app = app();
+            if is_first {
+                app.add_systems(Update, switch.before(apply_undo_requests));
+            } else {
+                app.add_systems(Update, switch.after(apply_redo_requests));
+            }
+            app.world_mut()
+                .resource_mut::<PendingCommands>()
+                .queue_set_project_type(SetProjectTypeRequest { project_type: Some(ProjectType::TwoD) });
+            app.update();
+            assert_eq!(next_undo(&app).as_deref(), Some("2D/3D Change"));
+            for _ in 0..2 {
+                undo(&mut app);
+                assert_eq!(next_undo(&app), None);
+                redo(&mut app);
+                assert_eq!(next_undo(&app).as_deref(), Some("2D/3D Change"));
+            }
+            undo(&mut app);
+            app.update();
+            assert_eq!(*app.world().resource::<ProjectType>(), ProjectType::ThreeD);
+            assert!(app.world().resource::<HistoryStack>().can_redo(), "the switch is no change of its own");
+        }
     }
 
     #[test]

@@ -135,19 +135,11 @@ export const ONE_UNDO_STEP: ReadonlyMap<string, string> = new Map([
   ['setup_game_from_description', 'Set up game'],
 ]);
 
-/**
- * What one Undo does not bring back after such a tool, for the model to tell the creator. The
- * engine's history holds objects, and none of these settings (#10844).
- */
+/** What one Undo does not bring back after such a tool, for the model to tell the creator. */
 function notUndone(toolName: string, input: Record<string, unknown>): string | undefined {
-  const kept = [
-    toolName === 'create_scene_from_description' && input.clearExisting === true && 'the scene that was there before',
-    (toolName === 'setup_game_from_description' || input.environment !== undefined || input.lighting !== undefined) && 'light, sky and fog',
-    input.postProcessing !== undefined && 'effects such as bloom',
-    toolName === 'setup_game_from_description' && 'the choice between 2D and 3D',
-    (input.inputPreset !== undefined || input.customBindings !== undefined) && 'the controls',
-  ].filter((what) => what !== false);
-  return kept.length === 0 ? undefined : `One Undo takes the objects back, but not: ${kept.join('; ')}.`;
+  return toolName === 'create_scene_from_description' && input.clearExisting === true
+    ? 'One Undo takes all of it back, but does not bring back the scene that was there before.'
+    : undefined;
 }
 
 /**

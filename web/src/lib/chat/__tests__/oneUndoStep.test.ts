@@ -52,9 +52,12 @@ describe('what a tool of the assistant makes is one step of Undo', () => {
     };
     const scene = { entities: [{ name: 'Box', type: 'cube' }] };
     expect(await undo('create_scene_from_description', scene)).toBeUndefined();
-    expect(await undo('create_scene_from_description', { ...scene, clearExisting: true, environment: { ambientBrightness: 1 } }))
-      .toBe('One Undo takes the objects back, but not: the scene that was there before; light, sky and fog.');
-    expect(await undo('apply_style', { targetEntityIds: [], postProcessing: { bloomEnabled: true } })).toContain('effects such as bloom');
+    expect(await undo('create_scene_from_description', { ...scene, clearExisting: true })).toContain('not bring back the scene that was there before');
+    // The engine's history holds these settings (#10844).
+    expect(await undo('create_scene_from_description', { ...scene, environment: { ambientBrightness: 1 } })).toBeUndefined();
+    expect(await undo('apply_style', { targetEntityIds: [], postProcessing: { bloomEnabled: true } })).toBeUndefined();
+    expect(await undo('configure_game_mechanics', { inputPreset: 'racing' })).toBeUndefined();
+    expect(await undo('setup_game_from_description', { description: 'collect coins' })).toBeUndefined();
   });
 
   it('takes no name for a tool that every object has', async () => {
