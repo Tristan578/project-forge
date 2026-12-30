@@ -28,6 +28,8 @@ import { rateLimitResponse } from '@/lib/rateLimit';
 import { distributedRateLimit, aggregateGenerationRateLimit } from '@/lib/rateLimit/distributed';
 import { sanitizePrompt } from '@/lib/ai/contentSafety';
 import { refundTokens } from '@/lib/tokens/service';
+import { holdsReservedTokens } from '@/lib/tokens/budget';
+import { BUILD_STEP_HEADER, parseBuildStep } from '@/lib/tokens/buildStep';
 import { cachedGenerate } from './responseCache';
 import { runGenerationAgent, isGenerationAgentEnabled, GenerationTimeoutError } from './generationAgent';
 import {
@@ -490,6 +492,14 @@ export function createGenerationHandler<TParams, TResult>(
     const tier = authResult.ctx.user.tier;
     mctx.tier = tier;
 
+    // A step of a running build pays with the tokens that the build has reserved (#10035).
+    const buildHeader = request.headers.get(BUILD_STEP_HEADER);
+    const build = buildHeader === null ? null : parseBuildStep(buildHeader);
+    if (buildHeader !== null && !build) {
+      return NextResponse.json({ error: `Invalid ${BUILD_STEP_HEADER} header` }, { status: 400 });
+    }
+    const payer = build ? ([build] as const) : ([] as const);
+
     // 1a. Per-route panel tier gate (#7715 review round 2). The resolver's
     // starter-balance check was the only server-side tier enforcement a
     // generation route had, so a real hobbyist account (balance aside) could
@@ -506,7 +516,20 @@ export function createGenerationHandler<TParams, TResult>(
     // applies the SAME rule and body. Status pollers run the POLL variant,
     // `panelTierGateResponseForPoll`, which ignores the balance because the
     // job they read was already paid for; see `./panelTierGate`.
-    const tierDenied = panelTierGateResponse(panel, authResult.ctx.user);
+    const { user } = authResult.ctx;
+    let tierDenied = panelTierGateResponse(panel, user);
+    if (tierDenied && build) {
+      // The tokens of a trial can all be in the reservation of its build. The header alone
+      // proves nothing: a cached answer and a key of the person's own never reach the payment.
+      try {
+        if (await holdsReservedTokens(userId, build.reservationId)) {
+          tierDenied = panelTierGateResponse(panel, { ...user, addonTokens: user.addonTokens + 1 });
+        }
+      } catch (err) {
+        captureException(err, { route, action: 'read_reservation' });
+        return redactedJson({ error: GENERIC_500_MESSAGE }, { status: 500 });
+      }
+    }
     if (tierDenied) {
       mctx.outcome = 'tier_required';
       return tierDenied;
@@ -687,7 +710,8 @@ export function createGenerationHandler<TParams, TResult>(
               tokenCost,
               resolvedOperation,
               metadata,
-              effectiveCapability ?? undefined
+              effectiveCapability ?? undefined,
+              ...payer
             );
             const apiKey = resolved.key;
             const keyRoute = resolved.route;
@@ -782,7 +806,8 @@ export function createGenerationHandler<TParams, TResult>(
         tokenCost,
         resolvedOperation,
         metadata,
-        effectiveCapability ?? undefined
+        effectiveCapability ?? undefined,
+        ...payer
       );
       apiKey = resolved.key;
       keyRoute = resolved.route;

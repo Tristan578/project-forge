@@ -4,6 +4,8 @@ import { users, providerKeys } from '../db/schema';
 import type { Provider } from '../db/schema';
 import { decryptProviderKey } from './encryption';
 import { deductTokens } from '../tokens/service';
+import { deductFromReservation } from '../tokens/budget';
+import type { BuildStep } from '../tokens/buildStep';
 import {
   PLATFORM_KEY_ENV,
   getPlatformKeyEnvVar,
@@ -170,6 +172,7 @@ async function getPlatformKey(provider: Provider, capability?: ProviderCapabilit
  * @param operation Ledger operation name.
  * @param metadata Optional server-derived billing metadata.
  * @param capability Optional server-derived capability selecting credential policy.
+ * @param build Set when a running build pays, with what it has reserved.
  * @returns Stored unmetered BYOK credential or metered platform credential and usage ID.
  * @throws ApiKeyError for tier or balance restrictions; Error for missing user or credentials.
  */
@@ -179,7 +182,8 @@ export async function resolveApiKey(
   tokenCost: number,
   operation: string,
   metadata?: Record<string, unknown>,
-  capability?: ProviderCapability
+  capability?: ProviderCapability,
+  build?: BuildStep
 ): Promise<ResolvedKey> {
   // 1. Check for BYOK key
   const [byokKey] = await queryWithResilience(() =>
@@ -229,6 +233,17 @@ export async function resolveApiKey(
   if (tokenCost === 0 && operation === STATUS_CHECK_OPERATION) {
     const platform = await getPlatformKey(provider, capability);
     return { type: 'platform', key: platform.key, metered: true, route: platform.route };
+  }
+
+  // A build has reserved its tokens, so the balance can be 0 while they are there. The two
+  // checks on the balance below do not apply: the reservation pays, or the request is refused.
+  if (build) {
+    const platform = await getPlatformKey(provider, capability);
+    const usageId = await deductFromReservation(userId, build, operation, tokenCost, provider, metadata);
+    if (!usageId) {
+      throw new ApiKeyError('INSUFFICIENT_TOKENS', 'The tokens reserved for this build cannot pay for this step.');
+    }
+    return { type: 'platform', key: platform.key, metered: true, usageId, route: platform.route };
   }
 
   // Pro tier always has platform key access. Other paid tiers can use
