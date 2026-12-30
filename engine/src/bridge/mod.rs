@@ -542,7 +542,7 @@ impl Plugin for SelectionPlugin {
             // this set, so a snapshot restore and a same-frame edit no longer
             // resolve by topological accident (PF-1172 / #9274, #10616).
             .add_systems(Update, core_systems::apply_mode_change_requests.in_set(ModeRestoreSet))
-            .add_systems(Update, scripts::apply_input_binding_updates.in_set(PlayCommandSet))
+            .add_systems(Update, scripts::apply_input_binding_changes.in_set(PlayCommandSet))
             // The toggle first: it adds the physics that the update changes.
             .add_systems(Update, (
                 physics::apply_physics_toggles,
@@ -972,11 +972,7 @@ impl Plugin for SelectionPlugin {
                     scene_io::apply_audio_import,
                     mesh_ops::apply_instantiate_prefab,
                 ).in_set(PlayCommandSet))
-                .add_systems(Update, (
-                    game::apply_game_component_adds,
-                    game::apply_game_component_updates,
-                    game::apply_game_component_removals,
-                ).in_set(PlayCommandSet))
+                .add_systems(Update, game::apply_game_component_changes.in_set(PlayCommandSet))
                 .add_systems(Update, (
                     edit_mode::apply_edit_mode_requests,
                     edit_mode::emit_edit_mode_selection,

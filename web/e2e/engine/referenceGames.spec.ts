@@ -391,13 +391,12 @@ async function configureGame(page: Page, game: ReferenceGame, ids: Record<string
  *
  * The engine no longer requires this. When the spec was written, adding an
  * entity's two components in the same frame left the engine holding only the
- * second (#10193): `apply_game_component_adds` inserted a new `GameComponents`
+ * second (#10193): the bridge inserted a new `GameComponents`
  * through deferred `Commands` for an entity that had none, so the second
  * request in that frame still saw none and its insert replaced the first.
- * #10211 fixed it — the bridge now stages every add for an entity in one
- * `StagedGameComponents` (`engine/src/core/game_components.rs`) and inserts
- * the accumulated set once at the end of the drain, pinned by that module's
- * `two_adds_for_one_entity_share_one_insert` test. The rounds are kept for
+ * #10211 fixed it, and `apply_game_component_changes`
+ * (`engine/src/core/game_components.rs`) keeps it fixed, pinned by that module's
+ * `two_adds_for_one_object_in_a_frame_are_both_kept` test. The rounds are kept for
  * what they report: an export is read between rounds, so a component the
  * engine accepted but could not build shows up as a count mismatch in the
  * round that added it, beside the rejection lines, rather than as one

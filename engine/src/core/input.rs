@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::engine_mode::{EngineMode, ModeFollowSet, ModeRestoreSet, PlaySystemSet, in_play_mode};
+use super::pending::InputBindingChange;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -127,6 +128,29 @@ impl InputMap {
         } else {
             &mut self.players.entry(player).or_default().actions
         }
+    }
+
+    /// Apply one change. Returns whether it did something.
+    ///
+    /// A PRESET ADDS BINDINGS. IT DOES NOT REPLACE A CREATOR'S VOCABULARY.
+    ///
+    /// This was `*input_map = request.preset.default_bindings()` — choosing a
+    /// starting point destroyed every action the project had, including the
+    /// working defaults a new scene now begins with and any action the creator
+    /// had authored themselves. That is what made "pick a genre" the whole
+    /// input model rather than a convenience: a template declaring
+    /// `inputPreset: 'platformer'` ended up with exactly five actions and no
+    /// `move_left` at all, which is why nothing responded to the left key.
+    ///
+    /// Clearing bindings is `remove_input_binding` — an explicit act, on a named
+    /// action, rather than a side effect of picking a starting point.
+    pub fn apply(&mut self, change: InputBindingChange) -> bool {
+        match change {
+            InputBindingChange::Preset(request) => self.apply_preset(request.player, request.preset),
+            InputBindingChange::Set(update) => self.set_binding(update.player, update.action_def),
+            InputBindingChange::Remove(removal) => return self.remove_binding(removal.player, &removal.action_name),
+        }
+        true
     }
 
     /// Write one binding into a slot and mark that slot the creator's own
@@ -1161,5 +1185,45 @@ mod tests {
             !json.contains("players"),
             "an empty player set must not appear in the serialized scene",
         );
+    }
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+    use crate::core::pending::{InputBindingRemoval, InputBindingUpdate, InputPresetRequest, PendingCommands};
+
+    /// The key of "jump" after the changes came in one frame, for a player who had none.
+    fn jump_after(changes: &[&str]) -> Option<String> {
+        let mut pending = PendingCommands::default();
+        for change in changes {
+            match *change {
+                "remove" => pending.queue_input_binding_removal(InputBindingRemoval { action_name: "jump".into(), player: 1 }),
+                "preset" => pending.queue_input_preset(InputPresetRequest { preset: InputPreset::Platformer, player: 1 }),
+                key => {
+                    let mut action_def = InputPreset::Platformer.default_bindings().actions["jump"].clone();
+                    action_def.sources = vec![InputSource::Key(key.into())];
+                    pending.queue_input_binding_update(InputBindingUpdate { action_def, player: 1 });
+                }
+            }
+        }
+        let mut map = InputMap::default();
+        for change in pending.input_binding_changes {
+            map.apply(change);
+        }
+        map.actions_for(1)?.get("jump").map(|action| format!("{:?}", action.sources))
+    }
+
+    #[test]
+    fn the_last_of_setting_and_removing_a_key_binding_in_a_frame_counts() {
+        let own = jump_after(&["KeyJ"]);
+        let preset = jump_after(&["preset"]);
+        assert!(own.is_some() && preset.is_some() && own != preset);
+        assert_eq!(jump_after(&["KeyJ", "remove"]), None);
+        assert_eq!(jump_after(&["KeyJ", "remove", "KeyJ"]), own);
+        assert_eq!(jump_after(&["preset", "remove"]), None);
+        assert_eq!(jump_after(&["remove", "preset"]), preset);
+        assert_eq!(jump_after(&["preset", "KeyJ"]), own);
+        assert_eq!(jump_after(&["KeyJ", "preset"]), preset);
     }
 }

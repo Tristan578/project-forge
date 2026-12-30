@@ -28,6 +28,14 @@ pub struct InputBindingRemoval {
     pub player: u8,
 }
 
+/// One queue for all kinds, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum InputBindingChange {
+    Set(InputBindingUpdate),
+    Preset(InputPresetRequest),
+    Remove(InputBindingRemoval),
+}
+
 /// How many frames an `add_game_component` whose entity is not in the world
 /// yet is carried before it is dropped (with a log line).
 ///
@@ -76,6 +84,14 @@ pub struct GameComponentRemovalRequest {
     pub component_name: String,
 }
 
+/// One queue for all kinds, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum GameComponentChange {
+    Add(GameComponentAddRequest),
+    Update(GameComponentUpdateRequest),
+    Remove(GameComponentRemovalRequest),
+}
+
 #[derive(Debug, Clone)]
 pub struct SetGameCameraRequest {
     pub entity_id: String,
@@ -110,19 +126,19 @@ pub struct MouseDeltaRequest {
 
 impl PendingCommands {
     pub fn queue_input_binding_update(&mut self, update: InputBindingUpdate) {
-        self.input_binding_updates.push(update);
+        self.input_binding_changes.push(InputBindingChange::Set(update));
     }
 
     pub fn queue_input_preset(&mut self, request: InputPresetRequest) {
-        self.input_preset_requests.push(request);
+        self.input_binding_changes.push(InputBindingChange::Preset(request));
     }
 
     pub fn queue_input_binding_removal(&mut self, removal: InputBindingRemoval) {
-        self.input_binding_removals.push(removal);
+        self.input_binding_changes.push(InputBindingChange::Remove(removal));
     }
 
     pub fn queue_game_component_add(&mut self, request: GameComponentAddRequest) {
-        self.game_component_adds.push(request);
+        self.game_component_changes.push(GameComponentChange::Add(request));
     }
 
     /// Put back the adds whose entity the drain could not find this frame,
@@ -144,17 +160,17 @@ impl PendingCommands {
             }
         }
         if !deferred.is_empty() {
-            self.game_component_adds.splice(0..0, deferred);
+            self.game_component_changes.splice(0..0, deferred.into_iter().map(GameComponentChange::Add));
         }
         dropped
     }
 
     pub fn queue_game_component_update(&mut self, request: GameComponentUpdateRequest) {
-        self.game_component_updates.push(request);
+        self.game_component_changes.push(GameComponentChange::Update(request));
     }
 
     pub fn queue_game_component_removal(&mut self, request: GameComponentRemovalRequest) {
-        self.game_component_removals.push(request);
+        self.game_component_changes.push(GameComponentChange::Remove(request));
     }
 
     pub fn queue_set_game_camera(&mut self, request: SetGameCameraRequest) {
@@ -227,13 +243,18 @@ pub fn queue_mouse_delta_from_bridge(dx: f32, dy: f32) -> bool {
 #[cfg(test)]
 mod game_component_add_deferral {
     //! A same-frame `add_game_component` is carried until its entity exists
-    //! and dropped — reported — only after its budget (#10007). The drain in
-    //! `bridge/game.rs` is wasm32-only, so the policy lives here where it
-    //! runs natively.
+    //! and dropped — reported — only after its budget (#10007).
     use super::*;
 
     fn add(entity: &str) -> GameComponentAddRequest {
         GameComponentAddRequest::new(entity.into(), "character_controller".into(), "{}".into())
+    }
+
+    fn adds(pending: &PendingCommands) -> Vec<&GameComponentAddRequest> {
+        pending.game_component_changes.iter().map(|change| match change {
+            GameComponentChange::Add(add) => add,
+            other => panic!("not an add: {other:?}"),
+        }).collect()
     }
 
     #[test]
@@ -249,10 +270,10 @@ mod game_component_add_deferral {
         pending.queue_game_component_add(add("newer"));
         let dropped = pending.defer_game_component_adds(vec![add("player")]);
         assert!(dropped.is_empty());
-        let ids: Vec<&str> = pending.game_component_adds.iter().map(|r| r.entity_id.as_str()).collect();
+        let ids: Vec<&str> = adds(&pending).iter().map(|r| r.entity_id.as_str()).collect();
         assert_eq!(ids, vec!["player", "newer"], "the deferred add keeps its place ahead of later ones");
-        assert_eq!(pending.game_component_adds[0].deferred_frames, 1);
-        assert_eq!(pending.game_component_adds[1].deferred_frames, 0);
+        assert_eq!(adds(&pending)[0].deferred_frames, 1);
+        assert_eq!(adds(&pending)[1].deferred_frames, 0);
     }
 
     #[test]
@@ -262,7 +283,8 @@ mod game_component_add_deferral {
         for frame in 1..=GAME_COMPONENT_ADD_DEFER_FRAMES {
             let dropped = pending.defer_game_component_adds(carried);
             assert!(dropped.is_empty(), "frame {frame}: still within the budget");
-            carried = pending.game_component_adds.drain(..).collect();
+            carried = adds(&pending).into_iter().cloned().collect();
+            pending.game_component_changes.clear();
             assert_eq!(carried.len(), 1);
             assert_eq!(carried[0].deferred_frames, frame);
         }
@@ -271,7 +293,7 @@ mod game_component_add_deferral {
         assert_eq!(dropped.len(), 1);
         assert_eq!(dropped[0].entity_id, "ghost");
         assert_eq!(dropped[0].deferred_frames, GAME_COMPONENT_ADD_DEFER_FRAMES);
-        assert!(pending.game_component_adds.is_empty(), "a dropped add is not requeued");
+        assert!(pending.game_component_changes.is_empty(), "a dropped add is not requeued");
     }
 
     #[test]
@@ -281,7 +303,7 @@ mod game_component_add_deferral {
         spent.deferred_frames = GAME_COMPONENT_ADD_DEFER_FRAMES;
         let dropped = pending.defer_game_component_adds(vec![add("a"), spent, add("b")]);
         assert_eq!(dropped.iter().map(|r| r.entity_id.as_str()).collect::<Vec<_>>(), vec!["spent"]);
-        let ids: Vec<&str> = pending.game_component_adds.iter().map(|r| r.entity_id.as_str()).collect();
+        let ids: Vec<&str> = adds(&pending).iter().map(|r| r.entity_id.as_str()).collect();
         assert_eq!(ids, vec!["a", "b"]);
     }
 }
