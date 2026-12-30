@@ -122,12 +122,33 @@ whenever it is non-zero — that is, for **both** of its directions — so
 |----------|---------|-------------|
 | `forge.physics.applyForce(entityId, fx, fy, fz)` | `void` | Apply continuous force |
 | `forge.physics.applyImpulse(entityId, fx, fy, fz)` | `void` | Apply instant impulse |
+| `forge.physics.setVelocity(entityId, x, y, z)` | `void` | Set the velocity, in units per second. `0, 0, 0` stops the object |
+| `forge.physics.setAngularVelocity(entityId, x, y, z)` | `void` | Set the angular velocity around each axis, in radians per second |
+| `forge.physics.getVelocity(entityId)` | `{x, y, z} \| null` | Velocity in the last frame. `null` for an object without 3D physics, and in `onStart` |
+| `forge.physics.getAngularVelocity(entityId)` | `{x, y, z} \| null` | Angular velocity in the last frame (rad/s), or `null` as above |
 | `forge.physics.isGrounded(entityId)` | `boolean` | Whether the kinematic character controller last reported ground contact. Synchronous — 3D ground contact falls out of the character sweep the engine already ran, so unlike the 2D version it needs no raycast. `false` for an entity with no character controller |
 | `forge.physics.getContacts(entityId, radius?)` | `string[]` | IDs currently in contact (radius overrides collider size) |
 | `forge.physics.distanceTo(a, b)` | `number` | Distance between two entities |
 | `forge.physics.onCollisionEnter(entityId, cb)` | `void` | Callback on collision start; `cb(otherEntityId)` |
 | `forge.physics.onCollisionExit(entityId, cb)` | `void` | Callback on collision end; `cb(otherEntityId)` |
 | `forge.physics.offCollision(entityId)` | `void` | Remove all collision callbacks for this entity |
+
+`setVelocity` and `setAngularVelocity` move a Dynamic body, or a Kinematic (Velocity) one.
+They have no effect on other bodies. A number that is not finite is an error, and an object
+that is not in the game is named in the console.
+
+Example: a crate that is put back when it falls off the level. The last two calls make
+sure that it arrives at rest.
+
+```typescript
+function onUpdate(dt) {
+  const crate = forge.getTransform(entityId);
+  if (!crate || crate.position[1] > -10) return;
+  forge.setPosition(entityId, 0, 3, 0);
+  forge.physics.setVelocity(entityId, 0, 0, 0);
+  forge.physics.setAngularVelocity(entityId, 0, 0, 0);
+}
+```
 
 ## forge.physics2d
 

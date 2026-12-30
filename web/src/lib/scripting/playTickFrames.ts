@@ -30,6 +30,10 @@ export interface PlayTickEntityState {
   position: PlayTickVec3;
   rotation: PlayTickVec3;
   scale: PlayTickVec3;
+  /** Units per second. Only a 3D body has one. */
+  velocity?: PlayTickVec3;
+  /** Radians per second. */
+  angularVelocity?: PlayTickVec3;
 }
 
 export interface PlayTickEntityInfo {
