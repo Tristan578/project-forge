@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { useScrollLock } from '@spawnforge/ui';
 import { MoreVertical, FolderOpen, Edit, Trash2 } from 'lucide-react';
 
 interface ProjectCardProps {
@@ -21,6 +22,7 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(project.name);
   const [showConfirm, setShowConfirm] = useState(false);
+  useScrollLock(showMenu);
 
   const relativeTime = useMemo(() => {
     const then = new Date(project.updatedAt).getTime();

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useDialogLayer } from '@spawnforge/ui';
+import { useDialogLayer, useScrollLock } from '@spawnforge/ui';
 import { Settings, Coins, Key, CreditCard, Palette, X } from 'lucide-react';
 import { TokenDashboard } from './TokenDashboard';
 import { ApiKeyManager } from './ApiKeyManager';
@@ -27,6 +27,7 @@ interface SettingsPanelProps {
 export function SettingsPanel({ onClose, initialTab = 'tokens' }: SettingsPanelProps) {
   const [activeTab, setActiveTab] = useState<Tab>(initialTab);
   const dialogRef = useRef<HTMLDivElement>(null);
+  useScrollLock(true);
 
   // `useState(initialTab)` reads the prop ONCE, at mount. `Sidebar` renders this
   // panel as `{settingsTab && <SettingsPanel initialTab={settingsTab} …/>}`, so
