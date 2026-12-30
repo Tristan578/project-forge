@@ -90,10 +90,15 @@ const CASES: Case[] = [
     expect(brief()).toEqual({ ...FIXTURE, openDecisions: [] })],
 ];
 
+/** What does not change a brief: going through the history, and opening and saving it. */
+const NO_CHANGE = [
+  'undo', 'redo', 'canUndo', 'canRedo', 'hydrate', 'serialize', 'editedSinceLoad', 'markSaved', 'discardUnreadable',
+];
+
 describe('each change (idea.FR-1.OP-01)', () => {
   it('has a case below', () => {
     const changes = Object.entries(s())
-      .filter(([name, value]) => typeof value === 'function' && !['undo', 'redo', 'canUndo', 'canRedo'].includes(name))
+      .filter(([name, value]) => typeof value === 'function' && !NO_CHANGE.includes(name))
       .map(([name]) => name);
     expect(changes.length).toBeGreaterThan(0);
     expect([...new Set(CASES.map(([name]) => name))].sort()).toEqual(changes.sort());

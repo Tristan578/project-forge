@@ -5,6 +5,7 @@ import { exportGame } from '@/lib/export/exportEngine';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { keepRecoveryCopy } from '@/lib/storage/autoSave';
 import { exportAsZip } from '@/lib/export/zipExporter';
@@ -54,6 +55,7 @@ describe('game export and editor recovery isolation', () => {
     vi.mocked(useEditorStore.getState).mockReturnValue(editor as unknown as ReturnType<typeof useEditorStore.getState>);
     useMusicArrangementStore.getState().addTrack('Theme tune');
     useDialogueStore.getState().addTree('Guard');
+    useBriefStore.getState().createBrief();
     await exportGame({ title: 'Game', mode: 'zip', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
 
     expect(exportAsZip).toHaveBeenCalledTimes(1);
@@ -63,11 +65,13 @@ describe('game export and editor recovery isolation', () => {
     expect(game).not.toHaveProperty('prefabDefinitions');
     expect(game).not.toHaveProperty('musicArrangement');
     expect(game).not.toHaveProperty('dialogue');
+    expect(game).not.toHaveProperty('gameBrief');
 
     const recovery = JSON.parse(sessionStorage.getItem('forge:scene-last-json')!);
     expect(recovery.prefabInstances).toEqual(expectedInstances);
     expect(recovery.musicArrangement.tracks).toHaveLength(1);
     expect(recovery.dialogue).toContain('Guard');
+    expect(recovery.gameBrief).toEqual(useBriefStore.getState().brief);
     expect(recovery.prefabDefinitions.map((prefab: { id: string }) => prefab.id)).toEqual([source.id, child.id]);
     expect(recovery.prefabDefinitions[0].snapshot.name).toBe('Original');
     expect(recovery.prefabDefinitions[0].children[0].prefabId).toBe(child.id);

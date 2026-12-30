@@ -5,6 +5,8 @@ import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { replaceNewerSave, saveSceneToCloud } from '@/lib/projects/cloudSave';
 import { keepSetForLater, planFileSet, rememberAddedSets, type SetChoice } from '@/lib/scenes/projectSet';
+import { applyBriefToSceneData } from '@/lib/game-creation/briefSceneData';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
@@ -14,7 +16,10 @@ import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { isOpenSceneOnlyHere, type NewestSave } from '@/lib/projects/cloudScenes';
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
+import { sceneListTab } from '@/lib/scenes/sceneListTab';
 import type { SceneEntry } from '@/lib/scenes/sceneManager';
+import { SCENE_ID_KEY } from '@/lib/scenes/sceneSetKeys';
+import { saveAutoSaveEntry } from '@/lib/storage/autoSave';
 import { dismissToast, showError, showInfo, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
 import { hasScriptDrafts } from '@/stores/scriptDraftStore';
@@ -186,14 +191,25 @@ export function SceneToolbar() {
     handleCloudSave();
   };
 
-  const handleOpenNewer = () => {
+  const handleOpenNewer = async () => {
     if (!conflict) return;
     try {
       keepScenesHere(conflict.projectId, [conflict.mine]);
       keepSetForLater(conflict.projectId);
+      const brief = useBriefStore.getState().serialize();
+      if (brief !== null) {
+        // The recovery copy is what the page asks about after the reload (`AutoSaveRecovery`).
+        const { projectId: id, mine } = conflict;
+        const tab = sceneListTab(id);
+        const isKept = await saveAutoSaveEntry({
+          projectId: id, sceneName: mine.name, savedAt: new Date().toISOString(), ...(tab ? { basedOn: tab.revision } : {}),
+          sceneJson: JSON.stringify(applyBriefToSceneData({ ...mine.data, [SCENE_ID_KEY]: mine.id }, brief)),
+        });
+        if (!isKept) throw new Error('The game brief could not be stored');
+      }
     } catch (error) {
-      console.error('[Scenes] The scene, or the menus and conversations, could not be kept in this browser:', error);
-      showError(`This browser has no room to keep your version of the scene "${conflict.mine.name.slice(0, 40)}", or your menus and conversations. `
+      console.error('[Scenes] The scene, the menus and conversations, or the game brief could not be kept in this browser:', error);
+      showError(`This browser has no room to keep your version of the scene "${conflict.mine.name.slice(0, 40)}", or your menus and conversations, or your game brief. `
         + 'Nothing was changed. Cancel and download the scene as a file, or free up browser storage, and try again.');
       return;
     }

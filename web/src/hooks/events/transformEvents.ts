@@ -16,6 +16,8 @@ import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMod
 import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
 import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
 import { foldSceneIdIntoSceneJson } from '@/lib/scenes/sceneSetKeys';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
+import { foldBriefIntoSceneJson } from '@/lib/game-creation/briefSceneData';
 import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -34,9 +36,10 @@ import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/check
 
 const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
 
-/** Whether the project's game UI or dialogue was edited since they were loaded or saved. */
+/** Whether the project's game UI, dialogue or brief was edited since they were loaded or saved. */
 const editorDataEditedSinceLoad = () =>
-  useUIBuilderStore.getState().editedSinceLoad() || useDialogueStore.getState().editedSinceLoad();
+  useUIBuilderStore.getState().editedSinceLoad() || useDialogueStore.getState().editedSinceLoad()
+  || useBriefStore.getState().editedSinceLoad();
 
 // Debounced auto-save: triggers export_scene command after inactivity
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -273,7 +276,8 @@ export function handleTransformEvent(
       // music clears it, and a recovery copy is all that the project has after a crash.
       //
       // The scene's id goes in too, because a UI screen can be limited to a scene (#10571).
-      const json = foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(
+      // So does the game brief (#10176), which belongs to the project like the UI and the dialogue.
+      const json = foldBriefIntoSceneJson(foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(
         foldArrangementIntoSceneJson(
           foldGameUiIntoSceneJson(
             foldCompletionModeIntoSceneJson(
@@ -285,7 +289,7 @@ export function handleTransformEvent(
           useMusicArrangementStore.getState().serialize(),
         ),
         useDialogueStore.getState().dialogueTrees,
-      ), state.activeSceneId);
+      ), state.activeSceneId), useBriefStore.getState().serialize());
 
       const editorDataEdited = editorDataEditedSinceLoad();
       // The first export after opening a project shows what was opened, although the engine has reported it like edits.
@@ -314,6 +318,7 @@ export function handleTransformEvent(
       });
       useUIBuilderStore.getState().markSaved();
       useDialogueStore.getState().markSaved();
+      useBriefStore.getState().markSaved();
       // Dispatch DOM event so SceneToolbar can trigger file download
       window.dispatchEvent(
         new CustomEvent<SceneExportedDetail>(SCENE_EXPORTED_EVENT, {
@@ -330,7 +335,7 @@ export function handleTransformEvent(
       useEditorStore.setState({
         sceneName: payload.name,
         sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
-        // The game UI and dialogue belong to the project, and can hold edits that are
+        // The game UI, dialogue and brief belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).
         sceneModified: editorDataEditedSinceLoad(),
         openSceneModified: false,

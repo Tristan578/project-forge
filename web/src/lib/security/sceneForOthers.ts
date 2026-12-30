@@ -16,9 +16,11 @@
  * replaces that name too, unless a script may look the object up by it.
  *
  * `toRemixScene` copies fields it does not know. When you add scene data that can hold a
- * file name or a prompt, handle it here.
+ * file name or a prompt, handle it here. What is only the author's, such as the game brief,
+ * goes into `stripAuthoringOnlySceneData`, which publishing and exporting use, too.
  */
 
+import { stripAuthoringOnlySceneData } from '@/lib/scenes/sceneSetKeys';
 import { quarantineRemixedScripts, type QuarantineResult } from './remixSanitizer';
 
 type Fields = Record<string, unknown>;
@@ -33,8 +35,8 @@ const pick = (value: Fields, keys: readonly string[]): Fields =>
  * The parts of a scene file that the player's engine reads (`SceneFile` in
  * engine/src/core/scene_file.rs; the play route's test compares the two). A list of what
  * to send, not of what to remove, because the editor keeps its own data in the
- * same object: the prefab library, the music arrangement, and whatever is added
- * next. Add a key here when the player starts to use it; `gameUi` waits for that.
+ * same object: the prefab library, the music arrangement, the game brief, and whatever is
+ * added next. Add a key here when the player starts to use it; `gameUi` waits for that.
  * `tilesets` is here for #10566, which adds it to the scene file.
  *
  * The list covers top-level keys only. A new field INSIDE an entity or a tileset is
@@ -268,8 +270,9 @@ function renameInJson(json: string, renamer: Renamer): string | null {
  * @param sceneData The published scene; not mutated.
  */
 export function toRemixScene(sceneData: Fields): QuarantineResult {
-  const { assets, ...rest } = sceneData;
-  const renamer = createRenamer(sceneData);
+  const scene = stripAuthoringOnlySceneData(sceneData);
+  const { assets, ...rest } = scene;
+  const renamer = createRenamer(scene);
   const remix: Fields = {};
   // First, so that the references below find the new names.
   if (isRecord(assets)) {

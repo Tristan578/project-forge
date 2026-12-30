@@ -5,6 +5,7 @@ import { AlertTriangle, Loader2, RefreshCw, X } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useEditorStore } from '@/stores/editorStore';
 import { isSetEditedSinceOpen, planFileSet, type SetChoice } from '@/lib/scenes/projectSet';
+import { hasOtherBrief, takeBriefFromFile } from '@/lib/game-creation/briefSceneData';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { getWasmModule } from '@/hooks/useEngine';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
@@ -22,6 +23,29 @@ import {
 const STALE_THRESHOLD_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 /**
+ * Keep a copy apart that is based on an older version of the project, and delete it where it was.
+ * @returns `false` when that is not possible, so that the person has to decide about it.
+ */
+function keepApart(entry: AutoSaveEntry): boolean {
+  try {
+    const kept = keepRecoveryCopyHere(entry.projectId, entry);
+    if (kept === 'unreadable') return false;
+    void deleteAutoSaveEntry(entry.projectId);
+    if (kept === 'kept') {
+      showPersistentInfo(
+        'The project was saved somewhere else after your last changes here. They are kept in this browser: '
+        + 'see "Only in this browser" in the Scene Browser, and the offers in the UI Builder and the Dialogue Editor.',
+        { id: 'recovery-kept' },
+      );
+    }
+    return true;
+  } catch (error) {
+    console.error('[Scenes] The recovery copy could not be kept apart:', error);
+    return false;
+  }
+}
+
+/**
  * On mount, checks IndexedDB for a stale auto-save belonging to the current
  * project. If one is found that is newer than the last cloud save, shows a
  * recovery prompt offering to reload the scene from the backup.
@@ -37,6 +61,8 @@ export function AutoSaveRecovery() {
 
   const [entry, setEntry] = useState<AutoSaveEntry | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  // The project has one brief, so another one cannot be kept apart like a scene. It is asked about first.
+  const [isAboutBrief, setIsAboutBrief] = useState(false);
 
   // Track whether the WASM engine is ready to accept commands (PF-587).
   // Initialise from the current module state; poll only when the dialog is
@@ -78,24 +104,9 @@ export function AutoSaveRecovery() {
       // By another tab, which had an older version of the project open when it kept the copy.
       const isOfOldTab = session !== null && loaded.basedOn !== undefined && loaded.basedOn !== session.revision && isLaterThanCloud;
       if (session?.savedElsewhere || isOfOldTab) {
-        try {
-          const kept = keepRecoveryCopyHere(projectId, loaded);
-          if (kept === 'nothing new') {
-            void deleteAutoSaveEntry(projectId);
-            return;
-          }
-          if (kept === 'kept') {
-            void deleteAutoSaveEntry(projectId);
-            showPersistentInfo(
-              'The project was saved somewhere else after your last changes here. They are kept in this browser: '
-              + 'see "Only in this browser" in the Scene Browser, and the offers in the UI Builder and the Dialogue Editor.',
-              { id: 'recovery-kept' },
-            );
-            return;
-          }
-        } catch (error) {
-          console.error('[Scenes] The recovery copy could not be kept apart:', error);
-        }
+        const isOther = hasOtherBrief(loaded.sceneJson);
+        if (!isOther && keepApart({ ...loaded, projectId })) return;
+        setIsAboutBrief(isOther);
         // Never deleted unseen: the person decides about it below.
         setEntry(loaded);
         return;
@@ -121,8 +132,18 @@ export function AutoSaveRecovery() {
   // Until the person answers, the stored copy may be the only one of their work.
   useEffect(() => (entry ? holdRecoveryCopy() : undefined), [entry]);
 
+  /** The author has decided about the brief. The rest of the copy is kept apart, or offered if that is not possible. */
+  const goOnAfterBrief = useCallback((copy: AutoSaveEntry) => {
+    setIsAboutBrief(false);
+    if (keepApart(copy)) setEntry(null);
+  }, []);
+
   const handleRecover = useCallback(async () => {
     if (!entry) return;
+    if (isAboutBrief) {
+      if (takeBriefFromFile(entry.sceneJson)) goOnAfterBrief(entry);
+      return;
+    }
     // Guard: do not dispatch load_scene before the engine is initialised.
     // If we delete the auto-save entry before the engine is ready the backup is
     // permanently lost even though the scene was never loaded (PF-587).
@@ -178,15 +199,19 @@ export function AutoSaveRecovery() {
     // Only delete the auto-save entry after successfully dispatching the load.
     void deleteAutoSaveEntry(entry.projectId);
     setEntry(null);
-  }, [entry, engineReady, loadScene, sceneLoadRefusal, setSceneName, scenes, activeSceneId]);
+  }, [entry, isAboutBrief, goOnAfterBrief, engineReady, loadScene, sceneLoadRefusal, setSceneName, scenes, activeSceneId]);
 
   const handleDismiss = useCallback(() => {
+    if (entry && isAboutBrief) {
+      goOnAfterBrief(entry);
+      return;
+    }
     if (entry) {
       void deleteAutoSaveEntry(entry.projectId);
     }
     setDismissed(true);
     setEntry(null);
-  }, [entry]);
+  }, [entry, isAboutBrief, goOnAfterBrief]);
 
   // Hook must be called unconditionally (React rules), but only activates when dialog renders
   const dialogRef = useDialogA11y(handleDismiss);
@@ -202,7 +227,7 @@ export function AutoSaveRecovery() {
           <div className="flex items-center gap-3">
             <AlertTriangle className="h-6 w-6 shrink-0 text-amber-400" />
             <h2 id="autosave-recovery-title" className="text-lg font-semibold text-white">
-              Unsaved work recovered
+              {isAboutBrief ? 'Unsaved game brief recovered' : 'Unsaved work recovered'}
             </h2>
           </div>
           <button
@@ -214,14 +239,29 @@ export function AutoSaveRecovery() {
           </button>
         </div>
 
-        <p className="mb-2 text-sm text-zinc-300">
-          An auto-save of <span className="font-medium text-white">{entry.sceneName}</span> was
-          found from {timeAgo}.
-        </p>
-        <p className="mb-5 text-xs text-zinc-400">
-          This may contain work that was not saved to the cloud before the browser
-          was closed or crashed.
-        </p>
+        {isAboutBrief ? (
+          <>
+            <p className="mb-2 text-sm text-zinc-300">
+              The project was saved somewhere else after your last changes here. This browser has
+              another game brief than the project, from {timeAgo}.
+            </p>
+            <p className="mb-5 text-xs text-zinc-400">
+              Restore puts it in place of the project&apos;s, and Undo in the Game Brief panel brings that one back.
+              Discard deletes it. Your scene, menus and conversations stay in this browser either way.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="mb-2 text-sm text-zinc-300">
+              An auto-save of <span className="font-medium text-white">{entry.sceneName}</span> was
+              found from {timeAgo}.
+            </p>
+            <p className="mb-5 text-xs text-zinc-400">
+              This may contain work that was not saved to the cloud before the browser
+              was closed or crashed.
+            </p>
+          </>
+        )}
 
         <div className="flex gap-3">
           <button

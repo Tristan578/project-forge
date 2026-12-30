@@ -262,6 +262,7 @@ describe('POST /api/community/games/[id]/fork', () => {
     // The second screen belongs to a scene that is not in the game (#10571).
     const source = {
       entities: [{ scriptData: { source: 'legacy-source', enabled: true } }],
+      gameBrief: { title: 'secret plans' }, // The creator's plans are nobody else's (#10176).
       sceneId: 's', gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }, { id: 'secret', sceneIds: ['other'] }] }),
     };
     const select = vi.fn()
@@ -285,6 +286,7 @@ describe('POST /api/community/games/[id]/fork', () => {
       sceneData: { entities: [{ scriptData: { source: 'legacy-source', enabled: false } }] },
     });
     expect(values.mock.calls[0][0].sceneData.gameUi).not.toContain('secret');
+    expect(values.mock.calls[0][0].sceneData).not.toHaveProperty('gameBrief');
     expect(source.entities[0].scriptData.enabled).toBe(true);
   });
 

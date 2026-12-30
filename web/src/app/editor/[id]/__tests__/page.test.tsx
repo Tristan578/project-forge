@@ -21,6 +21,8 @@ import EditorPage from '../page';
 import { useEditorStore } from '@/stores/editorStore';
 import { hasDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { isRecoverySettling, recoverySceneLoaded, recoverySceneReplaced } from '@/lib/storage/autoSave';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
+import briefFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -219,6 +221,16 @@ describe('EditorPage reopen restores the completion mode (#9998)', () => {
 
     await waitFor(() => expect(dialogue().dialogueTrees).toEqual(saved));
     localStorage.clear();
+  });
+
+  // #10176: and for the game brief.
+  it('shows the project\'s own brief before the engine attaches, not the previous project\'s', async () => {
+    const briefs = () => useBriefStore.getState();
+    briefs().createBrief(briefFixture);
+    serveProject({ ...BASE_SCENE, gameBrief: { ...briefFixture, title: 'Saved' } });
+    render(<EditorPage />);
+    await waitFor(() => expect(briefs().brief).toEqual({ ...briefFixture, openDecisions: undefined, title: 'Saved' }));
+    expect([briefs().canUndo(), briefs().editedSinceLoad()]).toEqual([false, false]);
   });
 
   it('opens a legacy project (no field) in the legacy win mode, not the previous project mode', async () => {

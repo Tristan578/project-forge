@@ -44,12 +44,18 @@ import { AutoSaveRecovery } from '@/components/editor/AutoSaveRecovery';
 import { EarlierSetsOffer } from '@/components/editor/EarlierSetsOffer';
 import { SceneBrowser } from '@/components/editor/SceneBrowser';
 import { SceneToolbar } from '@/components/editor/SceneToolbar';
+import { useBriefStore } from '@/lib/game-creation/briefStore';
+import { openBrief } from '@/lib/game-creation/briefSceneData';
+import briefFixture from '@/lib/game-creation/__fixtures__/idea-score3-v1-win.json';
+import * as engineHook from '@/hooks/useEngine';
+import { saveToIndexedDB } from '@/lib/storage/indexedDBFallback';
+import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
 import { loadProjectScenes, saveProjectScenes, type ProjectScenes, type SceneFileData } from '@/lib/scenes/sceneManager';
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import { offeredSets } from '@/lib/scenes/projectSet';
-import { downloadSceneFile } from '@/lib/sceneFile';
+import { downloadSceneFile, readSceneFile } from '@/lib/sceneFile';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
@@ -137,6 +143,7 @@ async function open() {
   const loaded = await loadCloudScenes(id, project);
   autoSave.recoveryProjectOpening();
   editor().setProjectId(id);
+  openBrief(project.sceneData);
   editor().loadScene(JSON.stringify(project.sceneData), { deferUntilEngineAttaches: true, projectSet: 'own' });
   openCloudScenes(loaded, editor().setScenes);
   await Promise.resolve();
@@ -820,6 +827,164 @@ describe('after a server from before has saved', () => {
     expect(await screen.findByRole('dialog', { name: 'There is a newer version of this project' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Replace it with mine' }));
     await waitFor(async () => expect(await cloudMarks()).toMatchObject({ Main: 'main 2' }));
+  });
+});
+
+// idea.FR-1.OP-01 (#10176)
+describe('the game brief', () => {
+  const briefs = () => useBriefStore.getState();
+  /** What a new session starts with. */
+  const forget = () => briefs().hydrate(undefined);
+  /** Opens the project in a new session, on another computer. */
+  const reopen = async () => {
+    leave();
+    forget();
+    await open();
+  };
+  beforeEach(forget);
+
+  it('is there again as it was after saving, closing and opening, with its ids and its mode', async () => {
+    await open();
+    briefs().createBrief(briefFixture);
+    await save();
+    await reopen();
+    expect(briefs().brief).toEqual(briefFixture);
+    expect(briefs().canUndo()).toBe(false);
+  });
+
+  it('belongs to the project: another scene does not change it, and no scene holds a copy', async () => {
+    await saveTwoLevels();
+    briefs().createBrief(briefFixture);
+    await goTo('Level 2');
+    await save();
+    expect(briefs().brief).toEqual(briefFixture);
+    expect(JSON.stringify(await sql()`SELECT data FROM project_scenes WHERE project_id = ${id}`)).not.toContain('Lantern Yard');
+    expect(JSON.stringify(list().scenes)).not.toContain('Lantern Yard');
+    await reopen();
+    expect(briefs().brief).toEqual(briefFixture);
+  });
+
+  it('is in the file of the project, and comes back from it in a new project', async () => {
+    briefs().createBrief(briefFixture);
+    handle('SCENE_EXPORTED', { json: JSON.stringify(level('mine')), name: 'Scene' });
+    const file = new File([sessionStorage.getItem('forge:scene-last-json')!], 'game.forge');
+    forget();
+    await open();
+    expect(editor().loadScene(await readSceneFile(file))).toBe(true);
+    expect(briefs().brief).toEqual(briefFixture);
+  });
+
+  it.each([
+    ['from a newer version', { ...briefFixture, briefVersion: 99 }],
+    ['damaged', { title: 'Half a brief', systems: 'gone' }],
+  ])('is kept when it cannot be read, because it is %s', async (_why, stored) => {
+    await sql()`UPDATE projects SET scene_data = ${JSON.stringify({ ...sceneFixture('Main'), gameBrief: stored })}::jsonb WHERE id = ${id}`;
+    await open();
+    expect(failed()).toContain('The game brief of this project could not be read');
+    expect(briefs().brief).toBeNull();
+    // Nothing takes its place by accident.
+    expect(briefs().createBrief().ok).toBe(false);
+    edit('later');
+    await save();
+    const saved = (await cloud()).scene_data as unknown as { gameBrief: unknown };
+    expect(saved).toMatchObject({ entities: [{ name: 'later' }] });
+    expect(saved.gameBrief).toEqual(stored);
+  });
+
+  beforeEach(() => { vi.spyOn(engineHook, 'getWasmModule').mockReturnValue({} as never); });
+
+  // The author goes on with the brief, which is then only in a recovery copy.
+  const mine = { ...briefFixture, title: 'Mine' };
+  const copyWith = (brief: unknown, more: object, mark = 'mine') => ({
+    projectId: id, sceneName: 'Main', savedAt: new Date(Date.now() + 60_000).toISOString(), ...more,
+    sceneJson: JSON.stringify({ ...level(mark), ...list().scenes[0]?.data, entities: level(mark).entities, sceneId: editor().activeSceneId, gameBrief: brief }),
+  });
+  const offer = (entry: object) => {
+    vi.spyOn(autoSave, 'loadAutoSaveEntry').mockResolvedValue(entry as never);
+    const deleted = vi.spyOn(autoSave, 'deleteAutoSaveEntry').mockResolvedValue(undefined);
+    render(<AutoSaveRecovery />);
+    return deleted;
+  };
+
+  it.each([false, true])('comes back from a recovery copy, and one undo brings the opened one back (menus edited since: %s, and left as they are)', async (isEdited) => {
+    await open();
+    briefs().createBrief(briefFixture);
+    await save();
+    await reopen();
+    if (isEdited) {
+      useUIBuilderStore.getState().createScreen('Edited', 'blank');
+      vi.spyOn(useProjectSetChoiceStore.getState(), 'ask').mockResolvedValue('project');
+    }
+    const entry = copyWith(mine, {});
+    const deleted = offer({ ...entry, sceneJson: JSON.stringify({ ...JSON.parse(entry.sceneJson) as object, gameUi: JSON.stringify({ version: 1, screens: [{ id: 'm', name: 'Old menu', widgets: [] }], globalTheme: null }) }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(deleted).toHaveBeenCalled());
+    expect(briefs().brief).toEqual(mine);
+    briefs().undo();
+    expect(briefs().brief).toEqual(briefFixture);
+  });
+
+  it.each([
+    ['Restore', 'Mine', 'only the brief is new', 'main 1'], ['Discard', briefFixture.title, 'only the brief is new', 'main 1'],
+    ['Restore', 'Mine', 'the scene is new, too', 'crash'], ['Discard', briefFixture.title, 'the scene is new, too', 'crash'],
+  ])('in a recovery copy of an older version of the project is asked about: %s gives "%s" (%s)', async (button, title, _what, mark) => {
+    await open();
+    edit('main 1');
+    briefs().createBrief(briefFixture);
+    await save();
+    const deleted = offer(copyWith(mine, { basedOn: 0 }, mark));
+    expect((await screen.findByRole('dialog', { name: 'Unsaved game brief recovered' })).textContent).toContain('another game brief than the project');
+    expect(deleted).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect(briefs().brief?.title).toBe(title);
+    expect(deleted).toHaveBeenCalled();
+    // The scene of the newer save stays open.
+    expect(markOf(engine)).toBe('main 1');
+    expect(here()).toEqual(mark === 'crash' ? ['Main: crash'] : []);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('is not lost when the author opens the newer version of the project', async () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    await open();
+    await save();
+    await saveElsewhere('theirs');
+    briefs().createBrief(mine);
+    await save('error');
+    vi.mocked(saveToIndexedDB).mockResolvedValueOnce(false);
+    const newer = async () => fireEvent.click(await screen.findByRole('button', { name: 'Open the newer version' }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await newer();
+    await waitFor(() => expect(vi.mocked(showError).mock.calls[0]?.[0]).toContain('or your game brief'));
+    expect(reload).not.toHaveBeenCalled();
+    idb.clear();
+    await newer();
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    forget();
+    await open();
+    expect(briefs().brief).toBeNull();
+    render(<AutoSaveRecovery />);
+    await screen.findByRole('dialog', { name: 'Unsaved game brief recovered' });
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(briefs().brief).toEqual(mine);
+    expect(markOf(engine)).toBe('theirs');
+  });
+
+  it.each([['project', briefFixture.title], ['both', 'Mine']] as const)('in a file is opened with "%s" as %s', async (projectSet, title) => {
+    await open();
+    briefs().createBrief(briefFixture);
+    expect(editor().loadScene(copyWith(mine, {}).sceneJson, { projectSet })).toBe(true);
+    expect(briefs().brief?.title).toBe(title);
+  });
+
+  it('cannot be saved into a project of someone else', async () => {
+    await open();
+    briefs().createBrief(briefFixture);
+    const before = await cloud();
+    state.userId = (await seedUser(sql(), { clerkId: 'other' })).id;
+    await save('error');
+    expect(await cloud()).toEqual(before);
   });
 });
 

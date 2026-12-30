@@ -210,6 +210,8 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
     const sourceScene = {
       // The second screen belongs to a scene that is not in the game (#10571).
       sceneId: 's', gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }, { id: 'secret', sceneIds: ['other'] }] }),
+      // The creator's plans are nobody else's (#10176).
+      gameBrief: { title: 'secret plans' },
       formatVersion: 1,
       entities: [
         { id: 1, scriptData: { source: hostile, enabled: true } },
@@ -252,6 +254,7 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
     // Quarantined, not scrubbed: the remixer can still read and adapt it.
     expect(handedOver.entities[0].scriptData?.source).toBe(hostile);
     expect(JSON.stringify(handedOver)).not.toContain('secret');
+    expect(handedOver).not.toHaveProperty('gameBrief');
     // And the row we read from is untouched.
     expect(sourceScene.entities[0].scriptData?.enabled).toBe(true);
   });

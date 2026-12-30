@@ -8,7 +8,7 @@ import { moderateContent } from '@/lib/moderation/contentFilter';
 import { checkTrademark } from '@/lib/moderation/trademarkFilter';
 import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
 import { PUBLISH_LIMITS, SCENE_LIMITS } from '@/lib/projects/limits';
-import { readSceneId, SCENE_ID_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { readSceneId, SCENE_ID_KEY, stripAuthoringOnlySceneData, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { logger } from '@/lib/logging/logger';
 import { extractRequestId } from '@/lib/logging/requestContext';
 import { captureException } from '@/lib/monitoring/sentry-server';
@@ -264,7 +264,8 @@ async function POST_impl(request: NextRequest) {
   // The other scenes, and the screens that show only there, are not part of this game.
   // What a player or a remixer may not see is left out when the game is read (`sceneForOthers.ts`),
   // because a remix needs more of this copy than a player does.
-  const publishedScene = withOwnScreensOnly(startScene);
+  // The author's own notes never belong in it, so they are not stored with it either.
+  const publishedScene = stripAuthoringOnlySceneData(withOwnScreensOnly(startScene));
   if (isTooBigToSend(publishedScene)) {
     return NextResponse.json({
       error: `This scene, with the menus and conversations of the project, is too big for a published game. Together they can have ${SCENE_LIMITS.bytesPerRequest / 1_000_000} MB. `

@@ -35,8 +35,9 @@ export function SaveConflictDialog({ open, savedAt, onOpenNewer, onReplace, onCl
           <strong>Open the newer version</strong> reloads the page.{' '}
           Your version of the scene stays in this browser, in the Scene Browser under &quot;Only in this browser&quot;.
           Your menus and conversations are offered in the UI Builder and the Dialogue Editor.
+          If your game brief is another one, you are asked about it after that.
         </p>
-        <p><strong>Replace it with mine</strong> saves your scenes, menus and conversations over it. What was changed or added there can be lost, and this cannot be undone.</p>
+        <p><strong>Replace it with mine</strong> saves your scenes, menus, conversations and game brief over it. What was changed or added there can be lost, and this cannot be undone.</p>
       </div>
     </Dialog>
   );

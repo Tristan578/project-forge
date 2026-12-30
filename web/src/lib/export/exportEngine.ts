@@ -1,4 +1,4 @@
-import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, stripAuthoringOnlySceneData, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { showsInScene } from '@/lib/ui/screenScenes';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
@@ -171,7 +171,7 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
         delete sceneData[ARRANGEMENT_SCENE_DATA_KEY];
         // Exported games have no dialogue player yet, so the trees would only add size (#10562).
         delete sceneData[DIALOGUE_SCENE_KEY];
-        const uiData = injectUIData(sceneData);
+        const uiData = injectUIData(stripAuthoringOnlySceneData(sceneData));
         resolve(uiData);
       } catch (err) {
         console.error('[Export] Failed to parse scene data:', err);

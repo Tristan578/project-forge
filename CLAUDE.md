@@ -90,7 +90,10 @@ deliberately. **Any new path that moves `sceneData` across a user boundary must
 go through `web/src/lib/security/sceneForOthers.ts`: `toRemixScene()` for
 anything saved into another person's project, and `toPlayerScene()` only for
 playing, because it leaves scripts on.** Both also leave out the creator's file
-names and prompts. `sceneForOthersCoverage.test.ts` checks the readers of
+names and prompts, and what only the creator may see, such as the game brief
+(`stripAuthoringOnlySceneData()` in `web/src/lib/scenes/sceneSetKeys.ts`, #10176).
+Such data goes into that function, which publishing and exporting call too.
+`sceneForOthersCoverage.test.ts` checks the readers of
 published scenes. The quarantine inside `toRemixScene()` is the only thing
 standing between a published game's script and a stranger's `Function(...)`.
 Playing a published game still runs the creator's scripts by design — the
