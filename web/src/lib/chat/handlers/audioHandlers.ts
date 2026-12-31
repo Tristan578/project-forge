@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { ToolHandler, ExecutionResult } from './types';
 import { zEntityId, parseArgs } from './types';
 import { audioManager } from '@/lib/audio/audioManager';
+import { lookupOwn } from '@/lib/utils/ownLookup';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 
 const zStem = z.object({
@@ -134,7 +135,7 @@ export const audioHandlers: Record<string, ToolHandler> = {
     }
   },
 
-  set_audio_occlusion: async (args, _ctx): Promise<ExecutionResult> => {
+  set_audio_occlusion: async (args, ctx): Promise<ExecutionResult> => {
     try {
       const p = parseArgs(z.object({
         entityId: zEntityId,
@@ -145,9 +146,12 @@ export const audioHandlers: Record<string, ToolHandler> = {
       const enabled = p.data.enabled ?? true;
       audioManager.setOcclusion(p.data.entityId, enabled);
 
+      let noEffect = '';
+      if (enabled && ctx.store.projectType === '2d') noEffect = ' It changes nothing in a 2D project, where sounds have no distance.';
+      else if (enabled && !lookupOwn(ctx.store.entityAudio, p.data.entityId)?.spatial) noEffect = ' It changes nothing until the entity has a sound with spatial set to true (set_audio).';
       return {
         success: true,
-        result: `Audio occlusion ${enabled ? 'enabled' : 'disabled'} for entity ${p.data.entityId}`,
+        result: `Audio occlusion ${enabled ? 'enabled' : 'disabled'} for entity ${p.data.entityId}.${noEffect}`,
       };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to set audio occlusion' };

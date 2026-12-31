@@ -123,7 +123,7 @@ forge.audio.muteBus("sfx", true);
 ```
 
 ## Tips
-- Spatial audio only works during **Play mode** — preview playback in Edit mode is non-spatial
+- Spatial audio works during **Play mode** in a 3D project and is heard from the view — preview playback in Edit mode and 2D projects are non-spatial
 - Use the **Music** bus for looping background tracks and **SFX** for one-shots
 - Crossfades create smooth transitions between music tracks
 - Import audio as `.ogg` for best compression/quality balance

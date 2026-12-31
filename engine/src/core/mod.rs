@@ -89,6 +89,7 @@ pub mod selection;
 pub mod skeletal_animation2d;
 pub mod skeleton2d;
 pub mod snap;
+pub mod sound_places;
 /// Source-parity gates for every `EntitySnapshot` producer, including the four
 /// under `bridge/` that `cargo test` never compiles.
 ///

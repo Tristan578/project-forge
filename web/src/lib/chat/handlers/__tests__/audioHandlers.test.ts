@@ -332,6 +332,17 @@ describe('audioHandlers', () => {
       expect(result.result).toContain('enabled');
     });
 
+    it.each([
+      ['no sound', { entityAudio: {} }, /until the entity has a sound with spatial/],
+      ['a sound that is not spatial', { entityAudio: { e1: { spatial: false } } }, /until the entity has a sound with spatial/],
+      ['a 2D project', { entityAudio: { e1: { spatial: true } }, projectType: '2d' }, /nothing in a 2D project/],
+      ['a spatial sound', { entityAudio: { e1: { spatial: true } }, projectType: '3d' }, /for entity e1\.$/],
+    ])('says whether it will be heard: %s', async (_case, store, answer) => {
+      const { result } = await invokeHandler(audioHandlers, 'set_audio_occlusion', { entityId: 'e1' }, store);
+      expect(result.success).toBe(true);
+      expect(result.result).toMatch(answer);
+    });
+
     it('disables occlusion when enabled=false', async () => {
       const { result } = await invokeHandler(audioHandlers, 'set_audio_occlusion', {
         entityId: 'e1',

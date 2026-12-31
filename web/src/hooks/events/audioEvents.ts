@@ -4,6 +4,7 @@
 
 import { useEditorStore, type ScriptData, type AudioData, type AudioBusDef, type ReverbZoneData, type ReverbShape, type InputBinding, type InputPreset, type AssetMetadata } from '@/stores/editorStore';
 import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
+import { audioManager, type SoundPlaces } from '@/lib/audio/audioManager';
 import { castPayload, type SetFn, type GetFn } from './types';
 
 export function handleAudioEvent(
@@ -132,6 +133,11 @@ export function handleAudioEvent(
         .catch((err: unknown) => {
           console.error('Failed to load audioManager for bus config:', err);
         });
+      return true;
+    }
+
+    case 'SOUND_PLACES': {
+      audioManager.placeSounds(castPayload<SoundPlaces>(data));
       return true;
     }
 

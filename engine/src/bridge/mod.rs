@@ -605,6 +605,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, (
                 audio::apply_audio_playback,
                 audio::apply_audio_bus_changes.in_set(PlayCommandSet),
+                crate::core::sound_places::sound_places.pipe(audio::report_sound_places),
             ))
             // One system for set/toggle/remove — see its doc comment: they
             // all write the same two components, so as separate systems the

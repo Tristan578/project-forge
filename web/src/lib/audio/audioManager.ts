@@ -9,6 +9,7 @@
 import type { EffectInstance, AudioSnapshot, LoopPoint } from './audioTypes';
 import { createEffectInstance as createEffect, generateIRBuffer } from './audioEffects';
 import { detectLoopPoints as detectLoops } from './loopDetection';
+import { lookupOwn } from '@/lib/utils/ownLookup';
 
 // Re-export public types for backward compatibility
 export type { AudioSnapshot, LoopPoint } from './audioTypes';
@@ -61,6 +62,15 @@ interface DuckingRule {
   duckLevel: number;
   attackMs: number;
   releaseMs: number;
+}
+
+type Vec3 = readonly [number, number, number];
+
+/** What the engine reports in each frame of a 3D game (`engine/src/core/sound_places.rs`). */
+export interface SoundPlaces {
+  /** Null when the game has ended. */
+  listener: { position: Vec3; forward: Vec3 } | null;
+  sources: Record<string, Vec3>;
 }
 
 interface StemConfig {
@@ -522,6 +532,21 @@ class AudioManager {
       listener.setPosition(x, y, z);
       listener.setOrientation(fx, fy, fz, 0, 1, 0);
     }
+  }
+
+  /**
+   * Put the listener and the spatial sounds where they are in the world of the running game.
+   * Without a listener all are in one place again, so that a preview in the editor is heard in full.
+   */
+  placeSounds({ listener, sources }: SoundPlaces): void {
+    if (!this.ctx) return;
+    this.updateListener(...(listener?.position ?? [0, 0, 0]), ...(listener?.forward ?? [0, 0, -1]));
+    for (const [key, { entityId }] of this.instances) {
+      const place = listener ? lookupOwn(sources, entityId) : [0, 0, 0] as const;
+      if (place) this.updatePosition(entityId, ...place, key.slice(entityId.length + 1));
+    }
+    // No ray is cast after the game, so a sound that was behind a wall would stay muffled.
+    if (!listener) for (const entityId of this.occlusionEnabled) this.updateOcclusionAmount(entityId, 0);
   }
 
   /**

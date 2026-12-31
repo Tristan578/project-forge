@@ -643,6 +643,49 @@ describe('audioManager', () => {
     });
   });
 
+  describe('placeSounds', () => {
+    const SPATIAL = {
+      volume: 1, pitch: 1, loopAudio: true, spatial: true, maxDistance: 50, refDistance: 1, rolloffFactor: 1,
+    };
+
+    beforeEach(async () => {
+      await audioManager.loadBuffer('hum', new ArrayBuffer(8));
+      audioManager.createInstance('radio', 'hum', SPATIAL);
+      audioManager.createInstance('music', 'hum', { ...SPATIAL, spatial: false });
+    });
+
+    it('puts the listener at the view and each spatial sound, with its layers, at its object', () => {
+      audioManager.addLayer('radio', 'static', 'hum', { spatial: true });
+      audioManager.placeSounds({
+        listener: { position: [0, 2, 10], forward: [1, 0, 0] },
+        sources: { radio: [21, 0, 3], music: [5, 5, 5] },
+      });
+
+      const { listener } = getInternal().ctx!;
+      expect(audioManager.getListenerPosition()).toEqual([0, 2, 10]);
+      expect([listener.forwardX.value, listener.forwardY.value, listener.forwardZ.value]).toEqual([1, 0, 0]);
+      expect(audioManager.getSourcePosition('radio')).toEqual([21, 0, 3]);
+      expect(audioManager.getSourcePosition('radio:static')).toEqual([21, 0, 3]);
+      expect(audioManager.getSourcePosition('music')).toBeNull();
+    });
+
+    it('brings all of them to one place when the game has ended', () => {
+      audioManager.placeSounds({ listener: { position: [0, 2, 10], forward: [1, 0, 0] }, sources: { radio: [21, 0, 3] } });
+      audioManager.placeSounds({ listener: null, sources: {} });
+      expect(audioManager.getListenerPosition()).toEqual([0, 0, 0]);
+      expect(audioManager.getSourcePosition('radio')).toEqual([0, 0, 0]);
+    });
+
+    it('clears a sound that was behind a wall when the game has ended', () => {
+      audioManager.setOcclusion('radio', true);
+      const { frequency } = getInternal().occlusionFilters.get('radio')!;
+      audioManager.updateOcclusionAmount('radio', 1);
+      expect(frequency.linearRampToValueAtTime).toHaveBeenLastCalledWith(200, expect.any(Number));
+      audioManager.placeSounds({ listener: null, sources: {} });
+      expect(frequency.linearRampToValueAtTime).toHaveBeenLastCalledWith(5000, expect.any(Number));
+    });
+  });
+
   describe('bus controls', () => {
     it('setBusVolume adjusts bus gain', () => {
       audioManager.ensureContext();
