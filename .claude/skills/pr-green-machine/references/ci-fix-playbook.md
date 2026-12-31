@@ -208,4 +208,4 @@ gh run view <ID> --log-failed
 | Artifact version mismatch (`@v3` vs `@v4`) | Both upload-artifact and download-artifact must use same major version |
 | `reusable-workflow` with `write` permissions | Must be `read: contents` |
 | `auth()` crash without Clerk | Use `safeAuth()` in Server Components |
-| vitest coverage hangs in CI | Use `--pool=threads --coverage` + `timeout 600` wrapper |
+| vitest coverage hangs in CI | Use `--pool=threads --coverage` + `timeout 900` wrapper |
