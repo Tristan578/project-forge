@@ -11,11 +11,13 @@ import {
   useEdgesState,
   addEdge,
   type Connection,
+  type Node,
   type NodeTypes,
   BackgroundVariant,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { CustomNode } from './visual-script/CustomNode';
+import { NodeInspector } from './visual-script/NodeInspector';
 import { NodePalette } from './visual-script/NodePalette';
 import { NODE_DEFINITION_MAP } from '@/lib/scripting/nodeDefinitions';
 import { PORT_COMPATIBILITY } from '@/lib/scripting/visualScriptTypes';
@@ -134,8 +136,13 @@ export function VisualScriptEditor({ graph, onCompile }: VisualScriptEditorProps
     setNodes(nds => [...nds, newNode]);
   }, [setNodes]);
 
+  const selected = nodes.find((n: Node) => n.selected);
+  const changeNodeData = useCallback((id: string, data: Record<string, unknown>) => {
+    setNodes(nds => nds.map(n => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)));
+  }, [setNodes]);
+
   return (
-    <div ref={reactFlowWrapper} className="h-full w-full" style={{ background: '#18181b' }}>
+    <div ref={reactFlowWrapper} className="relative h-full w-full" style={{ background: '#18181b' }}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -176,6 +183,16 @@ export function VisualScriptEditor({ graph, onCompile }: VisualScriptEditorProps
           </div>
         </Panel>
       </ReactFlow>
+
+      {selected && (
+        <div className="absolute right-0 top-0 z-10 max-h-full w-64 overflow-y-auto border-b border-l border-[var(--sf-border)] bg-[var(--sf-bg-surface)]">
+          <NodeInspector
+            node={{ id: selected.id, type: selected.data.nodeType as string, position: selected.position, data: selected.data }}
+            connected={edges.filter(e => e.target === selected.id).map(e => e.targetHandle ?? '')}
+            onNodeDataChange={changeNodeData}
+          />
+        </div>
+      )}
 
       {paletteOpen && (
         <NodePalette onClose={() => setPaletteOpen(false)} />
