@@ -12,6 +12,7 @@ import {
   type AnimationParams,
   type ProceduralAnimation,
 } from '@/lib/ai/proceduralAnimation';
+import { PROPERTY_TARGETS } from './TimelinePanel';
 
 // ---------------------------------------------------------------------------
 // Animation type metadata for the selector grid
@@ -58,6 +59,7 @@ export const ProceduralAnimPanel = memo(function ProceduralAnimPanel() {
   const [amplitude, setAmplitude] = useState(1);
   const [style, setStyle] = useState<AnimationParams['style']>('realistic');
   const [generatedAnim, setGeneratedAnim] = useState<ProceduralAnimation | null>(null);
+  const [refused, setRefused] = useState(false);
 
   const [customBoneInput, setCustomBoneInput] = useState('');
 
@@ -100,12 +102,20 @@ export const ProceduralAnimPanel = memo(function ProceduralAnimPanel() {
     const params: AnimationParams = { speed, amplitude, style, weight: 1 };
     const anim = generateAnimation(selectedType, boneNames, params);
     setGeneratedAnim(anim);
+    setRefused(false);
   }, [selectedType, boneNames, speed, amplitude, style]);
 
   const handleApply = useCallback(() => {
     if (!primaryId || !generatedAnim) return;
 
     const clip = animationToClipData(generatedAnim);
+
+    // A clip of the engine moves the whole object and has no tracks for bones. It would
+    // refuse every keyframe, after a new and empty clip had replaced the one of the object.
+    if (!clip.tracks.every((track) => PROPERTY_TARGETS.some((known) => known.value === track.target))) {
+      setRefused(true);
+      return;
+    }
 
     // Create the clip on the entity
     createAnimationClip(primaryId, clip.duration, clip.playMode);
@@ -311,6 +321,11 @@ export const ProceduralAnimPanel = memo(function ProceduralAnimPanel() {
           >
             Apply to Entity
           </button>
+          {refused && (
+            <InlineAlert variant="error" className="mt-2">
+              Not possible yet: this animation turns single bones, and a clip can only move the whole object. Nothing was changed.
+            </InlineAlert>
+          )}
         </div>
       )}
     </div>
