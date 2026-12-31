@@ -46,6 +46,9 @@ vi.mock('@/lib/tokens/service', () => ({
   refundTokens: vi.fn().mockResolvedValue({ refunded: true }),
 }));
 
+// Loaded here, before `resetModules`, so that the route knows the error it throws.
+const { ElevenLabsClient } = await vi.importActual<typeof import('@/lib/generate/elevenlabsClient')>('@/lib/generate/elevenlabsClient');
+
 const makeRequest = (body: Record<string, unknown>) =>
   new NextRequest('http://localhost/api/generate/voice', {
     method: 'POST',
@@ -205,5 +208,24 @@ describe('POST /api/generate/voice', () => {
     await POST(makeRequest({ text: 'Hello world' }));
 
     expect(vi.mocked(refundTokens)).toHaveBeenCalledWith(user.id, 'usage_voice_1');
+  });
+
+  it('refunds a voice without sound, and does not keep it for the next request', async () => {
+    vi.mocked(authenticateRequest).mockResolvedValue({ ok: true, ctx: { clerkId: '123', user: makeUser() } });
+    vi.mocked(resolveApiKey).mockResolvedValue({ type: 'platform', key: 'el_key', metered: true, usageId: 'usage_empty' });
+    mockGenerateVoice.mockImplementation((params) => new ElevenLabsClient({ apiKey: 'el_key' }).generateVoice(params));
+    const provider = vi.fn(async () => new Response(new Uint8Array()));
+    vi.stubGlobal('fetch', provider);
+
+    const empty = await POST(makeRequest({ text: 'Halt, who goes there?' }));
+    expect(empty.status).toBe(503);
+    expect((await empty.json()).error).toContain('Voice generation produced no audio');
+    expect(refundTokens).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'usage_empty');
+
+    provider.mockResolvedValue(new Response(new Uint8Array([1, 2, 3])));
+    const second = await POST(makeRequest({ text: 'Halt, who goes there?' }));
+    expect(second.status).toBe(200);
+    expect((await second.json()).audioBase64).toBe('AQID');
+    vi.unstubAllGlobals();
   });
 });
