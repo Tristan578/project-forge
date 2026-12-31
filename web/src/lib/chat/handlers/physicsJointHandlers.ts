@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { askAbout, changeObject, changeResult } from './objectTools';
 import { ownEntry, zEntityId, zF32, zVec3, zVec2, parseArgs } from './types';
 import type { ExecutionResult, ToolHandler } from './types';
+import { askEngine } from '@/lib/engine/engineAnswers';
 import { runMeshOperation, type MeshOperationSent } from '@/lib/engine/meshOperations';
 import { readObject } from '@/lib/engine/objectState';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
@@ -435,22 +436,31 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
 
 
   raycast_query: async (args, ctx) => {
-    const p = parseArgs(
-      z.object({
-        origin: zVec3,
-        direction: zVec3,
-        maxDistance: z.number().optional(),
-        requestId: z.string().optional(),
-      }),
-      args,
-    );
+    const p = parseArgs(z.object({ origin: zVec3, direction: zVec3, maxDistance: z.number().positive().optional() }), args);
     if (p.error) return p.error;
-    ctx.dispatchCommand('raycast_query', {
-      origin: p.data.origin,
-      direction: p.data.direction,
-      maxDistance: p.data.maxDistance ?? 100,
-      requestId: p.data.requestId,
-    });
-    return { success: true, result: { message: 'Raycast dispatched. Results arrive asynchronously via RAYCAST_RESULT event.' } };
+    // Colliders exist only while the game runs, so every ray in the editor would miss.
+    if (ctx.store.engineMode === 'edit') {
+      return { success: false, error: 'Objects can only be hit by a ray while the game is playing. Start Play first.' };
+    }
+    const { origin, direction, maxDistance = 100 } = p.data;
+    // The engine measures in lengths of the direction.
+    const length = Math.hypot(...direction);
+    if (length === 0) return { success: false, error: 'The direction has no length, so the ray goes nowhere.' };
+    const requestId = `ray-${crypto.randomUUID()}`;
+    const answer = await askEngine(
+      () => {
+        const sent = ctx.dispatchCommand('raycast_query', { origin, direction: direction.map((d) => d / length), maxDistance, requestId });
+        return sent?.success !== false;
+      },
+      (type, payload) => {
+        if (type !== 'RAYCAST_RESULT') return undefined;
+        const ray = payload as { requestId: string; hitEntity: string | null; point: [number, number, number]; distance: number };
+        return ray.requestId === requestId ? ray : undefined;
+      },
+      'stop',
+    );
+    if (!answer) return { success: false, error: 'The engine did not answer the raycast. It only works while the editor tab is visible.' };
+    const { hitEntity: entityId, point, distance } = answer;
+    return { success: true, result: entityId === null ? { hit: false } : { hit: true, entityId, point, distance } };
   },
 };

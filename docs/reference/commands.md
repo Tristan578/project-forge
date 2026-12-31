@@ -2171,14 +2171,13 @@ Scope: `scene:write` | Token cost: 0
 
 ### `raycast_query`
 
-Cast a ray from origin in direction and return the first entity hit. Results arrive asynchronously via RAYCAST_RESULT event.
+Cast a ray in the running game and return the first object it hits (entityId, point, distance), or hit: false. Start Play first. Only objects with 3D physics can be hit.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `origin` | number[3] | Yes | Ray origin [x, y, z] |
-| `direction` | number[3] | Yes | Ray direction [x, y, z] (normalized) |
+| `direction` | number[3] | Yes | Ray direction [x, y, z] |
 | `maxDistance` | number | No | Maximum ray distance (default 100) |
-| `requestId` | string | No | Optional request ID for tracking (auto-generated if omitted) |
 
 **Example:**
 ```json

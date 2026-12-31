@@ -2110,7 +2110,7 @@
     },
     {
       "name": "raycast_query",
-      "description": "Cast a ray from origin in direction and return the first entity hit. Results arrive asynchronously via RAYCAST_RESULT event.",
+      "description": "Cast a ray in the running game and return the first object it hits (entityId, point, distance), or hit: false. Start Play first. Only objects with 3D physics can be hit.",
       "category": "runtime",
       "parameters": {
         "type": "object",
@@ -2131,15 +2131,11 @@
             },
             "minItems": 3,
             "maxItems": 3,
-            "description": "Ray direction [x, y, z] (normalized)"
+            "description": "Ray direction [x, y, z]"
           },
           "maxDistance": {
             "type": "number",
             "description": "Maximum ray distance (default 100)"
-          },
-          "requestId": {
-            "type": "string",
-            "description": "Optional request ID for tracking (auto-generated if omitted)"
           }
         },
         "required": [
