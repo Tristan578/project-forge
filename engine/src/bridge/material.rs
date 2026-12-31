@@ -340,26 +340,10 @@ pub(super) fn apply_post_processing_updates(
     mut settings: ResMut<PostProcessingSettings>,
 ) {
     for update in pending.post_processing_updates.drain(..) {
-        if let Some(bloom) = update.bloom {
-            settings.bloom = bloom;
-        }
-        if let Some(ca) = update.chromatic_aberration {
-            settings.chromatic_aberration = ca;
-        }
-        if let Some(cg) = update.color_grading {
-            settings.color_grading = cg;
-        }
-        if let Some(sharp) = update.sharpening {
-            settings.sharpening = sharp;
-        }
-        if let Some(ssao) = update.ssao {
-            settings.ssao = ssao;
-        }
-        if let Some(dof) = update.depth_of_field {
-            settings.depth_of_field = dof;
-        }
-        if let Some(mb) = update.motion_blur {
-            settings.motion_blur = mb;
+        match update.change.apply_to(&*settings, &PostProcessingSettings::all_effects()) {
+            Ok(changed) => *settings = changed,
+            // The command checked the types already.
+            Err(error) => tracing::warn!("update_post_processing was not applied: {error}"),
         }
 
         // Emit event back to React with full state

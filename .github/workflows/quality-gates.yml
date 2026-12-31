@@ -1,8 +1,9 @@
 name: Quality Gates
 
-# Reusable workflow — called by ci.yml (on PR) and cd.yml (on manual dispatch).
-# On push to main, cd.yml skips calling this because CI already ran quality
-# gates on the same commit before the merge.
+# Reusable workflow with two callers: ci.yml (pull requests, pushes to main and manual
+# runs) and coverage-nightly.yml (main, every night). cd.yml does not call it; it has
+# its own copies of these checks, and skips them when CI already passed on the same tree
+# (scripts/ci-tree-already-validated.sh).
 
 on:
   workflow_call:
@@ -20,7 +21,7 @@ on:
         type: boolean
         default: true
       engine-changed:
-        description: 'Whether engine/** or Cargo.* changed (defaults to true when unset)'
+        description: 'Whether a file changed that WASM Build is made of, see scripts/engine-build-changes.mjs (defaults to true when unset)'
         type: boolean
         default: true
       ci-changed:
@@ -121,7 +122,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -153,7 +154,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -187,7 +188,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -238,6 +239,8 @@ jobs:
         # that brief tail window is still swallowed — strongest in-band evidence
         # available; defense-in-depth, not airtight (see
         # scripts/check-vitest-exit.sh header for the full guarantee).
+        # When Node ITSELF crashed and no test had failed, the gate runs the same
+        # command once more, with a notice (#10664).
         run: |
           set +e
           timeout 600 npx vitest run --coverage 2>&1 | tee /tmp/vitest-output.txt
@@ -258,6 +261,15 @@ jobs:
           # because this step runs with working-directory: web.
           bash "$GITHUB_WORKSPACE/scripts/check-vitest-exit.sh" "$EXIT_CODE" /tmp/vitest-output.txt --coverage \
             --repeat-after-node-crash timeout 600 npx vitest run --coverage
+
+      - name: Keep the output of a crash of Node
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vitest-node-crash
+          path: /tmp/vitest-output.txt.node-crash
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Record coverage artifact identity
         run: |
@@ -320,7 +332,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -347,13 +359,19 @@ jobs:
 
   build-wasm:
     name: WASM Build
-    if: inputs.engine-changed || inputs.ci-changed
+    # Not for every change to CI: ci.yml decides with scripts/engine-build-changes.mjs
+    # whether this job can come out differently (#10758).
+    if: inputs.engine-changed
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # First, because it says whether this job runs for everything it is made of.
+      - name: Check the list of files this job is made of
+        run: node --test scripts/__tests__/engine-build-changes.test.mjs
 
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
@@ -626,7 +644,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -708,7 +726,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -783,7 +801,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -926,7 +944,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -1007,7 +1025,7 @@ jobs:
             echo "No design system changes — skipping Chromatic"
           fi
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.check-design.outputs.changed == 'true'
         with:
           node-version-file: .node-version
@@ -1037,7 +1055,7 @@ jobs:
 
       - name: Run Chromatic
         if: steps.check-design.outputs.changed == 'true'
-        uses: chromaui/action@0a7067e5ffc663a631b14db505d8a94b26e1bf2f # v18.15.3
+        uses: chromaui/action@ab5a9308652d29ea218fb0341dcbdd95546c38a7 # v19.0.2
         with:
           projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
           workingDir: apps/design

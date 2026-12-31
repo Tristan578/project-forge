@@ -38,7 +38,8 @@ function onStart(): void {
 }
 
 function onUpdate(dt: number): void {
-  // Called every frame. dt = seconds since last frame
+  // Called every frame. dt = seconds since last frame, at most 0.1.
+  // For a countdown use forge.time.elapsed, which stays real time on a slow device.
   forge.translate(entityId, 0, 0, -5 * dt);
 }
 

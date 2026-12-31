@@ -36,8 +36,8 @@ const NO_ESCAPE: Record<string, string> = {
   'components/marketplace/AssetUploadDialog.tsx': 'the form would be lost',
 };
 
-/** Attributes at the start of a line or in a tag; not a comment or a selector string. */
-const MODAL = /(?:^\s*|<[^>\n]*\s)aria-modal="true"/m;
+/** Attributes at the start of a line or in a tag; not a comment or a selector string. One that stays in the page while it is closed says so only while it is open. */
+const MODAL = /(?:^\s*|<[^>\n]*\s)aria-modal=(?:"true"|\{open \|\| undefined\})/m;
 const COVERS_THE_PAGE = /className=[^\n]*\bfixed inset-0\b/;
 /** The shared hook, called and attached, or a trap of its own that handles Tab. */
 const HANDLED = [/^\s*const dialogRef = useDialogA11y\([\s\S]*ref=\{dialogRef\}/m, /\.key (?:===|!==) 'Tab'/];

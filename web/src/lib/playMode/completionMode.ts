@@ -82,6 +82,18 @@ export function requiresWinCondition(mode: unknown): boolean {
   return mode !== 'endless' && mode !== 'sandbox' && mode !== 'narrative';
 }
 
+/**
+ * Whether a mode rules a final goal out, so that nothing may plan one.
+ *
+ * Not the opposite of `requiresWinCondition`: `narrative` needs no win
+ * condition but may have one, because it ends through authored progression.
+ * The progression system leaves its win condition out in these modes
+ * (`systems/progression.ts`), and `briefSchema.ts` reports the pairing.
+ */
+export function rulesOutWinCondition(mode: unknown): boolean {
+  return mode === 'endless' || mode === 'sandbox';
+}
+
 /** Outcome of validating a candidate mode. `error` is shown to people AND to the model. */
 export type CompletionModeValidation =
   | { ok: true; mode: CompletionMode }

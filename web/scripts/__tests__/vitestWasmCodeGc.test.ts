@@ -1,5 +1,6 @@
 /** V8's garbage collection of WebAssembly code must stay off in both test pools (#10664). */
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -25,6 +26,13 @@ describe('WebAssembly code garbage collection in the test pools', () => {
     const { default: config } = await import('../../vitest.config.jsdom');
     expect(config.test?.pool).toBe('forks');
     expect(config.test?.execArgv).toContain('--no-wasm-code-gc');
+  });
+
+  it('is only here for Node 24', () => {
+    const major = Number.parseInt(readFileSync(resolve('../.node-version'), 'utf8'), 10);
+    // Node 26 has the fix in V8 (nodejs/node#66366). When this fails, delete
+    // web/vitest.wasm-code-gc.ts, its two uses and this file.
+    expect(major, 'Remove the WebAssembly code GC workaround').toBeLessThan(26);
   });
 
   it('uses a flag that this version of Node knows', () => {

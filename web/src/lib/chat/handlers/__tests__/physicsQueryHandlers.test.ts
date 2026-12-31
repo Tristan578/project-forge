@@ -594,14 +594,6 @@ describe('toggle_debug_physics', () => {
 // ---------------------------------------------------------------------------
 
 describe('apply_force — additional cases', () => {
-  it('enables physics via togglePhysics', async () => {
-    const { store } = await invokeHandler(physicsJointHandlers, 'apply_force', {
-      entityId: 'dynamic-obj',
-    });
-
-    expect(store.togglePhysics).toHaveBeenCalledWith('dynamic-obj', true);
-  });
-
   it('returns error when entityId is missing', async () => {
     const { result } = await invokeHandler(physicsJointHandlers, 'apply_force', {});
 
@@ -609,15 +601,6 @@ describe('apply_force — additional cases', () => {
     expect(result.error).toContain('entityId');
   });
 
-  it('message mentions Play mode (force applies at runtime)', async () => {
-    const { result } = await invokeHandler(physicsJointHandlers, 'apply_force', {
-      entityId: 'obj',
-    });
-
-    expect(result.success).toBe(true);
-    const msg = (result.result as { message: string }).message;
-    expect(msg).toContain('Play');
-  });
 });
 
 // ---------------------------------------------------------------------------

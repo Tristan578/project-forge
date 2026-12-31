@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { HelpCircle, Keyboard, BookOpen, Compass, GraduationCap, RotateCcw, MessageSquareText } from 'lucide-react';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { fitInWindow } from '@/lib/dom/fitInWindow';
 
 const WELCOMED_KEY = 'forge-welcomed';
 
@@ -156,6 +157,7 @@ export function HelpMenu({ onOpenShortcuts, onOpenFeedback }: HelpMenuProps) {
 
       {open && (
         <div
+          ref={fitInWindow}
           role="menu"
           className="absolute right-0 top-full mt-1 z-[60] w-52 rounded-lg border border-zinc-700 bg-zinc-900 py-1 shadow-xl"
           onKeyDown={handleMenuKeyDown}

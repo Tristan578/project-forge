@@ -65,6 +65,12 @@ export const E2E_TIMEOUT_ENGINE_FULL_MS = 90_000;
 export const E2E_TIMEOUT_PIPELINE_LIVE_MS = 180_000;
 
 /**
+ * What `e2e/engine/templates.spec.ts` gives each starter game, which it opens, saves twice,
+ * plays and stops. Software rendering in CI can take a second for a frame.
+ */
+export const E2E_TIMEOUT_PER_TEMPLATE_MS = 60_000;
+
+/**
  * Shared NFR-C1 targets (#9773, carried by #10007) that
  * `e2e/engine/inputReplay.spec.ts` measures in the browser for the replay
  * controls: a local control (pause / resume / cancel) is acknowledged within

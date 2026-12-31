@@ -2,7 +2,17 @@
  * Shared test utilities for chat handler tests.
  */
 import { vi } from 'vitest';
+import { settleReparent } from '@/lib/engine/reparentResults';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
+import type { ObjectState } from '@/lib/engine/objectState';
 import type { ToolCallContext, ExecutionResult } from '../types';
+import { answerMeshOperation } from '@/lib/engine/meshOperations';
+
+/** The engine takes the command and answers it on an event. The request id comes last. */
+const meshOperationThatWorks = () => vi.fn((...args: unknown[]) => {
+  answerMeshOperation(args.at(-1) as string, { status: 'done', name: 'Result', entityId: 'result', leftOut: '', gone: 0 });
+  return { success: true };
+});
 
 /**
  * Creates a mock store with vi.fn() for all commonly used actions.
@@ -28,7 +38,8 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     deleteSelectedEntities: vi.fn(),
     duplicateSelectedEntity: vi.fn(),
     renameEntity: vi.fn(),
-    reparentEntity: vi.fn(),
+    // The tool waits for the engine's answer; this engine accepts every move.
+    reparentEntity: vi.fn((_id: string, _parent: string | null, _index?: number, requestId?: string) => { settleReparent(requestId, true, null); return true; }),
     toggleVisibility: vi.fn(),
 
     // Gizmo
@@ -162,13 +173,13 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     sculptTerrain: vi.fn(),
 
     // CSG / Procedural
-    csgUnion: vi.fn(),
-    csgSubtract: vi.fn(),
-    csgIntersect: vi.fn(),
+    csgUnion: meshOperationThatWorks(),
+    csgSubtract: meshOperationThatWorks(),
+    csgIntersect: meshOperationThatWorks(),
     extrudeShape: vi.fn(),
     latheShape: vi.fn(),
     arrayEntity: vi.fn(),
-    combineMeshes: vi.fn(),
+    combineMeshes: meshOperationThatWorks(),
 
     // Particle
     primaryParticle: null,
@@ -237,6 +248,39 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
 }
 
 /**
+ * A dispatcher that answers `get_object_state` as the engine does.
+ *
+ * An object that `objects` does not name has what the store says of the selected one, and a
+ * material, a light and physics, so that a test of another matter need not list them.
+ */
+export function fakeEngine(
+  store: ToolCallContext['store'],
+  objects: Record<string, Partial<ObjectState> | null> = {},
+  response?: { success: boolean; error?: string } | undefined,
+) {
+  return vi.fn((command: string, payload: unknown) => {
+    if (command !== 'get_object_state') return response;
+    const { entityId, requestId } = payload as { entityId: string; requestId: string };
+    const known = Object.hasOwn(objects, entityId) ? objects[entityId] : {
+      transform: store.primaryTransform,
+      material: store.primaryMaterial ?? {},
+      light: store.primaryLight ?? {},
+      physics: store.primaryPhysics ?? null,
+      physicsEnabled: store.physicsEnabled || store.engineMode === 'play',
+      physics2dEnabled: true,
+      joint: store.primaryJoint ?? null,
+      particle: store.primaryParticle ?? null,
+      particleEnabled: store.particleEnabled ?? false,
+      script: store.primaryScript ?? null,
+      animation: store.primaryAnimation ?? null,
+      animationClip: store.primaryAnimationClip ?? null,
+    };
+    offerEngineAnswer('OBJECT_STATE', { entityId, requestId, found: known !== null, ...known });
+    return { success: true };
+  });
+}
+
+/**
  * Convenience wrapper to invoke a handler with mock context.
  */
 export async function invokeHandler(
@@ -252,18 +296,24 @@ export async function invokeHandler(
      * explicit acceptance or refusal here.
      */
     dispatchResponse?: { success: boolean; error?: string } | undefined;
+    /** What the engine's objects have, by id; null for one that does not exist. */
+    objects?: Record<string, Partial<ObjectState> | null> | undefined;
   } = {},
 ): Promise<{
   result: ExecutionResult;
   store: ToolCallContext['store'];
   dispatchCommand: ReturnType<typeof vi.fn>;
 }> {
-  const store = createMockStore(storeOverrides);
+  // A tool that reads one object and gets no id reads the selected one. The `primary*`
+  // values in `storeOverrides` are what the fake engine says that it has.
+  const store = createMockStore({ ...(/^(get_(?!selection)|list_)/.test(name) && { primaryId: 'selected' }),
+    // Without physics the tool sends nothing.
+    ...(name === 'update_physics' && { primaryPhysics: {} }), ...storeOverrides });
   // Returned as well as passed: handlers that dispatch straight to the engine
   // (e.g. `update_physics`, whose payload IS its behaviour) have nothing
   // observable on the store, so a suite that can only see `store` would have to
   // assert on nothing at all.
-  const dispatchCommand = vi.fn(() => options.dispatchResponse);
+  const dispatchCommand = fakeEngine(store, options.objects, options.dispatchResponse);
   const result = await handlers[name](args, { store, dispatchCommand });
   return { result, store, dispatchCommand };
 }

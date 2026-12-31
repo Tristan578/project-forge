@@ -22,6 +22,8 @@ pub mod camera;
 pub mod camera_2d;
 pub mod camera_presets;
 pub mod character_controller;
+#[cfg(test)]
+mod character_ground_tests;
 pub mod command_errors;
 pub mod commands;
 pub mod component_carry;
@@ -50,8 +52,11 @@ pub mod json_guard;
 pub mod lighting;
 pub mod lod;
 pub mod material;
+pub mod mesh_refusals;
 pub mod mesh_simplify;
 pub mod observability;
+pub mod object_state;
+pub mod partial_change;
 pub mod particles;
 /// Shared primitives for the source-parity gates. Test-only: it is never
 /// compiled into the wasm build, and nothing outside a `#[cfg(test)]` module
@@ -100,12 +105,14 @@ mod snapshot_producer_parity_tests;
 pub mod sprite;
 pub mod sprite_animation;
 pub mod system_timing;
+pub mod teleport;
 pub mod terrain;
 pub mod tilemap;
 pub mod tileset;
 /// Undoing a delete restores the whole tree (#10579). Carries its own
 /// `#![cfg(test)]`, like the modules above.
 mod undo_delete_tests;
+mod undo_merge_tests;
 pub mod viewport;
 pub mod visibility;
 
