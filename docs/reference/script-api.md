@@ -24,12 +24,12 @@ namespace set).
 
 | Function | Returns | Description |
 |----------|---------|-------------|
-| `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform |
+| `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform. The rotation is in euler radians |
 | `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. |
-| `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler degrees) |
+| `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler radians: a quarter turn is `Math.PI / 2`) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
 | `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position |
-| `forge.rotate(entityId, dx, dy, dz)` | `void` | Rotate relative to current rotation |
+| `forge.rotate(entityId, dx, dy, dz)` | `void` | Rotate relative to current rotation (euler degrees) |
 | `forge.spawn(type, options?)` | `string` | Spawn entity, returns its ID. Options: `{name?, position?}` |
 | `forge.destroy(entityId)` | `void` | Remove an entity |
 | `forge.log(message)` | `void` | Log to console |

@@ -52,12 +52,12 @@ Generate a TypeScript game script that runs in a sandboxed Web Worker. The scrip
 
 ## Available APIs
 Transforms are top-level on forge. There is no separate per-entity namespace: call them on forge itself and pass the entity id.
-- forge.getTransform(entityId) -> { position: [x, y, z], rotation: [x, y, z], scale: [x, y, z] } | null
+- forge.getTransform(entityId) -> { position: [x, y, z], rotation: [x, y, z], scale: [x, y, z] } | null (rotation in radians)
 - forge.setPosition(entityId, x, y, z)
-- forge.setRotation(entityId, x, y, z)
+- forge.setRotation(entityId, x, y, z) (radians)
 - forge.setScale(entityId, x, y, z)
 - forge.translate(entityId, dx, dy, dz)
-- forge.rotate(entityId, dx, dy, dz)
+- forge.rotate(entityId, dx, dy, dz) (degrees)
 - forge.spawn(type, options) -> entityId
 - forge.destroy(entityId)
 - forge.setColor(entityId, r, g, b, a)

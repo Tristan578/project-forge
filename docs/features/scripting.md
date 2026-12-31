@@ -66,12 +66,12 @@ The global `entityId` variable contains the ID of the entity the script is attac
 
 ### Core
 ```typescript
-forge.getTransform(entityId)  // Get position, rotation, scale
+forge.getTransform(entityId)  // Get position, rotation (radians), scale
 forge.setPosition(entityId, x, y, z)
-forge.setRotation(entityId, x, y, z)
+forge.setRotation(entityId, x, y, z)  // Radians
 forge.setScale(entityId, x, y, z)
 forge.translate(entityId, dx, dy, dz)
-forge.rotate(entityId, dx, dy, dz)
+forge.rotate(entityId, dx, dy, dz)  // Degrees
 forge.spawn(type, { name, position })  // Returns new entity ID
 forge.destroy(entityId)
 forge.log(message)

@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { SCRIPT_SYSTEM_PROMPT } from '@/lib/game-creation/executors/customScriptExecutor';
 import { FORGE_TYPE_DEFINITIONS } from '../forgeTypes';
+
+const doc = (path: string) => readFileSync(join(__dirname, '../../../../../docs', path), 'utf8');
 
 /**
  * FORGE_TYPE_DEFINITIONS is fed verbatim to Monaco as an ambient `.d.ts` for
@@ -55,5 +60,24 @@ describe('FORGE_TYPE_DEFINITIONS', () => {
     // i18n. A missing closing brace previously swallowed these siblings.
     expect(FORGE_TYPE_DEFINITIONS).toContain('namespace leaderboard');
     expect(FORGE_TYPE_DEFINITIONS).toContain('namespace i18n');
+  });
+
+  // scriptWorker.test.ts pins the units themselves: setRotation passes on what it gets,
+  // and the engine reads radians, while rotate() converts from degrees.
+  it.each([
+    ['the editor', FORGE_TYPE_DEFINITIONS],
+    ['the script prompt of the AI', SCRIPT_SYSTEM_PROMPT],
+    ['script-api.md', doc('reference/script-api.md')],
+    ['transforms.md', doc('features/transforms.md')],
+    ['scripting.md', doc('features/scripting.md')],
+  ])('%s says radians for setRotation and degrees for rotate', (_name, text) => {
+    // The unit stands in the line of the call, or in the comment above it.
+    const unitOf = (call: string) => {
+      const lines = text.split('\n');
+      const at = lines.findLastIndex((line) => line.includes(`${call}(entityId`));
+      return `${lines[at - 1]?.trim().startsWith('/') ? lines[at - 1] : ''}${lines[at]}`.match(/radians|degrees/i)?.[0].toLowerCase();
+    };
+    expect(unitOf('setRotation')).toBe('radians');
+    expect(unitOf('rotate')).toBe('degrees');
   });
 });

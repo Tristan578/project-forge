@@ -59,17 +59,18 @@ The Transform section in the Inspector shows numeric XYZ fields. You can:
 // Get current transform
 const t = forge.getTransform(entityId);
 // t = { position: [0, 1, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }
+// The rotation is in euler radians
 
 // Set absolute position
 forge.setPosition(entityId, 3, 1, 0);
 
-// Set absolute rotation (euler degrees)
-forge.setRotation(entityId, 0, 45, 0);
+// Set absolute rotation (euler radians)
+forge.setRotation(entityId, 0, Math.PI / 4, 0);
 
 // Translate relative to current position
 forge.translate(entityId, 0, 0.1 * forge.time.delta, 0);
 
-// Rotate relative to current rotation
+// Rotate relative to current rotation (euler degrees)
 forge.rotate(entityId, 0, 90 * forge.time.delta, 0);
 ```
 
