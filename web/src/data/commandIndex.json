@@ -1361,6 +1361,11 @@
       "requiredScope": "scene:write"
     },
     {
+      "name": "select_elements",
+      "category": "modeling",
+      "requiredScope": "scene:write"
+    },
+    {
       "name": "select_entities",
       "category": "scene",
       "requiredScope": "scene:read"

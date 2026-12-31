@@ -11725,6 +11725,38 @@
       "visibility": "public"
     },
     {
+      "name": "select_elements",
+      "description": "Select vertices, edges or faces of the mesh that is being edited, in the current selection mode, and answer with the selection and the number of vertices, edges and faces. Without parameters it only reads. Numbers start at 0. A vertex is a corner that all its faces share, and a face is a triangle.",
+      "category": "modeling",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "indices": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Numbers of the elements to select. They replace the selection. If one does not exist, nothing changes"
+          },
+          "which": {
+            "type": "string",
+            "enum": [
+              "all",
+              "none",
+              "invert"
+            ],
+            "description": "Select everything, nothing, or what is not selected now, in place of indices"
+          }
+        },
+        "required": []
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
       "name": "mesh_extrude",
       "description": "Extrude selected faces along normal",
       "category": "modeling",
@@ -11736,7 +11768,7 @@
             "items": {
               "type": "number"
             },
-            "description": "Indices to extrude"
+            "description": "Numbers of the elements to move, as select_elements has them in the current selection mode"
           },
           "distance": {
             "type": "number",

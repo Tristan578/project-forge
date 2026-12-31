@@ -5,6 +5,15 @@
 import { z } from 'zod';
 import type { ExecutionResult, ToolCallContext, ToolHandler } from './types';
 import { zEntityId, zVec3, parseArgs } from './types';
+import { askEngine, engineCaughtUp } from '@/lib/engine/engineAnswers';
+import { useEditorStore } from '@/stores/editorStore';
+import { elementsFor } from '@/stores/slices/editModeSlice';
+
+const NOT_EDITING = 'No object is being edited, so nothing changed. Call enter_edit_mode with its entityId first.';
+const NO_ANSWER = 'The engine did not answer, so it is not known whether anything was selected.';
+
+/** A detailed mesh has more elements than the assistant can read. The counts are always complete. */
+const MAX_LISTED = 200;
 
 /**
  * Change the mesh that is being edited. The answer is the engine's: it refuses an operation
@@ -16,7 +25,7 @@ function changeMesh(
   done: string,
 ): ExecutionResult {
   if (!ctx.store.editModeEntityId) {
-    return { success: false, error: 'No object is being edited, so nothing changed. Call enter_edit_mode with its entityId first.' };
+    return { success: false, error: NOT_EDITING };
   }
   const response = change();
   if (response && !response.success) return { success: false, error: response.error ?? 'The engine refused the change.' };
@@ -41,6 +50,52 @@ export const editModeHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     ctx.store.setSelectionMode(p.data.mode);
     return { success: true, result: `Selection mode set to ${p.data.mode}` };
+  },
+
+  select_elements: async (args, ctx) => {
+    const p = parseArgs(z.object({
+      indices: z.array(z.number().int().nonnegative()).optional(),
+      which: z.enum(['all', 'none', 'invert']).optional(),
+    }), args);
+    if (p.error) return p.error;
+    if (!ctx.store.editModeEntityId) return { success: false, error: NOT_EDITING };
+    // An object that was opened just now is counted in the next frame, or refused.
+    if (!(await engineCaughtUp(ctx.dispatchCommand, 'stop'))) return { success: false, error: NO_ANSWER };
+    const store = useEditorStore.getState();
+    const entityId = store.editModeEntityId;
+    if (!entityId) return { success: false, error: NOT_EDITING };
+
+    const indices = p.data.indices ?? (p.data.which && elementsFor(p.data.which, store));
+    if (indices) {
+      const wanted = JSON.stringify([...new Set(indices)].sort((a, b) => a - b));
+      let refusal: string | undefined = NO_ANSWER;
+      await askEngine<true>(
+        () => {
+          const response = store.selectElements(indices);
+          if (response && !response.success) refusal = response.error ?? 'The engine refused the change.';
+          return !response || response.success;
+        },
+        (type, payload) => {
+          const event = payload as { entityId?: string; message?: string; indices?: number[] } | null;
+          if (event?.entityId !== entityId) return undefined;
+          if (type === 'edit_mode_refused') refusal = event.message;
+          else if (type === 'edit_mode_selection_changed' && JSON.stringify(event.indices) === wanted) refusal = undefined;
+          else return undefined;
+          return true;
+        },
+        'stop',
+      );
+      if (refusal) return { success: false, error: refusal };
+    }
+
+    const { selectionMode, selectedIndices, vertexCount, edgeCount, faceCount } = useEditorStore.getState();
+    return {
+      success: true,
+      result: {
+        entityId, selectionMode, selectedCount: selectedIndices.length,
+        selectedIndices: selectedIndices.slice(0, MAX_LISTED), vertexCount, edgeCount, faceCount,
+      },
+    };
   },
 
   mesh_extrude: async (args, ctx) => {
