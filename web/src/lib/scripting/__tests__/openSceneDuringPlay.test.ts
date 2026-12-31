@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getCommandDispatcher, setCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 import type { ScriptData } from '@/stores/slices/types';
 import { useScriptRunner } from '../useScriptRunner';
+import { compoundHandlers } from '@/lib/chat/handlers/compoundHandlers';
+import { PLAY_SCENE_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 
 const worker = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: null, onerror: null };
 vi.mock('@/lib/scripting/scriptWorkerLoader', () => ({ newScriptWorker: () => worker, loadScriptWorker: () => null }));
@@ -56,6 +58,77 @@ describe('a scene opened during Play', () => {
     act(() => { useEditorStore.getState().newScene(); });
     expect(worker.terminate).toHaveBeenCalledTimes(1);
     expect(sent).toContain('stop');
+  });
+
+  it.each(['play', 'paused'] as const)('waits to author the assistant replacement in %s until load and Edit are confirmed', async (mode) => {
+    const spawnEntity = vi.fn(() => 'table-1');
+    const updateAmbientLight = vi.fn();
+    act(() => useEditorStore.setState({ engineMode: 'play', spawnEntity, updateAmbientLight }));
+    act(() => useEditorStore.setState({ engineMode: mode }));
+    const loadsBefore = useEditorStore.getState().sceneLoadCount;
+    let pending!: ReturnType<typeof compoundHandlers.create_scene_from_description>;
+    act(() => {
+      pending = compoundHandlers.create_scene_from_description({
+        clearExisting: true,
+        entities: [{ type: 'cube', name: 'Table' }],
+        environment: { ambientBrightness: 0.5 },
+      }, { store: useEditorStore.getState(), dispatchCommand: vi.fn() });
+    });
+    expect(sent.filter((command) => command === 'new_scene' || command === 'stop')).toEqual(['new_scene', 'stop']);
+    expect(spawnEntity).not.toHaveBeenCalled();
+    expect(updateAmbientLight).not.toHaveBeenCalled();
+    // The two confirmations may arrive in either order.
+    if (mode === 'play') {
+      act(() => useEditorStore.setState({ sceneLoadCount: loadsBefore + 1 }));
+      expect(spawnEntity).not.toHaveBeenCalled();
+      act(() => useEditorStore.setState({ engineMode: 'edit' }));
+    } else {
+      act(() => useEditorStore.setState({ engineMode: 'edit' }));
+      expect(spawnEntity).not.toHaveBeenCalled();
+      act(() => useEditorStore.setState({ sceneLoadCount: loadsBefore + 1 }));
+    }
+    expect((await pending).success).toBe(true);
+    expect(spawnEntity).toHaveBeenCalledWith('cube', 'Table');
+    expect(updateAmbientLight).toHaveBeenCalledWith({ brightness: 0.5 });
+  });
+
+  it('does not author onto a scene that supersedes the accepted assistant replacement', async () => {
+    const spawnEntity = vi.fn(() => 'table-1');
+    act(() => useEditorStore.setState({ engineMode: 'play', spawnEntity }));
+    const loadsBefore = useEditorStore.getState().sceneLoadCount;
+    let pending!: ReturnType<typeof compoundHandlers.create_scene_from_description>;
+    act(() => {
+      pending = compoundHandlers.create_scene_from_description({
+        clearExisting: true, entities: [{ type: 'cube', name: 'Table' }],
+      }, { store: useEditorStore.getState(), dispatchCommand: vi.fn() });
+      useEditorStore.setState((state) => ({ sceneOperationRevision: state.sceneOperationRevision + 1 }));
+      useEditorStore.setState({ engineMode: 'edit', sceneLoadCount: loadsBefore + 1 });
+    });
+    expect((await pending).success).toBe(false);
+    expect(spawnEntity).not.toHaveBeenCalled();
+  });
+
+  it('fails without placing objects when the engine never confirms Edit', async () => {
+    const spawnEntity = vi.fn(() => 'table-1');
+    act(() => useEditorStore.setState({ engineMode: 'play', spawnEntity }));
+    const loadsBefore = useEditorStore.getState().sceneLoadCount;
+    vi.useFakeTimers();
+    try {
+      let pending!: ReturnType<typeof compoundHandlers.create_scene_from_description>;
+      act(() => {
+        pending = compoundHandlers.create_scene_from_description({
+          clearExisting: true, entities: [{ type: 'cube', name: 'Table' }],
+        }, { store: useEditorStore.getState(), dispatchCommand: vi.fn() });
+        useEditorStore.setState({ sceneLoadCount: loadsBefore + 1 });
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(PLAY_SCENE_LOAD_TIMEOUT_MS); });
+      expect((await pending).success).toBe(false);
+      expect(spawnEntity).not.toHaveBeenCalled();
+      act(() => useEditorStore.setState({ engineMode: 'edit' }));
+      expect(spawnEntity).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('goes on with the game when the engine refuses the scene', () => {

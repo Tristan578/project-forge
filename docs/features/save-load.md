@@ -142,7 +142,7 @@ Until you decide, an older tab cannot switch, add or delete scenes, because all 
 
 If an old tab says that the project could not be saved, reload it: it can be from before this change.
 
-**During Play.** Opening another scene, or a new one, ends the game first. You are then in the new scene, ready to edit. This is the same for the Scene Browser, a file, a template and the assistant.
+**During Play or Pause.** Opening another scene, or a new one, ends the game after the engine accepts the scene. You are then in the new scene, ready to edit. If the engine refuses the scene, the current game keeps running. This is the same for the Scene Browser, a file, a template and the assistant.
 
 **Only in this browser.** The Scene Browser lists versions of scenes that this browser has and the project does not, for example after you opened a newer version. **Add as a scene** puts one into the project, next to the others. **Delete** removes it for good. Nothing is added or deleted by itself.
 
