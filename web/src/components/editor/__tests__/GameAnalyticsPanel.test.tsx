@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup } from '@/test/utils/componentTestUtils';
+import { render, screen, cleanup } from '@/test/utils/componentTestUtils';
 import { GameAnalyticsPanel } from '../GameAnalyticsPanel';
 
 describe('GameAnalyticsPanel', () => {
@@ -14,9 +14,11 @@ describe('GameAnalyticsPanel', () => {
     cleanup();
   });
 
-  it('renders without crashing when no sessions provided', () => {
+  it('says that sessions are not recorded, and shows no zeros, when it gets none', () => {
     const { container } = render(<GameAnalyticsPanel />);
-    expect(container.firstChild).not.toBeNull();
+    expect(screen.getByRole('note').textContent).toContain('not recorded yet');
+    expect(screen.getByRole('link').getAttribute('href')).toBe('/dashboard/analytics');
+    expect(container.textContent).not.toMatch(/\b0(s|%)?/);
   });
 
   it('renders with empty sessions array', () => {

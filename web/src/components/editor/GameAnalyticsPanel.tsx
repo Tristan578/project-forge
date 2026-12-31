@@ -231,9 +231,25 @@ function formatPercent(rate: number): string {
 // Main Panel
 // ---------------------------------------------------------------------------
 
-export function GameAnalyticsPanel({
-  sessions = [],
-}: GameAnalyticsPanelProps) {
+export function GameAnalyticsPanel({ sessions }: GameAnalyticsPanelProps) {
+  return sessions ? <SessionDashboard sessions={sessions} /> : <NotRecorded />;
+}
+
+/** Zeros would read as a game that nobody plays. */
+function NotRecorded() {
+  return (
+    <div role="note" className="h-full space-y-2 bg-[var(--sf-bg-surface)] p-4 text-sm text-[var(--sf-text)]">
+      <p>Player sessions are not recorded yet, so there are no session lengths, deaths or completion rates to show here.</p>
+      <p>
+        <a href="/dashboard/analytics" target="_blank" rel="noopener" className="underline">
+          See how often your published games were played
+        </a>
+      </p>
+    </div>
+  );
+}
+
+function SessionDashboard({ sessions }: { sessions: PlayerSession[] }) {
   const [refreshKey, setRefreshKey] = useState(0);
 
   const handleRefresh = useCallback(() => {
