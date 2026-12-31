@@ -10,6 +10,7 @@ import { rateLimit } from '@/lib/rateLimit';
 import { makeUser, mockNextResponse } from '@/test/utils/apiTestUtils';
 import { refundTokens } from '@/lib/tokens/service';
 import { bindProviderJob } from '@/lib/generate/jobOwnership';
+import { TEXTURE_MAPS, toGenerateMaps } from '@/lib/generate/textureMaps';
 
 const mockCreateTextToTexture = vi.hoisted(() => vi.fn());
 
@@ -135,6 +136,18 @@ describe('POST /api/generate/texture', () => {
     expect(data.provider).toBe('meshy');
     expect(data.status).toBe('pending');
     expect(data.usageId).toBeDefined();
+  });
+
+  it('takes the choice of maps that the dialog and the assistant send', async () => {
+    vi.mocked(authenticateRequest).mockResolvedValue({ ok: true, ctx: { clerkId: '123', user: makeUser() } });
+    vi.mocked(resolveApiKey).mockResolvedValue({ type: 'platform', key: 'meshy_key', metered: true, usageId: 'usage_1' });
+    mockCreateTextToTexture.mockResolvedValue({ taskId: 'task_maps' });
+    const generateMaps = toGenerateMaps(TEXTURE_MAPS);
+
+    const res = await POST(makeRequest({ prompt: 'stone wall texture', generateMaps }));
+
+    expect(res.status).toBe(201);
+    expect(mockCreateTextToTexture).toHaveBeenCalledWith(expect.objectContaining({ generateMaps }));
   });
 
   it('binds the returned jobId to the caller for ownership (#10262)', async () => {

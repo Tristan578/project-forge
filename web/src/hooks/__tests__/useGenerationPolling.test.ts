@@ -2039,6 +2039,37 @@ describe('useGenerationPolling', () => {
       cleanup();
     });
 
+    it('puts on only the maps the creator chose', async () => {
+      const cleanup = setupTextureCompletion({
+        autoPlace: true, targetEntityId: 'ent-tex-target', metadata: { maps: ['normal'] },
+      });
+
+      renderHook(() => useGenerationPolling());
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+      expect(mockLoadTexture).toHaveBeenCalledExactlyOnceWith(
+        'data:image/png;base64,AAAA', 'normal_ent-tex-target', 'ent-tex-target', 'normal_map',
+      );
+      cleanup();
+    });
+
+    it('does not record a texture as placed when none of the chosen maps came back', async () => {
+      const cleanup = setupTextureCompletion({
+        autoPlace: true, targetEntityId: 'ent-tex-target', metadata: { maps: ['ao'] },
+      });
+
+      renderHook(() => useGenerationPolling());
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+      expect(mockLoadTexture).not.toHaveBeenCalled();
+      expect(mockUpdateJob).toHaveBeenCalledWith('at1', expect.objectContaining({
+        metadata: expect.objectContaining({
+          autoPlaced: false, placementError: 'none of the maps that were asked for came back',
+        }),
+      }));
+      cleanup();
+    });
+
     // A 2D sprite has one image and no material (#10399): the colour map
     // becomes the sprite's image and the material-only maps are skipped and
     // named, instead of each reaching the engine as "no material".

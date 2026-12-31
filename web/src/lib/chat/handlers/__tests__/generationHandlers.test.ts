@@ -372,6 +372,22 @@ describe('generationHandlers', () => {
       expect(result.success).toBe(false);
     });
 
+    it('asks the route for the chosen maps in its own names, and keeps the choice for the result', async () => {
+      mockFetchSuccess();
+      await invoke('generate_pbr_maps', { prompt: 'metal surface', entityId: 'e1', maps: ['normal', 'metallic_roughness'] });
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(body.generateMaps).toEqual({ normal: true, roughness: true, metallic: true, emissive: false, ao: false });
+      expect(mockAddJob).toHaveBeenCalledWith(expect.objectContaining({
+        metadata: { maps: ['normal', 'metallic_roughness'] },
+      }));
+    });
+
+    it.each([[['height']], [[]]])('refuses the choice %j before anything is charged', async (maps) => {
+      const { result } = await invoke('generate_pbr_maps', { prompt: 'metal surface', entityId: 'e1', maps });
+      expect(result.success).toBe(false);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     // #8546 — generate_pbr_maps must accept `targetEntityId` (the name the
     // system prompt uses) as an alias for `entityId`. Fails on pre-fix code.
     it('resolves targetEntityId to the same dispatch as entityId', async () => {

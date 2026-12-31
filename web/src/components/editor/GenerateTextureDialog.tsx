@@ -8,6 +8,8 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useAIGeneration } from '@/hooks/useAIGeneration';
 import { useGenerationGate } from '@/hooks/useGenerationGate';
+import { makeJobId, trackJob } from '@/lib/chat/handlers/generationHandlers';
+import { TEXTURE_MAPS, toGenerateMaps } from '@/lib/generate/textureMaps';
 import { GenerationUnavailableNotice } from './GenerationUnavailableNotice';
 
 interface GenerateTextureDialogProps {
@@ -31,10 +33,11 @@ export function GenerateTextureDialog({ isOpen, onClose, entityId }: GenerateTex
   const [maps, setMaps] = useState({
     albedo: true,
     normal: true,
-    metallicRoughness: true,
+    metallic_roughness: true,
     emissive: false,
     ao: true,
   });
+  const chosenMaps = TEXTURE_MAPS.filter((map) => maps[map]);
   const { execute, cancel, isLoading: isSubmitting } = useAIGeneration({
     onError: (msg) => toast.error(msg),
   });
@@ -54,6 +57,7 @@ export function GenerateTextureDialog({ isOpen, onClose, entityId }: GenerateTex
     !gate.blocked &&
     prompt.trim().length >= 3 &&
     prompt.trim().length <= 500 &&
+    chosenMaps.length > 0 &&
     !isSubmitting &&
     tokenBalance !== null &&
     tokenBalance.total >= tokenCost;
@@ -68,7 +72,7 @@ export function GenerateTextureDialog({ isOpen, onClose, entityId }: GenerateTex
         body: JSON.stringify({
           prompt: prompt.trim(),
           resolution,
-          generateMaps: maps,
+          generateMaps: toGenerateMaps(chosenMaps),
           style,
           tiling,
           entityId,
@@ -81,6 +85,21 @@ export function GenerateTextureDialog({ isOpen, onClose, entityId }: GenerateTex
         throw new Error(err.error ?? 'Generation failed');
       }
 
+      // The maps arrive later: without a job, nothing asks for them and nothing puts them on.
+      const data = await response.json();
+      trackJob({
+        jobId: makeJobId(),
+        providerJobId: data.jobId,
+        type: 'texture',
+        prompt: prompt.trim(),
+        provider: data.provider,
+        usageId: data.usageId,
+        durable: data.durable === true,
+        entityId,
+        targetEntityId: entityId,
+        autoPlace: true,
+        metadata: { maps: chosenMaps },
+      });
       return true;
     });
 
@@ -88,7 +107,7 @@ export function GenerateTextureDialog({ isOpen, onClose, entityId }: GenerateTex
       onClose();
       setPrompt('');
     }
-  }, [canSubmit, execute, prompt, resolution, maps, style, tiling, entityId, onClose]);
+  }, [canSubmit, execute, prompt, resolution, chosenMaps, style, tiling, entityId, onClose]);
 
   const handleClose = useCallback(() => {
     cancel();
@@ -193,7 +212,7 @@ export function GenerateTextureDialog({ isOpen, onClose, entityId }: GenerateTex
               {[
                 { key: 'albedo' as const, label: 'Albedo' },
                 { key: 'normal' as const, label: 'Normal' },
-                { key: 'metallicRoughness' as const, label: 'Metallic/Roughness' },
+                { key: 'metallic_roughness' as const, label: 'Metallic/Roughness' },
                 { key: 'emissive' as const, label: 'Emissive' },
                 { key: 'ao' as const, label: 'AO' },
               ].map(({ key, label }) => (

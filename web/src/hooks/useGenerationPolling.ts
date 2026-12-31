@@ -544,6 +544,8 @@ export function useGenerationPolling() {
 
         // If a specific materialSlot was requested, only apply that map
         const targetSlot = job.materialSlot;
+        // The maps the creator chose. Others can come with them: the route cannot leave out the albedo.
+        const chosenMaps = job.metadata?.maps;
         // A 2D sprite has one image and no material (#10399): the colour map
         // becomes the sprite's image, and the material-only maps (normal,
         // metallic-roughness, emissive, occlusion) have nowhere to go. They
@@ -560,6 +562,7 @@ export function useGenerationPolling() {
           if (!materialSlot) continue;
           // When materialSlot is specified, only apply the matching slot
           if (targetSlot && materialSlot !== targetSlot) continue;
+          if (Array.isArray(chosenMaps) && !chosenMaps.includes(mapType)) continue;
           if (spriteTarget && materialSlot !== 'base_color') {
             skippedMaps.push(mapType);
             continue;
@@ -581,6 +584,8 @@ export function useGenerationPolling() {
           placementErrors.push(
             `a 2D sprite takes only the colour map, so ${skippedMaps.length > 0 ? skippedMaps.join(', ') : 'no map'} could not be applied`,
           );
+        } else if (appliedMaps === 0) {
+          placementErrors.push('none of the maps that were asked for came back');
         }
 
         updateJob(id, {
