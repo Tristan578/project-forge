@@ -190,10 +190,15 @@ export const localizationHandlers: Record<string, ToolHandler> = {
       .map((l) => LOCALE_MAP.get(l)?.displayName ?? l)
       .join(', ');
 
+    const message = `Translated ${strings.length} string${strings.length === 1 ? '' : 's'} into ${localeNames}. `
+      + 'The translations are kept until this page is closed or loaded again. They are not saved with the project, '
+      + 'and published and exported games do not have them.';
     return {
       success: true,
-      message: `Translated ${strings.length} string${strings.length === 1 ? '' : 's'} into ${localeNames}.`,
+      message,
+      // The model gets the result only (`toolResultOutput.ts`).
       result: {
+        message,
         stringCount: strings.length,
         locales: targetLocales,
       },
@@ -226,13 +231,11 @@ export const localizationHandlers: Record<string, ToolHandler> = {
     store.setPreviewLocale(locale);
 
     const localeName = locale ? (LOCALE_MAP.get(locale)?.displayName ?? locale) : null;
-    return {
-      success: true,
-      message: locale
-        ? `Editor now previewing in ${localeName}.`
-        : 'Preview locale cleared — showing source text.',
-      result: { previewLocale: locale },
-    };
+    const message = locale
+      ? `Play in the editor shows menus and conversations in ${localeName}, where there is a translation. `
+        + 'The editor itself goes on showing the source text.'
+      : 'Preview locale cleared — showing source text.';
+    return { success: true, message, result: { message, previewLocale: locale } };
   },
 
   list_locales: async (_args, { store }) => {
