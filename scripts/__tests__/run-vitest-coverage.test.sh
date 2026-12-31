@@ -65,7 +65,7 @@ if [ "$(cat "$TEST_ROOT/passing/cwd")" = "$REPO_ROOT/web" ]; then
 else
   fail "runner used the wrong working directory"
 fi
-if [ "$(cat "$TEST_ROOT/passing/args")" = "600 npx vitest run --coverage" ]; then
+if [ "$(cat "$TEST_ROOT/passing/args")" = "900 npx vitest run --coverage" ]; then
   pass "runner uses the exact bounded Vitest command"
 else
   fail "runner arguments drifted: $(cat "$TEST_ROOT/passing/args")"
@@ -113,7 +113,7 @@ fi
 out="$(run_fixture crash '# Check failed: jit_page.has_value().' 133)"
 rc=$?
 if [ "$rc" -eq 133 ] && [ "$(wc -l <"$TEST_ROOT/crash/cwd.runs" | tr -d ' ')" -eq 2 ] \
-  && [ "$(cat "$TEST_ROOT/crash/args")" = "600 npx vitest run --coverage" ] \
+  && [ "$(cat "$TEST_ROOT/crash/args")" = "900 npx vitest run --coverage" ] \
   && [ "$(cat "$TEST_ROOT/crash/node_options")" = "--no-experimental-webstorage" ]; then
   pass "a crash of Node is repeated once with the same command and environment"
 else
