@@ -5,6 +5,7 @@
  */
 
 import { useEditorStore } from '@/stores/editorStore';
+import { elementsFor } from '@/stores/slices/editModeSlice';
 import { X, Box, Circle, Square } from 'lucide-react';
 import { useState } from 'react';
 
@@ -18,6 +19,9 @@ export function EditModeInspector() {
   const vertexCount = useEditorStore((s) => s.vertexCount);
   const edgeCount = useEditorStore((s) => s.edgeCount);
   const faceCount = useEditorStore((s) => s.faceCount);
+  const primaryId = useEditorStore((s) => s.primaryId);
+  const enterEditMode = useEditorStore((s) => s.enterEditMode);
+  const selectElements = useEditorStore((s) => s.selectElements);
   const exitEditMode = useEditorStore((s) => s.exitEditMode);
   const setSelectionMode = useEditorStore((s) => s.setSelectionMode);
   const performMeshOperation = useEditorStore((s) => s.performMeshOperation);
@@ -30,8 +34,20 @@ export function EditModeInspector() {
   const [subdivideLevel, setSubdivideLevel] = useState(1);
 
   if (!editModeActive || !editModeEntityId) {
-    return null;
+    if (!primaryId) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => enterEditMode(primaryId)}
+        className="h-8 w-full rounded bg-[var(--sf-bg-elevated)] text-xs text-[var(--sf-text)] hover:bg-[var(--sf-bg-surface)]"
+      >
+        Edit mesh
+      </button>
+    );
   }
+
+  const select = (which: 'all' | 'none' | 'invert') =>
+    selectElements(elementsFor(which, useEditorStore.getState()));
 
   const handleExtrude = () => {
     if (selectedIndices.length === 0) return;
@@ -145,6 +161,21 @@ export function EditModeInspector() {
           : selectionMode === 'vertex'
             ? 'vertices'
             : `${selectionMode}s`}
+      </div>
+      <div className="text-xs text-[var(--sf-text-muted)]">
+        <div className="flex gap-1">
+          {([['all', 'Select all'], ['none', 'Select none'], ['invert', 'Invert']] as const).map(([which, label]) => (
+            <button
+              key={which}
+              type="button"
+              onClick={() => select(which)}
+              className="h-7 flex-1 rounded bg-[var(--sf-bg-elevated)] text-[var(--sf-text)] hover:bg-[var(--sf-bg-surface)]"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1">Click in the viewport to select, Ctrl+click to add or take out.</p>
       </div>
 
       {/* Operations */}

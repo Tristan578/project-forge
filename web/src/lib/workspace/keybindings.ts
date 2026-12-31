@@ -27,6 +27,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // Selection
   { action: 'select-all', label: 'Select all', category: 'Selection', defaultKey: 'Ctrl+A', customKey: null, context: 'global' },
   { action: 'deselect', label: 'Deselect all', category: 'Selection', defaultKey: 'Escape', customKey: null, context: 'canvas' },
+  { action: 'invert-selection', label: 'Invert selection (edit mode)', category: 'Selection', defaultKey: 'Ctrl+I', customKey: null, context: 'global' },
 
   // Transform
   { action: 'translate', label: 'Translate mode', category: 'Transform', defaultKey: 'W', customKey: null, context: 'canvas' },
