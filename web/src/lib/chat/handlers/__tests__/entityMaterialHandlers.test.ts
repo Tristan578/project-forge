@@ -280,7 +280,7 @@ describe('entityHandlers', () => {
         insertIndex: 2,
       });
       expect(result.success).toBe(true);
-      expect(store.reparentEntity).toHaveBeenCalledWith('child', 'parent', 2);
+      expect(store.reparentEntity).toHaveBeenCalledWith('child', 'parent', 2, expect.any(String));
     });
 
     it('calls reparentEntity with null parent (root)', async () => {
@@ -289,7 +289,7 @@ describe('entityHandlers', () => {
         newParentId: null,
       });
       expect(result.success).toBe(true);
-      expect(store.reparentEntity).toHaveBeenCalledWith('child', null, undefined);
+      expect(store.reparentEntity).toHaveBeenCalledWith('child', null, undefined, expect.any(String));
     });
 
     it('calls reparentEntity without insertIndex', async () => {
@@ -298,7 +298,7 @@ describe('entityHandlers', () => {
         newParentId: 'parent2',
       });
       expect(result.success).toBe(true);
-      expect(store.reparentEntity).toHaveBeenCalledWith('child', 'parent2', undefined);
+      expect(store.reparentEntity).toHaveBeenCalledWith('child', 'parent2', undefined, expect.any(String));
     });
   });
 

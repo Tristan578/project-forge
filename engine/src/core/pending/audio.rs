@@ -3,20 +3,16 @@
 use super::PendingCommands;
 use crate::core::audio::AudioEffectDef;
 use crate::core::reverb_zone::{ReverbZoneCommand, ReverbZoneResync};
+use crate::core::scripting::ScriptData;
 
 // === Request Structs ===
 
+/// One queue for setting and removing, so that the last one sent counts (#10748).
 #[derive(Debug, Clone)]
-pub struct ScriptUpdate {
+pub struct ScriptChange {
     pub entity_id: String,
-    pub source: String,
-    pub enabled: bool,
-    pub template: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct ScriptRemoval {
-    pub entity_id: String,
+    /// `None` removes the script.
+    pub script: Option<ScriptData>,
 }
 
 #[derive(Debug, Clone)]
@@ -91,12 +87,8 @@ pub enum AudioBusChange {
 // === Queue Methods ===
 
 impl PendingCommands {
-    pub fn queue_script_update(&mut self, update: ScriptUpdate) {
-        self.script_updates.push(update);
-    }
-
-    pub fn queue_script_removal(&mut self, removal: ScriptRemoval) {
-        self.script_removals.push(removal);
+    pub fn queue_script_change(&mut self, change: ScriptChange) {
+        self.script_changes.push(change);
     }
 
     pub fn queue_audio_update(&mut self, update: AudioUpdate) {
@@ -126,12 +118,8 @@ impl PendingCommands {
 
 // === Bridge Functions ===
 
-pub fn queue_script_update_from_bridge(update: ScriptUpdate) -> bool {
-    super::with_pending(|pc| pc.queue_script_update(update)).is_some()
-}
-
-pub fn queue_script_removal_from_bridge(removal: ScriptRemoval) -> bool {
-    super::with_pending(|pc| pc.queue_script_removal(removal)).is_some()
+pub fn queue_script_change_from_bridge(change: ScriptChange) -> bool {
+    super::with_pending(|pc| pc.queue_script_change(change)).is_some()
 }
 
 pub fn queue_audio_update_from_bridge(update: AudioUpdate) -> bool {
