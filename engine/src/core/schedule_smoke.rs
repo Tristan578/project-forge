@@ -1290,7 +1290,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
             "visibility::sync_visibility", "material::sync_extended_material_data", "material::sync_custom_wgsl_uniforms",
             "material::sync_forge_shader_time", "sprite::sync_sprite_sheet_atlas", "sprite::sync_tilemap_rendering",
             "sprite::sync_camera_2d_rendering", "skeleton2d::init_skinned_meshes_2d", "skeleton2d::render_skeleton_bones",
-            "sprite::render_2d_grid", "performance::regenerate_missing_lod_meshes", "particles::sync_hanabi_effects",
+            "sprite::render_2d_grid", "mesh_selection::show_selection", "performance::regenerate_missing_lod_meshes", "particles::sync_hanabi_effects",
             "scene_graph::detect_entity_added", "scene_graph::detect_entity_removed", "scene_graph::detect_name_changed",
             "scene_graph::detect_visibility_changed", "scene_graph::detect_parent_changed", "scene_graph::build_scene_graph",
         ],

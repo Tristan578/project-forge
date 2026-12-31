@@ -13,6 +13,7 @@ use transform_gizmo_bevy::prelude::*;
 // shadows both globs and keeps the local transform-gizmo fork's plugin.
 use transform_gizmo_bevy::prelude::TransformGizmoPlugin;
 
+use super::edit_mode::EditModeData;
 use super::entity_id::EntityId;
 use super::history::{HistoryStack, TransformSnapshot, UndoableAction};
 use super::selection::Selection;
@@ -163,18 +164,21 @@ fn sync_gizmo_targets(
     selection: Res<Selection>,
     mut commands: Commands,
     gizmo_targets: Query<Entity, With<GizmoTarget>>,
-    transforms: Query<&Transform>,
+    transforms: Query<(&Transform, Option<&EditModeData>)>,
 ) {
+    // The arrows would cover the mesh while its parts are picked.
+    let movable = |entity| transforms.get(entity).is_ok_and(|(_, edit)| !edit.is_some_and(|edit| edit.active));
+
     // Remove gizmo from entities that are no longer selected
     for entity in gizmo_targets.iter() {
-        if !selection.entities.contains(&entity) {
+        if !selection.entities.contains(&entity) || !movable(entity) {
             commands.entity(entity).remove::<GizmoTarget>();
         }
     }
 
     // Add gizmo to ALL selected entities that have transforms
     for &entity in selection.entities.iter() {
-        if transforms.get(entity).is_ok() && !gizmo_targets.contains(entity) {
+        if movable(entity) && !gizmo_targets.contains(entity) {
             // `try_`: an object that is deleted in this frame can still be selected here, and
             // a plain insert into it ends the engine (#10721).
             commands.entity(entity).try_insert(GizmoTarget::default());
@@ -505,5 +509,21 @@ mod target_tests {
         schedule.add_systems((move |mut commands: Commands| commands.entity(object).despawn(), sync_gizmo_targets).chain());
         schedule.run(&mut world);
         assert!(world.get_entity(object).is_err());
+    }
+
+    #[test]
+    fn the_arrows_make_way_while_a_mesh_is_edited() {
+        let mut world = World::new();
+        let object = world.spawn((Transform::default(), EditModeData::default())).id();
+        let mut selection = Selection::default();
+        selection.select_one(object, "object".into());
+        world.insert_resource(selection);
+        let mut schedule = Schedule::default();
+        schedule.add_systems(sync_gizmo_targets);
+        for active in [false, true, false] {
+            world.get_mut::<EditModeData>(object).unwrap().active = active;
+            schedule.run(&mut world);
+            assert_eq!(world.get::<GizmoTarget>(object).is_some(), !active);
+        }
     }
 }

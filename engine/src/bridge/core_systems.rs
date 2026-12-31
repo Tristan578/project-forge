@@ -31,6 +31,8 @@ use crate::core::audio::{AudioData, AudioEnabled};
 use crate::core::engine_mode::{EngineMode, SceneSnapshot, ModeChangeRequest};
 #[cfg(not(feature = "runtime"))]
 use crate::core::snap::SnapSettings;
+#[cfg(not(feature = "runtime"))]
+use crate::core::edit_mode::EditModeData;
 use crate::core::pending_commands::PendingCommands;
 use crate::core::asset_manager::AssetRef;
 use crate::core::reverb_zone::{ReverbZoneData, ReverbZoneEnabled};
@@ -58,6 +60,8 @@ struct PickHit {
     entity_id: String,
     entity_name: Option<String>,
     depth: f32,
+    /// Where the pointer meets the surface, in the world.
+    point: Option<Vec3>,
 }
 
 /// System that processes mode change requests (play/stop/pause/resume).
@@ -316,6 +320,7 @@ pub(super) fn handle_picking_pressed(
             entity_id: entity_id.0.clone(),
             entity_name: entity_name.map(|n| n.0.clone()),
             depth: event.hit.depth,
+            point: event.hit.position,
         });
         pick_buffer.ctrl_held = keyboard.pressed(KeyCode::ControlLeft)
             || keyboard.pressed(KeyCode::ControlRight);
@@ -323,11 +328,15 @@ pub(super) fn handle_picking_pressed(
 }
 
 /// System that processes the pick buffer and selects the closest entity.
+/// While a mesh is edited, a click selects parts of it instead, and no other object.
 #[cfg(not(feature = "runtime"))]
 pub(super) fn process_pick_buffer(
     mut pick_buffer: ResMut<PickBuffer>,
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
+    mut pending: ResMut<PendingCommands>,
+    edited: Query<(Entity, &EntityId, &EditModeData, &Mesh3d, &GlobalTransform)>,
+    meshes: Res<Assets<Mesh>>,
 ) {
     if pick_buffer.hits.is_empty() {
         return;
@@ -339,6 +348,17 @@ pub(super) fn process_pick_buffer(
 
     if let Some(hit) = closest {
         let ctrl_held = pick_buffer.ctrl_held;
+
+        if let Some((entity, id, edit, mesh, transform)) = edited.iter().find(|(_, _, edit, ..)| edit.active) {
+            let point = hit.point.filter(|_| hit.entity == entity);
+            if let Some(indices) = point.zip(meshes.get(&mesh.0)).and_then(|(point, mesh)| {
+                crate::core::mesh_selection::click(edit, mesh, transform, point, ctrl_held)
+            }) {
+                pending.queue_select_elements(pending_commands::SelectElementsRequest { entity_id: id.0.clone(), indices });
+            }
+            pick_buffer.hits.clear();
+            return;
+        }
 
         if ctrl_held {
             selection.toggle(hit.entity, hit.entity_id.clone());

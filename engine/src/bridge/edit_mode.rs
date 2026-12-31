@@ -105,7 +105,7 @@ pub fn apply_edit_mode_requests(
     // Mesh operations
     for request in pending.mesh_operation_requests.drain(..) {
         let entity_data = edit_mode_query.iter_mut().find(|(_e, id, _)| id.0 == request.entity_id);
-        if let Some((entity, _eid, edit_mode)) = entity_data {
+        if let Some((entity, _eid, mut edit_mode)) = entity_data {
             if let Ok(mesh_handle) = mesh_query.get(entity) {
                 if let Some(mut mesh) = meshes.get_mut(&mesh_handle.0) {
                     let params: serde_json::Value = serde_json::from_str(&request.params).unwrap_or_default();
@@ -145,6 +145,10 @@ pub fn apply_edit_mode_requests(
                         _ => {
                             tracing::warn!("Unknown mesh operation: {}", request.operation);
                         }
+                    }
+                    // The lines around the selection have to follow the mesh.
+                    if let Some(edit_mode) = &mut edit_mode {
+                        edit_mode.set_changed();
                     }
                     // With other corners, a number means another part of the mesh.
                     if let Some(elements) = MeshElements::of(&mesh).filter(|elements| Some(elements.count(SelectionMode::Vertex)) != corners) {

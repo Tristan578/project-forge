@@ -14,6 +14,8 @@ use bevy::prelude::*;
 
 use super::edit_mode::{EditModeData, SelectionMode};
 
+const SELECTED: Color = Color::srgb(1.0, 0.55, 0.0);
+
 /// Vertices closer together than this part of the size of the mesh are one corner. The two
 /// ends of a sphere's seam differ by a rounding error.
 const SAME_PLACE: f32 = 1e-5;
@@ -103,6 +105,90 @@ impl MeshElements {
             SelectionMode::Edge => self.edges[index].to_vec(),
             SelectionMode::Face => self.faces[index].to_vec(),
         }
+    }
+
+    /// The element at a point on the surface: the face, or the side or corner of that face
+    /// which is nearest. Measured in the world, where the author sees the distances.
+    fn at(&self, mode: SelectionMode, transform: &GlobalTransform, point: Vec3) -> Option<u32> {
+        let world: Vec<Vec3> = self.points.iter().map(|&place| transform.transform_point(place)).collect();
+        let place = |vertex: u32| world[vertex as usize];
+        // The triangles from a point to the sides of a face are together larger than the
+        // face, unless the point is on it.
+        let distance = |face: &[u32; 3]| {
+            let [a, b, c] = face.map(place);
+            let area = (b - a).cross(c - a).length();
+            let around: f32 = sides(face).iter().map(|&[a, b]| (place(a) - point).cross(place(b) - point).length()).sum();
+            if area > 0.0 { (around - area) / (a.distance(b) + b.distance(c) + c.distance(a)) } else { f32::INFINITY }
+        };
+        let (index, face) = self.faces.iter().enumerate().min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))?;
+        match mode {
+            SelectionMode::Face => Some(index as u32),
+            SelectionMode::Vertex => {
+                face.iter().copied().min_by(|&a, &b| place(a).distance(point).total_cmp(&place(b).distance(point)))
+            }
+            SelectionMode::Edge => {
+                let distance = |&[a, b]: &[u32; 2]| Segment3d::new(place(a), place(b)).closest_point(point).distance(point);
+                let nearest = sides(face).into_iter().min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+                self.edges.iter().position(|&[a, b]| nearest == [a, b] || nearest == [b, a]).map(|index| index as u32)
+            }
+        }
+    }
+}
+
+/// What is selected after a click on this point of the mesh. With `toggle` the element is
+/// added, or taken out when it was selected.
+pub fn click(edit: &EditModeData, mesh: &Mesh, transform: &GlobalTransform, point: Vec3, toggle: bool) -> Option<Vec<u32>> {
+    let clicked = MeshElements::of(mesh)?.at(edit.selection_mode, transform, point)?;
+    if !toggle {
+        return Some(vec![clicked]);
+    }
+    let mut selected = edit.selected_indices.clone();
+    match selected.iter().position(|&index| index == clicked) {
+        Some(at) => drop(selected.remove(at)),
+        None => selected.push(clicked),
+    }
+    Some(selected)
+}
+
+/// The lines that show what is selected, in the space of the object: the sides of faces, the
+/// edges, and a cross at each vertex.
+fn outline(edit: &EditModeData, mesh: &Mesh) -> Vec<[Vec3; 2]> {
+    let Some(elements) = MeshElements::of(mesh) else { return Vec::new() };
+    let arm = elements.points.iter().fold(0.0_f32, |size, place| size.max(place.abs().max_element())) * 0.05;
+    let place = |vertex: u32| elements.points[vertex as usize];
+    edit.selected_indices
+        .iter()
+        .flat_map(|&index| match edit.selection_mode {
+            SelectionMode::Vertex => Vec3::AXES.map(|axis| [place(index) - axis * arm, place(index) + axis * arm]).to_vec(),
+            SelectionMode::Edge => vec![elements.edges[index as usize].map(place)],
+            SelectionMode::Face => sides(&elements.faces[index as usize]).map(|side| side.map(place)).to_vec(),
+        })
+        .collect()
+}
+
+/// Show in the viewport what is selected. The lines belong to the object, so they move with it.
+pub fn show_selection(
+    mut commands: Commands,
+    mut lines: ResMut<Assets<GizmoAsset>>,
+    meshes: Res<Assets<Mesh>>,
+    changed: Query<(Entity, &EditModeData, &Mesh3d), Changed<EditModeData>>,
+) {
+    for (entity, edit, mesh) in &changed {
+        let mut asset = GizmoAsset::default();
+        let outline = meshes.get(&mesh.0).map(|mesh| outline(edit, mesh)).unwrap_or_default();
+        if outline.is_empty() {
+            commands.entity(entity).try_remove::<Gizmo>();
+            continue;
+        }
+        for [from, to] in outline {
+            asset.line(from, to, SELECTED);
+        }
+        commands.entity(entity).try_insert(Gizmo {
+            handle: lines.add(asset),
+            line_config: GizmoLineConfig { width: 4.0, ..default() },
+            // A little nearer to the camera than the surface that the lines lie on.
+            depth_bias: -0.002,
+        });
     }
 }
 
@@ -222,5 +308,80 @@ mod tests {
             assert!(moved.contains(&(index as u32)));
         }
         assert!(mesh_vertices(Some(&editing(SelectionMode::Face, &[])), Some(&mesh), &[12]).is_err());
+    }
+
+    /// Clicks on an object that stands somewhere, turned and stretched. The ray that Bevy's
+    /// picking casts says which triangle was hit, so it checks the answers.
+    #[test]
+    fn a_click_selects_what_is_under_the_pointer() {
+        use bevy::picking::mesh_picking::ray_cast::{ray_mesh_intersection, Backfaces};
+
+        let mesh = cube();
+        let elements = MeshElements::of(&mesh).unwrap();
+        let transform = GlobalTransform::from(
+            Transform::from_xyz(3.0, 1.0, -2.0).with_rotation(Quat::from_rotation_y(0.7)).with_scale(Vec3::new(2.0, 1.0, 0.5)),
+        );
+        let positions = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+        let triangles: Vec<u32> = mesh.indices().unwrap().iter().map(|index| index as u32).collect();
+        let mut found = [const { std::collections::BTreeSet::new() }; 3];
+        for (x, y) in (0..60).flat_map(|x| (0..60).map(move |y| (x, y))) {
+            // From all around the object to a point inside it.
+            let (turn, tilt) = (x as f32 / 60.0 * std::f32::consts::TAU + 0.01, y as f32 / 30.0 - 0.99);
+            let target = transform.transform_point(Vec3::new((x as f32).sin() * 0.45, (y as f32).sin() * 0.45, (x as f32 + y as f32).cos() * 0.45));
+            let from = target + Vec3::new(turn.cos(), tilt, turn.sin()) * 10.0;
+            let ray = Ray3d::new(from, Dir3::new(target - from).unwrap());
+            let hit = ray_mesh_intersection(ray, &transform.affine(), positions, None, Some(&triangles), None, Backfaces::Cull).unwrap();
+            let [vertex, edge, face] = [SelectionMode::Vertex, SelectionMode::Edge, SelectionMode::Face]
+                .map(|mode| click(&editing(mode, &[]), &mesh, &transform, hit.point, false).unwrap()[0]);
+
+            assert_eq!(Some(face as usize), hit.triangle_index);
+            let place = |vertex: u32| transform.transform_point(elements.points[vertex as usize]);
+            let to = |vertex: u32| place(vertex).distance(hit.point);
+            let corners = elements.faces[face as usize];
+            assert!(corners.iter().all(|&corner| to(vertex) <= to(corner)));
+            let off = |[a, b]: [u32; 2]| Segment3d::new(place(a), place(b)).closest_point(hit.point).distance(hit.point);
+            assert!(sides(&corners).into_iter().all(|side| off(elements.edges[edge as usize]) <= off(side) + 1e-5));
+            for (set, index) in found.iter_mut().zip([vertex, edge, face]) {
+                set.insert(index);
+            }
+        }
+        assert_eq!(found.map(|set| set.len()), [8, 18, 12], "every part of the cube can be clicked");
+    }
+
+    #[test]
+    fn a_click_with_the_modifier_adds_and_takes_out() {
+        let mesh = cube();
+        let top = |edit: &EditModeData, toggle| {
+            click(edit, &mesh, &GlobalTransform::IDENTITY, Vec3::new(0.5, 0.5, 0.5), toggle).unwrap()
+        };
+        let corner = top(&editing(SelectionMode::Vertex, &[]), false)[0];
+        let other = (corner + 1) % 8;
+        assert_eq!(top(&editing(SelectionMode::Vertex, &[other]), true), [other, corner]);
+        assert_eq!(top(&editing(SelectionMode::Vertex, &[other, corner]), true), [other]);
+        assert_eq!(top(&editing(SelectionMode::Vertex, &[other]), false), [corner]);
+    }
+
+    #[test]
+    fn the_viewport_shows_what_is_selected_and_nothing_after_that() {
+        // Without this the renderer has no part that draws lines.
+        let _: bevy::gizmos_render::GizmoRenderPlugin = default();
+
+        let mut app = App::new();
+        app.add_plugins(AssetPlugin::default()).init_asset::<Mesh>().init_asset::<GizmoAsset>();
+        app.add_systems(Update, show_selection);
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(cube());
+        let object = app.world_mut().spawn((Mesh3d(mesh), editing(SelectionMode::Face, &[]))).id();
+        for (mode, lines) in [(SelectionMode::Vertex, 3), (SelectionMode::Edge, 1), (SelectionMode::Face, 3)] {
+            app.world_mut().entity_mut(object).insert(editing(mode, &[2, 7]));
+            app.update();
+            let shown = app.world().entity(object).get::<Gizmo>().expect("the selection is shown").handle.clone();
+            assert!(app.world().resource::<Assets<GizmoAsset>>().contains(&shown));
+            let edit = app.world().entity(object).get::<EditModeData>().unwrap();
+            assert_eq!(outline(edit, &cube()).len(), 2 * lines, "{mode:?}");
+
+            app.world_mut().entity_mut(object).get_mut::<EditModeData>().unwrap().selected_indices.clear();
+            app.update();
+            assert!(app.world().entity(object).get::<Gizmo>().is_none(), "{mode:?}");
+        }
     }
 }
