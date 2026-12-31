@@ -149,8 +149,8 @@ describe('a player on its own origin', () => {
     say({ type: 'render-error', payload: { errorClass: 'validation', outcome: 'stopped', detail: 'x', occurrence: 1 } });
     expect(screen.getByTestId('play-render-error')).toHaveAttribute('data-outcome', 'stopped');
     expect(captureException).toHaveBeenLastCalledWith(expect.any(Error), expect.objectContaining({ engineBackend: 'webgl2' }));
-    for (let i = 0; i < 50; i++) say({ type: 'refused', command: 'set_quality' });
-    expect(captureException).toHaveBeenLastCalledWith(expect.any(Error), expect.objectContaining({ command: 'set_quality' }));
+    for (let i = 0; i < 50; i++) say({ type: 'refused', command: 'set_quality_preset' });
+    expect(captureException).toHaveBeenLastCalledWith(expect.any(Error), expect.objectContaining({ command: 'set_quality_preset' }));
     expect(vi.mocked(captureException).mock.calls.length + vi.mocked(captureMessage).mock.calls.length).toBe(20);
   });
 

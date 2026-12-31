@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { readEngineArms } from '@/lib/engine/__tests__/engineCommandArms';
 import { loadPlayEngine } from '@/lib/engine/loadPlayEngine';
 import { startPublishedGame, type StartPublishedGameOptions } from '../startPublishedGame';
 
@@ -21,6 +22,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -70,4 +72,15 @@ it('does not hide an event that could not be handled, and goes on', async () => 
   report({ type: 'GAME_EVENT', payload: 2 });
   expect(log).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ message: 'broken' }));
   expect(onEvent).toHaveBeenLastCalledWith('GAME_EVENT', 2);
+});
+
+it('sends a phone only commands that the engine has, the low quality among them', async () => {
+  vi.stubGlobal('ontouchstart', null);
+  const started = start({ scene: { metadata: { projectType: '2d' }, entities: [] } });
+  await vi.advanceTimersByTimeAsync(10_000);
+  await started;
+  expect(commands()).toEqual(['load_scene', 'set_project_type', 'set_quality_preset', 'play']);
+  expect(handle_command).toHaveBeenCalledWith('set_quality_preset', { preset: 'low' });
+  const { implemented } = readEngineArms();
+  expect(commands().filter((command) => !implemented.has(command))).toEqual([]);
 });

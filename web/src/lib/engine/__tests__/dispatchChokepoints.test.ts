@@ -68,7 +68,7 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
   'lib/play/startPublishedGame.ts': {
     calls: 4,
     reason:
-      "fixed object literals built in the file: { preset: 'low' } for set_quality, { projectType: '2d' } for the set_project_type a 2D game sends after the scene is accepted (#10227), and {} for the explicit play whose refusal is a failed start; the scene goes through lib/engine/playSceneLoad.ts (#10196)",
+      "fixed object literals built in the file: { preset: 'low' } for set_quality_preset, { projectType: '2d' } for the set_project_type a 2D game sends after the scene is accepted (#10227), and {} for the explicit play whose refusal is a failed start; the scene goes through lib/engine/playSceneLoad.ts (#10196)",
   },
   'player/gameScripts.ts': {
     calls: 1,
