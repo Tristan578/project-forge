@@ -489,9 +489,6 @@ let currentLane = 1; // Start in middle
 let targetX = 0;
 
 function onUpdate(dt) {
-  // Auto-forward movement
-  forge.translate(entityId, 0, 0, -FORWARD_SPEED * dt);
-
   // Lane switching
   if (forge.input.justPressed("move_left") && currentLane > 0) {
     currentLane--;
@@ -502,14 +499,12 @@ function onUpdate(dt) {
     targetX = LANES[currentLane];
   }
 
-  // Smooth lane transition
+  // Forward, and smoothly over to the lane. In one move: of two in a frame only the
+  // last one counts. Never further than the lane, however long the frame took.
   const pos = forge.getTransform(entityId)?.position;
-  if (pos) {
-    const dx = targetX - pos[0];
-    if (Math.abs(dx) > 0.05) {
-      forge.translate(entityId, dx * LANE_SPEED * dt, 0, 0);
-    }
-  }
+  const away = pos ? targetX - pos[0] : 0;
+  const sideways = Math.abs(away) > 0.05 ? away * Math.min(1, LANE_SPEED * dt) : 0;
+  forge.translate(entityId, sideways, 0, -FORWARD_SPEED * dt);
 
   // Jump
   if (forge.input.justPressed("jump")) {

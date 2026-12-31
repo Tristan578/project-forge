@@ -44,6 +44,9 @@ pub enum QueryRequest {
     SpriteAnimatorState { entity_id: String },
     PlayState,
     GameComponentTypes,
+    /// Everything one object has, or that there is no such object. `request_id` goes back
+    /// with the answer. Answered by `bridge::query::process_object_state_queries`.
+    ObjectState { entity_id: String, request_id: String },
 }
 
 // === Queue Methods ===

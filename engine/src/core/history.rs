@@ -235,16 +235,55 @@ impl EntitySnapshot {
     }
 }
 
+/// Where an object is in the hierarchy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HierarchyPlace {
+    /// `None` is the top level, which has no order.
+    pub parent_id: Option<String>,
+    /// The place among the children that the hierarchy shows, which have an `EntityId`. The
+    /// hidden children of a tilemap or an effect are made anew, so counting them would mislead.
+    pub index: usize,
+}
+
+/// One object that moved in the hierarchy.
+#[derive(Debug, Clone)]
+pub struct HierarchyMove {
+    pub entity_id: String,
+    /// For the Undo button.
+    pub name: String,
+    pub from: HierarchyPlace,
+    pub to: HierarchyPlace,
+}
+
 /// One object of a delete, with what undo needs to put it back in its place.
 #[derive(Debug, Clone)]
 pub struct DeletedEntity {
     /// `snapshot.parent_id` names the parent it had, deleted with it or not.
     pub snapshot: EntitySnapshot,
-    /// Position among its siblings, for an object whose parent was not deleted.
+    /// Place among the siblings that have an `EntityId`, for an object whose parent was not deleted.
     pub sibling_index: Option<usize>,
     /// Its pose in the world, for the same objects, in case that parent is gone
     /// when they come back.
     pub world_transform: Option<TransformSnapshot>,
+}
+
+/// What a merge or a cut took out of the scene to make its result (#10607).
+/// Empty when the person kept the source objects.
+#[derive(Debug, Clone, Default)]
+pub struct ReplacedSources {
+    /// The source objects. Each has its place, also under another source.
+    pub deleted: Vec<DeletedEntity>,
+    /// The children that moved from a source to the result.
+    pub moved: Vec<MovedChild>,
+}
+
+/// Where a child was before it moved to the result of a merge or a cut.
+#[derive(Debug, Clone)]
+pub struct MovedChild {
+    pub entity_id: String,
+    pub parent_id: String,
+    pub sibling_index: usize,
+    pub transform: TransformSnapshot,
 }
 
 /// An action that can be undone/redone.
@@ -268,6 +307,11 @@ pub enum UndoableAction {
         entity_id: String,
         old_name: String,
         new_name: String,
+    },
+
+    /// Objects were moved in the hierarchy, in this order
+    Reparent {
+        moves: Vec<HierarchyMove>,
     },
 
     /// Entity was spawned (stores snapshot for deletion on undo)
@@ -361,14 +405,9 @@ pub enum UndoableAction {
 
     /// CSG boolean operation performed
     CsgOperation {
-        /// Snapshot of entity A (for restore on undo if deleted)
-        source_a_snapshot: Option<EntitySnapshot>,
-        /// Snapshot of entity B (for restore on undo if deleted)
-        source_b_snapshot: Option<EntitySnapshot>,
+        replaced: ReplacedSources,
         /// Snapshot of the result entity (for delete on undo)
         result_snapshot: EntitySnapshot,
-        /// Whether source entities were deleted
-        sources_deleted: bool,
     },
 
     /// Terrain noise parameters or sculpt operation changed
@@ -398,7 +437,7 @@ pub enum UndoableAction {
 
     /// Combine operation performed
     CombineMeshes {
-        source_snapshots: Vec<EntitySnapshot>,
+        replaced: ReplacedSources,
         result_snapshot: EntitySnapshot,
     },
 
@@ -509,6 +548,10 @@ impl UndoableAction {
             UndoableAction::MultiTransformChange { transforms } => {
                 format!("Transform {} objects", transforms.len())
             }
+            UndoableAction::Reparent { moves } => match moves.as_slice() {
+                [only] => format!("Move '{}' in the hierarchy", only.name),
+                _ => format!("Move {} objects in the hierarchy", moves.len()),
+            },
             UndoableAction::Rename { new_name, .. } => format!("Rename to '{}'", new_name),
             UndoableAction::Spawn { snapshot } => format!("Create '{}'", snapshot.name),
             UndoableAction::Delete { deleted } => {
@@ -597,6 +640,11 @@ impl Default for HistoryStack {
 }
 
 impl HistoryStack {
+    /// Whether a game runs, or has stopped in this frame.
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
     /// Push a new action onto the undo stack.
     /// Clears the redo stack (you can't redo after a new action).
     ///

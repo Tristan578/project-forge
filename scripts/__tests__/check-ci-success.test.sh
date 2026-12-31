@@ -109,7 +109,7 @@ mk() {
     --arg te2es "$te2es" --arg nengine "$nengine" --arg dig "$dig" --arg ndesign "$ndesign" \
     --arg bvt "$bvt" --arg pp "$pp" --arg alr "$alr" '
     {
-      "ci-gate":              { result: "success", outputs: { "needs-ci": $nci, "needs-deps": $ndeps, "needs-agentic": $nagentic, "needs-onboarding": $nonboarding, "needs-codex": $ncodex, "needs-ghaw": $nghaw, "needs-hooks": $nhooks, "needs-web": $nweb, "needs-engine": $nengine, "needs-skills": $nskills, "needs-api": $napi, "needs-design": $ndesign, "needs-docs": "false", "needs-mcp": "false", "needs-any-code": "true", "needs-observatory": "false", "needs-player": "false" } },
+      "ci-gate":              { result: "success", outputs: { "needs-ci": $nci, "needs-deps": $ndeps, "needs-agentic": $nagentic, "needs-onboarding": $nonboarding, "needs-codex": $ncodex, "needs-ghaw": $nghaw, "needs-hooks": $nhooks, "needs-web": $nweb, "needs-engine": $nengine, "needs-engine-build": "false", "needs-skills": $nskills, "needs-api": $napi, "needs-design": $ndesign, "needs-docs": "false", "needs-mcp": "false", "needs-any-code": "true", "needs-observatory": "false", "needs-player": "false" } },
       "quality-gates":        { result: $qg },
       "player-tests":         { result: "success" },
       "command-parity":       { result: "success" },
@@ -1058,6 +1058,33 @@ if [ "${res%%|*}" = "0" ]; then pass "both unconditional jobs succeeding still e
 # pass every fixture while shipping a dead gate. Pin the load-bearing bytes of
 # ci.yml / quality-gates.yml here (same pattern as check-native-bindings.test.sh).
 echo ""
+# The engine build (#10758) is a job inside quality-gates: the result of quality-gates says
+# nothing about it when it is skipped, so its own result and its own trigger are read.
+engine_case() { mk false false success success | jq -c --arg t "$1" --arg r "$2" '
+    ."ci-gate".outputs."needs-engine-build" = $t | ."quality-gates".outputs."build-wasm-result" = $r'; }
+readonly -f engine_case
+for state in skipped failure cancelled ""; do
+  res="$(run_verify "$(engine_case true "$state")")"
+  if [ "${res%%|*}" = "1" ] && grep -q 'WASM Build' <<<"${res#*|}"; then
+    pass "an engine build that is '${state:-empty}' fails when one of its files changed"
+  else
+    fail "an engine build that is '${state:-empty}' should fail when one of its files changed: $res"
+  fi
+done
+res="$(run_verify "$(engine_case true success)")"
+if [ "${res%%|*}" = "0" ]; then pass "an engine build that passed is accepted"; else fail "a passed engine build was rejected: $res"; fi
+res="$(run_verify "$(engine_case false skipped)")"
+if [ "${res%%|*}" = "0" ]; then pass "a skipped engine build is accepted when ci-gate says that none of its files changed"; else fail "a skipped engine build was rejected without a reason: $res"; fi
+if grep -q 'WASM Build was left out, and that is right' <<<"$res"; then pass "the log says why the engine build is missing"; else fail "the log does not explain the skipped engine build: $res"; fi
+res="$(run_verify "$(engine_case true success | jq -c 'del(."quality-gates".outputs)')")"
+if [ "${res%%|*}" = "1" ] && grep -q 'WASM Build' <<<"$res"; then pass "a missing result of the engine build is not a success"; else fail "a missing result of the engine build was accepted: $res"; fi
+for answer in "" maybe; do
+  res="$(run_verify "$(engine_case "$answer" skipped)")"
+  if [ "${res%%|*}" = "1" ] && grep -q "needs-engine-build" <<<"$res"; then pass "the answer '$answer' is no proof that the engine need not be built"; else fail "the answer '$answer' was taken for a proof: $res"; fi
+done
+res="$(run_verify "$(engine_case false skipped | jq -c 'del(."ci-gate".outputs."needs-engine-build")')")"
+if [ "${res%%|*}" = "1" ] && grep -q "needs-engine-build" <<<"$res"; then pass "a missing needs-engine-build output is reported"; else fail "a missing needs-engine-build output was not reported: $res"; fi
+
 # The player's tests (#10605): required when the player changed, not waited for otherwise.
 for state in skipped absent failure cancelled; do
   needs="$(mk false false success success | jq -c --arg state "$state" '

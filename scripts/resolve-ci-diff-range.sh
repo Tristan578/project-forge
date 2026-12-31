@@ -31,11 +31,12 @@
 #   DISPATCH_SHA    github.sha                          (workflow_dispatch)
 #   DEFAULT_BRANCH  the repo default branch, e.g. `main`
 #   GITHUB_OUTPUT   step-output file
-#   GH_TOKEN        github.token, to ask what CI already proved   (push only)
+#   GH_TOKEN        github.token, to ask which commit of the default branch CI last
+#                   passed on, and what it already proved
 # Writes: `base-sha=` and `head-sha=` to $GITHUB_OUTPUT, and `proven=true` for a push
 # that CI has already proved (see THE ONE DELIBERATE EMPTY RANGE). Read `proven`, never
-# base = head: a workflow_dispatch on main's tip gives the same pair without any proof,
-# and deploy-drift-dispatch.sh starts exactly that for merges that got no push run.
+# base = head: until #10750 a workflow_dispatch on main's tip gave the same pair without
+# any proof.
 #
 # FAILURE POSTURE — the important part. Every ci-gate output is a grep over the
 # resolved diff. An EMPTY diff is not a safe default: it sets all fourteen
@@ -52,14 +53,22 @@
 # the pull request was up to date, its own "CI Success" is about the same bytes,
 # and then base = head is emitted, so every path-gated job skips. It takes
 # POSITIVE proof, from scripts/ci-tree-already-validated.sh, the script CD
-# trusts for the same decision; anything unproven keeps the full range. Three
+# trusts for the same decision; anything unproven keeps the full range. Four
 # pushes run in full even with proof:
+#   - one with an untested merge before it: see THE RANGE ON THE DEFAULT BRANCH;
 #   - more than one commit: the proof is about the last one's pull request, and
 #     its path filters never saw the files of the others;
 #   - a changed lockfile, .node-version or workflow: pull requests can read only
 #     caches that main has saved, the first two are part of most keys, and a
 #     workflow can bring new keys;
 #   - a fork or Dependabot: see REQUIRE_RUN_WITH_SECRETS in that script.
+#
+# THE RANGE ON THE DEFAULT BRANCH. A green run on main has to mean "everything up to
+# here is tested", because the next run starts from it. When merges come quickly, GitHub
+# cancels the waiting runs (35 of the last 100 on 2026-12-25), and a merge by a bot can
+# get none. Those changes were never looked at again (#10774). So a run on main starts at
+# the last commit on which CI passed, whatever the event says came before it, and it may
+# be left out as proven only when that commit is its parent.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -103,6 +112,41 @@ push_is_proven() {
 }
 
 proven=false
+# Set LAST_PASSED to the newest commit below $1 on the default branch on which CI passed.
+# Without one among the last PASSED_LOOKBACK, or without an answer from GitHub, it is the
+# oldest of those: too much is tested then, never too little. Only a success counts; a
+# cancelled run has tested nothing. Fails only when $1 has no parent.
+PASSED_LOOKBACK=50
+LAST_PASSED=""
+LAST_PASSED_IS=""
+find_last_passed() {
+  local head="$1" passed="" commit oldest="" attempt
+  for attempt in 1 2 3; do
+    if passed="$("${GH_CLI:-gh}" api "repos/${GITHUB_REPOSITORY:-}/actions/workflows/ci.yml/runs?branch=${DEFAULT_BRANCH}&status=success&per_page=100" \
+      --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | select(.conclusion == "success") | .head_sha' 2>/dev/null)"; then break; fi
+    passed=""
+    if [ "$attempt" -eq 3 ]; then
+      echo "::warning title=What this run tests::GitHub did not say on which commit CI last passed, so this run tests the last ${PASSED_LOOKBACK} commits."
+    else
+      sleep "${PASSED_RETRY_SECONDS:-5}"
+    fi
+  done
+  LAST_PASSED_IS="as far back as it looks, because CI is not known to have passed on any commit in between"
+  while IFS= read -r commit; do
+    oldest="$commit"
+    if grep -qxF "$commit" <<<"$passed"; then
+      LAST_PASSED_IS="the last commit on which CI passed"
+      break
+    fi
+  done < <(git rev-list --first-parent --skip=1 --max-count="$PASSED_LOOKBACK" "$head" 2>/dev/null)
+  LAST_PASSED="$oldest"
+  [ -n "$LAST_PASSED" ]
+}
+
+announce_last_passed() {
+  echo "::notice title=What this run tests::Everything that changed on ${DEFAULT_BRANCH} since ${LAST_PASSED}, ${LAST_PASSED_IS}."
+}
+
 case "$EVENT_NAME" in
   pull_request)
     [ -n "$PR_BASE_SHA" ] || die "pull_request event with an empty base SHA"
@@ -115,9 +159,13 @@ case "$EVENT_NAME" in
     [ -n "$PUSH_HEAD_SHA" ] || die "push event with an empty head SHA"
     [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
       || die "push event has an all-zero before SHA — refusing to turn a first/forced push into an empty green run"
-    base_sha="$PUSH_BEFORE_SHA"
     head_sha="$PUSH_HEAD_SHA"
-    if push_is_proven "$base_sha" "$head_sha"; then
+    find_last_passed "$head_sha" \
+      || die "${head_sha} has no parent — refusing to emit an empty diff range"
+    base_sha="$LAST_PASSED"
+    if [ "$base_sha" != "$PUSH_BEFORE_SHA" ]; then
+      announce_last_passed
+    elif push_is_proven "$base_sha" "$head_sha"; then
       echo "::notice title=CI already passed on this tree::Pull request $PROVEN_BY passed CI on exactly these files, so the path-gated jobs are not repeated on main."
       base_sha="$head_sha"
       proven=true
@@ -139,6 +187,18 @@ case "$EVENT_NAME" in
     base_sha="$(git merge-base "refs/remotes/origin/${DEFAULT_BRANCH}" "$head_sha" 2>/dev/null)"
     [ -n "$base_sha" ] \
       || die "no merge-base between origin/${DEFAULT_BRANCH} and ${head_sha} — refusing to emit an empty diff range"
+
+    # A commit of the default branch is its own merge-base. deploy-drift-dispatch.sh
+    # starts CI on exactly such a commit, for a merge by a bot that got no push run
+    # (#9640), and with an empty range that run tested almost nothing and was green
+    # (#10750). The base is the last commit on which CI passed, not the parent: two such
+    # merges can land before the next check, and the first one would never be tested.
+    if [ "$base_sha" = "$(git rev-parse --verify --quiet "${head_sha}^{commit}")" ]; then
+      find_last_passed "$head_sha" \
+        || die "${head_sha} is on ${DEFAULT_BRANCH} and has no parent — refusing to emit an empty diff range"
+      base_sha="$LAST_PASSED"
+      announce_last_passed
+    fi
     ;;
   "")
     die "EVENT_NAME is unset"

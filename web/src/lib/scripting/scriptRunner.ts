@@ -26,7 +26,7 @@ import type {
 import type { DialogueConnection, DialogueMessage } from './dialogueBridge';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
-  MANY_MESSAGES, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_STATE_SIZE_PER_FRAME, MAX_WAITING_TICKS_OF_WORK,
+  MANY_MESSAGES, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_SCRIPT_FRAME_SECONDS, MAX_STATE_SIZE_PER_FRAME, MAX_WAITING_TICKS_OF_WORK,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 
@@ -55,6 +55,10 @@ function tickScaleY(entities: unknown, entityId: string): number {
  * (`SANDBOX_BOOT_TIMEOUT_MS`, which must be shorter) is tested against it.
  */
 export const WATCHDOG_TIMEOUT_MS = 5000;
+
+/** How long the code of the worker may take to arrive. No script runs before that, so none can hang. */
+export const SCRIPTS_LOAD_TIMEOUT_MS = 30_000;
+const SCRIPTS_NOT_LOADED = 'Your scripts could not be loaded, so Play stopped. Check your internet connection, then press Play again.';
 
 /** The length of a frame whose real length is not known. */
 const FRAME_SECONDS = 1 / 60;
@@ -145,6 +149,8 @@ export interface ScriptRunnerHost {
   engine: { handle_command?: Dispatch };
   /** Start the worker. Call `fail` when it turns out that it cannot run. */
   createWorker: (fail: (message: string) => void) => ScriptWorkerLike;
+  /** The code of the worker while it is still on its way, or `null`. Left out where the host waits for it before Play. */
+  loading?: () => Promise<void> | null;
   /** The channels of `forge.*` calls that have an answer. A call on any other fails with a reason. */
   channels: (dispatch: Dispatch) => Partial<Record<AsyncRequest['channel'], AsyncHandler>>;
   game: ScriptGameState;
@@ -200,7 +206,7 @@ const tilemapStates = (tilemaps: Record<string, TilemapData>) => Object.fromEntr
 );
 
 /** Start the scripts of a game. One runner is one session: from Play to Stop. */
-export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui, timeoutMessage, hasEnded }: ScriptRunnerHost): ScriptRunner {
+export function startScriptRunner({ engine, createWorker, loading, channels, game, output, dialogue, ui, timeoutMessage, hasEnded }: ScriptRunnerHost): ScriptRunner {
   // What was already reported this session. `dispatchCommand` runs inside the
   // per-frame command drain, so a bad call in `onUpdate` would otherwise log at
   // 60Hz and bury every other line in the script console.
@@ -282,6 +288,15 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
   let messages = 0;
   let dropped = 0;
 
+  /** Runs while the code of the worker is not there. */
+  let loadLimit: ReturnType<typeof setTimeout> | null = null;
+  const clearLoadLimit = () => {
+    if (loadLimit) clearTimeout(loadLimit);
+    loadLimit = null;
+  };
+  /** Time of the game that passed before the scripts could run. Their clock starts after it. */
+  let elapsedBefore = 0;
+
   const isStopped = () => stopped;
   const clearWatchdog = () => {
     if (watchdog) clearTimeout(watchdog);
@@ -293,6 +308,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     // First, so that nothing below can come back to a session that is over.
     stopped = true;
     clearWatchdog();
+    clearLoadLimit();
     entityDelta.reset();
     entityInfoDelta.reset();
     router.reset();
@@ -624,6 +640,16 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     throw error;
   }
 
+  const arriving = stopped ? null : loading?.() ?? null;
+  if (arriving) {
+    const notLoaded = () => {
+      // A game without scripts has nothing to wait for, and goes on.
+      if (game.scripts().some(({ enabled }) => enabled)) fail({ reason: 'worker', notice: SCRIPTS_NOT_LOADED, log: SCRIPTS_NOT_LOADED });
+    };
+    loadLimit = setTimeout(notLoaded, SCRIPTS_LOAD_TIMEOUT_MS);
+    arriving.then(clearLoadLimit, notLoaded);
+  }
+
   /** When the last tick came, or `null` when the game has been paused since. */
   let lastTick: number | null = performance.now();
 
@@ -637,6 +663,10 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     output.frame(tickData, elapsed * 1000);
     // Whoever reads the frame may end the game.
     if (isStopped()) return;
+    if (loadLimit) {
+      elapsedBefore = elapsed;
+      return;
+    }
 
     // Start watchdog — if Worker doesn't answer a frame in 5s, terminate it
     watchdog ??= setTimeout(() => {
@@ -701,8 +731,8 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     if (screens) post(screens);
     post({
       type: 'tick',
-      dt,
-      elapsed,
+      dt: Math.min(dt, MAX_SCRIPT_FRAME_SECONDS),
+      elapsed: elapsed - elapsedBefore,
       // Send deltas when available, fall back to full state
       entities: entitiesDelta ? undefined : tickData.entities,
       entitiesDelta: entitiesDelta ?? undefined,
