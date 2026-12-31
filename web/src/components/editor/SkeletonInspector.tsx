@@ -49,7 +49,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
   const setSelectedBone = useEditorStore((s) => s.setSelectedBone);
   const setSkeleton2d = useEditorStore((s) => s.setSkeleton2d);
   const removeSkeleton2d = useEditorStore((s) => s.removeSkeleton2d);
-  const playAnimation = useEditorStore((s) => s.playAnimation);
+  const playSkeletalAnimation2d = useEditorStore((s) => s.playSkeletalAnimation2d);
   const { confirm, ConfirmDialogPortal } = useConfirmDialog();
 
   const [newBoneName, setNewBoneName] = useState('');
@@ -342,7 +342,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
   };
 
   const handlePlayAnimation = (animName: string) => {
-    playAnimation(entityId, animName);
+    playSkeletalAnimation2d(entityId, animName);
   };
 
   const selectedBoneData = skeleton.bones.find(b => b.name === selectedBone);

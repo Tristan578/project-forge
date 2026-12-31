@@ -53,6 +53,7 @@ describe('SkeletonInspector', () => {
   const mockRemoveSkeleton2d = vi.fn();
   const mockSetSelectedBone = vi.fn();
   const mockPlayAnimation = vi.fn();
+  const mockPlaySkeletalAnimation2d = vi.fn();
 
   function setupStore({
     skeleton = null as SkeletonData2d | null,
@@ -70,6 +71,7 @@ describe('SkeletonInspector', () => {
         setSkeleton2d: mockSetSkeleton2d,
         removeSkeleton2d: mockRemoveSkeleton2d,
         playAnimation: mockPlayAnimation,
+        playSkeletalAnimation2d: mockPlaySkeletalAnimation2d,
       };
       return typeof selector === 'function' ? selector(state) : state;
     });
@@ -194,14 +196,15 @@ describe('SkeletonInspector', () => {
     expect(screen.getByText('walk (1.2s)').textContent).toBe('walk (1.2s)');
   });
 
-  it('calls playAnimation when animation button clicked', () => {
+  it('should play the bone clip, and not a clip of a 3D model, when its button is clicked', () => {
     setupStore({
       skeleton: baseSkeleton,
       animations: [{ name: 'walk', duration: 1.2 }],
     });
     render(<SkeletonInspector entityId="entity-1" />);
     fireEvent.click(screen.getByText('walk (1.2s)'));
-    expect(mockPlayAnimation).toHaveBeenCalledWith('entity-1', 'walk');
+    expect(mockPlaySkeletalAnimation2d).toHaveBeenCalledWith('entity-1', 'walk');
+    expect(mockPlayAnimation).not.toHaveBeenCalled();
   });
 
   it('shows Remove Skeleton button', () => {

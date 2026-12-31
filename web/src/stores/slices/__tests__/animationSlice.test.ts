@@ -454,6 +454,13 @@ describe('animationSlice', () => {
       expect(store.getState().skeletalAnimations2d.entity1).toHaveLength(2);
     });
 
+    it('playSkeletalAnimation2d should dispatch the 2D command with the name the engine reads', () => {
+      store.getState().playSkeletalAnimation2d('entity1', 'walk');
+      expect(mockDispatch.mock.calls).toEqual([
+        ['play_skeletal_animation2d', { entityId: 'entity1', animationName: 'walk' }],
+      ]);
+    });
+
     it('setSkeletalAnimations2d should accept an empty array', () => {
       store.getState().setSkeletalAnimations2d('entity1', []);
 
