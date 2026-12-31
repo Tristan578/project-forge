@@ -808,8 +808,8 @@ mod change_tests {
             let (has, plays, _) = send(&["remove", set]);
             assert!(has.is_some() && plays, "remove, then {set}");
         }
-        // Nothing was there: no step of undo.
-        assert_eq!(send(&["remove"]).2, 0);
+        // Nothing was there: still a step, as for a second removal in one frame (#10882).
+        assert_eq!(send(&["remove"]).2, 1);
     }
 
     #[test]
