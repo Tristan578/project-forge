@@ -10,6 +10,11 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::{Shader, ShaderRef};
 use serde::{Deserialize, Serialize};
 
+use super::entity_id::find_entity;
+use super::history::{HistoryStack, UndoableAction};
+use super::material::MaterialData;
+use super::pending::{ApplyCustomShaderRequest, PendingCommands, ShaderChange, ShaderRemoval, ShaderUpdate};
+
 /// Stable handle for the forge effects shader, registered manually to avoid
 /// `embedded_asset!` panicking on Windows due to backslash path separators.
 const FORGE_EFFECTS_SHADER_HANDLE: Handle<Shader> = uuid_handle!("f09eeffc-e750-4001-a000-000000000001");
@@ -225,6 +230,84 @@ impl MaterialExtension for ForgeShaderExtension {
 /// Type alias for the extended material using our shader extension.
 pub type ForgeMaterial = ExtendedMaterial<StandardMaterial, ForgeShaderExtension>;
 
+/// Set and remove shader effects in the order in which the changes were sent, so that the
+/// last one counts (#10832).
+pub fn apply_shader_changes(world: &mut World) {
+    let pending = &mut *world.resource_mut::<PendingCommands>();
+    let changes = std::mem::take(&mut pending.shader_changes);
+    for change in changes {
+        let (ShaderChange::Set(ShaderUpdate { entity_id, .. })
+        | ShaderChange::SetCustom(ApplyCustomShaderRequest { entity_id, .. })
+        | ShaderChange::Remove(ShaderRemoval { entity_id })) = &change;
+        let entity_id = entity_id.clone();
+        let Some(entity) = find_entity(world, &entity_id) else { continue };
+
+        let new_shader = match change {
+            ShaderChange::Set(ShaderUpdate { shader_data, .. }) => {
+                extend_material(world, entity);
+                edit_extension(world, entity, |extension| *extension = ForgeShaderExtension::from(&shader_data));
+                shader_data
+            }
+            ShaderChange::Remove(_) => {
+                // Set shader to passthrough (don't swap back to StandardMaterial)
+                edit_extension(world, entity, |extension| extension.shader_type = 0);
+                ShaderEffectData::default()
+            }
+            ShaderChange::SetCustom(request) => {
+                // Pack params into four Vec4s.
+                let mut flat = [0.0f32; 16];
+                for (to, from) in flat.iter_mut().zip(&request.params) {
+                    *to = *from;
+                }
+                extend_material(world, entity);
+                edit_extension(world, entity, |extension| {
+                    // Reset shader_type to 0 so built-in effect early-returns are skipped,
+                    // allowing the custom_slot dispatch block to execute.
+                    extension.shader_type = 0;
+                    extension.custom_slot = request.slot;
+                    extension.custom_params_0 = Vec4::from_slice(&flat[0..]);
+                    extension.custom_params_1 = Vec4::from_slice(&flat[4..]);
+                    extension.custom_params_2 = Vec4::from_slice(&flat[8..]);
+                    extension.custom_params_3 = Vec4::from_slice(&flat[12..]);
+                });
+                tracing::info!("Applied custom shader slot {} to entity {entity_id}", request.slot);
+                continue;
+            }
+        };
+
+        let mut object = world.entity_mut(entity);
+        let old_shader = object.get::<ShaderEffectData>().cloned();
+        object.insert(new_shader.clone());
+        world.resource_mut::<HistoryStack>().push(UndoableAction::ShaderChange {
+            entity_id,
+            old_shader,
+            new_shader: Some(new_shader),
+        });
+    }
+}
+
+/// Upgrade an object from StandardMaterial to ExtendedMaterial, unless it has one.
+fn extend_material(world: &mut World, entity: Entity) {
+    let object = world.entity(entity);
+    if object.contains::<MeshMaterial3d<ForgeMaterial>>() || !object.contains::<MaterialData>() {
+        return;
+    }
+    let Some(standard) = object.get::<MeshMaterial3d<StandardMaterial>>() else { return };
+    let Some(base) = world.resource::<Assets<StandardMaterial>>().get(standard).cloned() else { return };
+    let extended = ForgeMaterial { base, extension: ForgeShaderExtension::default() };
+    let handle = world.resource_mut::<Assets<ForgeMaterial>>().add(extended);
+    world.entity_mut(entity)
+        .remove::<MeshMaterial3d<StandardMaterial>>()
+        .insert(MeshMaterial3d(handle));
+}
+
+fn edit_extension(world: &mut World, entity: Entity, edit: impl FnOnce(&mut ForgeShaderExtension)) {
+    let Some(handle) = world.get::<MeshMaterial3d<ForgeMaterial>>(entity).cloned() else { return };
+    if let Some(mut material) = world.resource_mut::<Assets<ForgeMaterial>>().get_mut(&handle) {
+        edit(&mut material.extension);
+    }
+}
+
 /// Plugin that registers the shader effects system.
 pub struct ShaderEffectsPlugin;
 
@@ -251,5 +334,62 @@ impl Plugin for ShaderEffectsPlugin {
         );
 
         info!("Shader effects plugin initialized");
+    }
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+    use crate::core::pending::world_with_object;
+
+    /// Send the changes in one frame. Returns the effect that the object has, the effect and
+    /// the slot of a custom one that its material shows, and the old effect of each step of undo.
+    fn send(changes: &[&str]) -> (String, u32, u32, Vec<Option<String>>) {
+        let (mut world, object) = world_with_object("a");
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<Assets<ForgeMaterial>>();
+        let standard = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
+        world.entity_mut(object).insert((MeshMaterial3d(standard), MaterialData::default()));
+        for change in changes {
+            let mut pending = world.resource_mut::<PendingCommands>();
+            let entity_id = "a".to_string();
+            match *change {
+                "remove" => pending.queue_shader_removal(ShaderRemoval { entity_id }),
+                "custom" => pending.queue_apply_custom_shader(ApplyCustomShaderRequest { entity_id, slot: 3, params: vec![1.0, 2.0] }),
+                name => pending.queue_shader_update(ShaderUpdate {
+                    entity_id,
+                    shader_data: ShaderEffectData { shader_type: name.into(), ..Default::default() },
+                }),
+            }
+        }
+        apply_shader_changes(&mut world);
+        let mut steps = Vec::new();
+        while let Some(UndoableAction::ShaderChange { old_shader, .. }) = world.resource_mut::<HistoryStack>().pop_undo() {
+            steps.insert(0, old_shader.map(|shader| shader.shader_type));
+        }
+        let handle = world.get::<MeshMaterial3d<ForgeMaterial>>(object).unwrap();
+        let shown = &world.resource::<Assets<ForgeMaterial>>().get(handle).unwrap().extension;
+        if shown.custom_slot != 0 {
+            assert_eq!(shown.custom_params_0, Vec4::new(1.0, 2.0, 0.0, 0.0));
+        }
+        let data = world.get::<ShaderEffectData>(object).map_or(String::new(), |shader| shader.shader_type.clone());
+        (data, shown.shader_type, shown.custom_slot, steps)
+    }
+
+    #[test]
+    fn the_last_of_setting_and_removing_a_shader_effect_in_a_frame_counts() {
+        let toon = Some("toon".to_string());
+        assert_eq!(send(&["toon", "remove"]), ("none".into(), 0, 0, vec![None, toon.clone()]));
+        assert_eq!(
+            send(&["toon", "remove", "hologram"]),
+            ("hologram".into(), 2, 0, vec![None, toon, Some("none".into())]),
+        );
+    }
+
+    #[test]
+    fn the_last_of_a_built_in_and_a_custom_effect_in_a_frame_counts() {
+        assert_eq!(send(&["toon", "custom"]).1, 0);
+        assert_eq!(send(&["toon", "custom"]).2, 3);
+        assert_eq!(send(&["custom", "toon"]), ("toon".into(), 5, 0, vec![None]));
     }
 }

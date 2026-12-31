@@ -191,6 +191,15 @@ pub struct ShaderRemoval {
     pub entity_id: String,
 }
 
+/// One queue for all that shows in the effect of a material, so that the last one sent
+/// counts (#10832).
+#[derive(Debug, Clone)]
+pub enum ShaderChange {
+    Set(ShaderUpdate),
+    SetCustom(ApplyCustomShaderRequest),
+    Remove(ShaderRemoval),
+}
+
 #[derive(Debug, Clone)]
 pub struct SetSkyboxRequest {
     pub preset: Option<String>,
@@ -216,6 +225,16 @@ pub struct SetCustomSkyboxRequest {
     pub data_base64: String,
 }
 
+/// One queue for the environment and its sky, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum EnvironmentChange {
+    Update(EnvironmentUpdate),
+    SetSkybox(SetSkyboxRequest),
+    SetCustomSkybox(SetCustomSkyboxRequest),
+    UpdateSkybox(UpdateSkyboxRequest),
+    RemoveSkybox(RemoveSkyboxRequest),
+}
+
 // === Queue Methods ===
 
 impl PendingCommands {
@@ -232,7 +251,7 @@ impl PendingCommands {
     }
 
     pub fn queue_environment_update(&mut self, update: EnvironmentUpdate) {
-        self.environment_updates.push(update);
+        self.environment_changes.push(EnvironmentChange::Update(update));
     }
 
     pub fn queue_post_processing_update(&mut self, update: PostProcessingUpdate) {
@@ -240,27 +259,27 @@ impl PendingCommands {
     }
 
     pub fn queue_shader_update(&mut self, update: ShaderUpdate) {
-        self.shader_updates.push(update);
+        self.shader_changes.push(ShaderChange::Set(update));
     }
 
     pub fn queue_shader_removal(&mut self, removal: ShaderRemoval) {
-        self.shader_removals.push(removal);
+        self.shader_changes.push(ShaderChange::Remove(removal));
     }
 
     pub fn queue_set_skybox(&mut self, request: SetSkyboxRequest) {
-        self.set_skybox_requests.push(request);
+        self.environment_changes.push(EnvironmentChange::SetSkybox(request));
     }
 
     pub fn queue_remove_skybox(&mut self, request: RemoveSkyboxRequest) {
-        self.remove_skybox_requests.push(request);
+        self.environment_changes.push(EnvironmentChange::RemoveSkybox(request));
     }
 
     pub fn queue_update_skybox(&mut self, request: UpdateSkyboxRequest) {
-        self.update_skybox_requests.push(request);
+        self.environment_changes.push(EnvironmentChange::UpdateSkybox(request));
     }
 
     pub fn queue_custom_skybox(&mut self, request: SetCustomSkyboxRequest) {
-        self.custom_skybox_requests.push(request);
+        self.environment_changes.push(EnvironmentChange::SetCustomSkybox(request));
     }
 }
 
@@ -369,7 +388,7 @@ impl PendingCommands {
     }
 
     pub fn queue_apply_custom_shader(&mut self, req: ApplyCustomShaderRequest) {
-        self.apply_custom_shader_requests.push(req);
+        self.shader_changes.push(ShaderChange::SetCustom(req));
     }
 
     pub fn queue_remove_custom_shader_slot(&mut self, req: RemoveCustomShaderRequest) {
