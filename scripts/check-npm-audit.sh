@@ -30,11 +30,10 @@
 # first, and re-add a pinned entry only if braces is still un-relockable then.
 #
 # The lesson that generalizes: "un-relockable" is a claim about a moment, not a
-# property of the dependency. It expires silently the day upstream backports, and
-# nothing re-checks it — the gate keeps waiving and stays green. So ALWAYS try a
-# relock before adding an entry, and re-check the premise of any entry that is
-# still here (the anti-rot note only fires once the advisory is gone entirely,
-# which is strictly later than the moment it became fixable).
+# property of the dependency. It expires the day upstream backports, so ALWAYS try
+# a relock before adding an entry. While an entry is here, a `::warning::` on its
+# WAIVED row says when npm offers a non-major fix (#10323). It is a warning and
+# not a BLOCK: a block would turn every open PR red the moment upstream publishes.
 #
 # LOCATION PINNING (PF-1009 / #9026): an id-only allowlist is a hole wider than
 # it looks. PF-1002/#9007 relocked the two NESTED brace-expansion copies (under
@@ -320,7 +319,10 @@ is_known_severity() {
 
 echo "=== npm audit gate ($WORKSPACE) ==="
 
-# Emit one line per SOURCE advisory: "<severity>\t<url>\t<title>\t<nodes_csv>".
+# Emit one line per SOURCE advisory: "<severity>\t<url>\t<title>\t<nodes_csv>\t<fix>".
+# <fix> is what npm offers for the vulnerability without a major version change:
+# "<name>@<version>", "npm audit fix" when npm only says `true`, or "(none)" —
+# also for a major change, which is no relock.
 # The string-typed `via` entries (bare propagation, e.g. "esbuild") are dropped
 # by select(type==…). `nodes` lives on the VULNERABILITY (a sibling of `via`,
 # not per-via-entry) — capture it once per vulnerability via `as $vuln` before
@@ -358,9 +360,13 @@ rows="$(jq -r '
   | . as $vuln
   | ([$vuln.nodes[]? | select(type == "string" and . != "")]) as $usable
   | (if ($usable | length) > 0 then $usable else ["(no-nodes)"] end) as $nodes
+  | ($vuln.fixAvailable
+      | if . == true then "npm audit fix"
+        elif type == "object" and .isSemVerMajor == false then "\(.name)@\(.version)"
+        else "(none)" end) as $fix
   | $vuln.via[]?
   | select(type == "object")
-  | [(.severity | nz("unknown")), (.url | nz("(no-url)")), (.title | nz("(untitled)")), ($nodes | join(","))]
+  | [(.severity | nz("unknown")), (.url | nz("(no-url)")), (.title | nz("(untitled)")), ($nodes | join(",")), $fix]
   | @tsv
 ' <<<"$audit_json" | sort -u)"
 jq_rc=$?
@@ -373,17 +379,17 @@ unlisted_violations=0
 pin_violations=0
 seen_allowed=""
 
-while IFS=$'\t' read -r severity url title nodes_csv; do
+while IFS=$'\t' read -r severity url title nodes_csv fix; do
   # A fully-blank line is the here-string's trailing newline on a zero-row
   # extraction, not an advisory — skip it.
-  if [ -z "$severity" ] && [ -z "$url" ] && [ -z "$title" ] && [ -z "$nodes_csv" ]; then
+  if [ -z "$severity" ] && [ -z "$url" ] && [ -z "$title" ] && [ -z "$nodes_csv" ] && [ -z "$fix" ]; then
     continue
   fi
-  # Defense-in-depth: the jq projection guarantees all four fields non-empty
+  # Defense-in-depth: the jq projection guarantees all five fields non-empty
   # (nz() sentinels), so an empty field here means field-splitting shifted and
   # this row cannot be trusted to classify — refuse, fail closed. (This exit
   # works because the loop is fed by a here-string, not a pipeline subshell.)
-  if [ -z "$severity" ] || [ -z "$url" ] || [ -z "$title" ] || [ -z "$nodes_csv" ]; then
+  if [ -z "$severity" ] || [ -z "$url" ] || [ -z "$title" ] || [ -z "$nodes_csv" ] || [ -z "$fix" ]; then
     echo "::error::malformed advisory row (empty field after sentinel projection) in $WORKSPACE — failing closed"
     exit 2
   fi
@@ -406,6 +412,13 @@ while IFS=$'\t' read -r severity url title nodes_csv; do
         unexpected="$(paths_within_pin "$id" "$nodes_csv")"
         if [ -z "$unexpected" ]; then
           echo "  WAIVED  [$severity] $id — $title (at pinned location(s): $pinned_display)"
+          if [ "$fix" != "(none)" ]; then
+            # npm says `true` for a fix inside the declared ranges; an object is a
+            # version outside them, which a relock alone never picks.
+            step="relock"
+            [ "$fix" != "npm audit fix" ] && step="change the declared version of $fix, then relock"
+            echo "::warning::waived advisory $id in $WORKSPACE at [$pinned_display] can be fixed without a major version change (npm offers: $fix) — $step, and prune its ALLOWED_ADVISORIES entry once a fresh audit no longer reports it"
+          fi
         else
           echo "  BLOCK   [$severity] $id — $title"
           echo "          unexpected location(s) outside the pinned allowlist for $id:"

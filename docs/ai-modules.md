@@ -16,6 +16,7 @@
 | `behaviorTree` | `behaviorTree.ts` | Builds behavior tree node graphs for enemy and NPC AI from natural language descriptions |
 | `budgetManager` | `budgetManager.ts` | Tracks cumulative token spend per session and enforces per-tier budget caps |
 | `cachedContext` | `cachedContext.ts` | LRU cache for system prompts and scene context passed to Claude — reduces redundant token usage |
+| `chatTasks` | `chatTasks.ts` | Requests for which the server has the instructions, so that they work on every plan. A new AI feature with fixed instructions belongs here and not in `systemOverride`, which only some plans may send |
 | `client` | `client.ts` | Unified AI client for all SpawnForge feature modules — wraps provider routing, retries, and cost logging |
 | `contentSafety` | `contentSafety.ts` | Content safety filters for the asset generation pipeline — blocks unsafe prompts before they reach providers |
 | `costAnomaly` | `costAnomaly.ts` | Rolling-average cost anomaly detection — alerts when hourly AI spend exceeds 2x the 7-day average |
@@ -25,7 +26,7 @@
 | `economyDesigner` | `economyDesigner.ts` | Generates in-game economy configs (currency sinks/sources, drop rates, shop pricing) from design intent |
 | `effectSystem` | `effectSystem.ts` | Unified event-to-effect system ("juice" engine) — maps game events to screen shake, particles, and sound cues |
 | `emotionalPacing` | `emotionalPacing.ts` | Analyzes scene pacing and emotional arc, suggests tension/relief curve adjustments |
-| `gameModifier` | `gameModifier.ts` | Incremental game modification engine — applies natural-language change requests to an existing scene |
+| `gameModifier` | `gameModifier.ts` | Incremental game modification engine — plans a change request as steps from a fixed list of the assistant's tools (`modifierCommands.ts`) and runs them. Scripts are left to the chat, which shows the code and asks first |
 | `gameplayBot` | `gameplayBot.ts` | Automated playtesting bot — simulates player input and reports balance issues and stuck states |
 | `gameReviewer` | `gameReviewer.ts` | Analyzes finished game content and generates a structured quality review with actionable suggestions |
 | `gddGenerator` | `gddGenerator.ts` | Generates a structured Game Design Document (GDD) from a single-sentence description |

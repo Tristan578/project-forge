@@ -191,6 +191,15 @@ describe('GamePlayer render errors', () => {
     });
   });
 
+  it('reports a command for a deleted object and shows nothing', async () => {
+    const emit = await startGame();
+    emit({ type: 'COMMAND_ERROR', payload: { command: 'insert<Collider>' } });
+    expect(captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), {
+      surface: 'play', source: 'command_error_handler', command: 'insert<Collider>', engineBackend: 'webgpu', userId: 'user-1', slug: 'my-awesome-game',
+    });
+    expect(screen.queryByTestId('play-render-error')).toBeNull();
+  });
+
   it('reads the event when the engine hands it over as a JSON string', async () => {
     const emit = await startGame('/engine-pkg-webgl2/');
     await emit(JSON.stringify(renderError('outOfMemory', 'stopped')));

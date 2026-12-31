@@ -1141,6 +1141,33 @@ describe('the places that open and save', () => {
       expect(screens()).toEqual(['Menu']);
     });
 
+    it('leaves its scene alone when the older menus of that scene are added from another one', async () => {
+      const npc = entity({ scriptData: { source: "forge.dialogue.start('t')", enabled: true } });
+      const hud = (zIndex: number) => screenJson('hud', 'HUD', { zIndex });
+      const cloud = sceneWith([hud(1)], [treeJson('t', 'Now')], { sceneId: 'a' });
+      saveProjectScenes(oldList({ a: null, b: { ...sceneWith([hud(2)], [treeJson('t', 'Old')]), entities: [npc] }, c: null }), P);
+      await reopen(cloud);
+      await editor().switchScene('b');
+      useEditorStore.setState({ sceneModified: true });
+      await save();
+      const key = [...idb.keys()][0];
+      idb.set(key, JSON.stringify({ ...JSON.parse(idb.get(key)!), savedAt: new Date().toISOString() }));
+      useEditorStore.setState({ lastCloudSave: null });
+      await reopen(cloud);
+      await recover();
+      expect(editor().activeSceneId).toBe('b');
+      cleanup();
+
+      await editor().switchScene('c');
+      render(<EarlierSetsOffer />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add to this project: Scene b' }));
+      expect(trees()).toEqual(['Tree t', 'Tree t (Scene b)']);
+      // It takes the place of no screen of the project, so `show('HUD')` in the scene shows the same as before.
+      expect(screenNamed('HUD (Scene b)').standsFor).toEqual([]);
+      await editor().switchScene('b');
+      expect(JSON.stringify(engine.scene)).toContain("forge.dialogue.start('t')");
+    });
+
     it('from before, without a scene id, writes over no other scene', async () => {
       const cloud = await crash();
       const key = [...idb.keys()][0];

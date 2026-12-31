@@ -252,6 +252,101 @@ mod kinematic_contact_types {
         );
     }
 
+    /// The size is that of the object before stretching, and Rapier applies the stretch.
+    #[test]
+    fn a_2d_collider_stretched_to_four_is_four_times_as_large_for_each_shape_also_by_its_parent() {
+        use bevy_rapier2d::plugin::context::RapierContextColliders;
+        use ColliderShape2d::{Auto, Box, Capsule, Circle, ConvexPolygon, Edge};
+        let shapes = [
+            (Auto, [4.0, 8.0]),
+            (Box, [4.0, 8.0]),
+            (Circle, [2.0, 2.0]),
+            (Capsule, [2.0, 8.0]),
+            (ConvexPolygon, [4.0, 4.0]),
+            (Edge, [4.0, 0.0]),
+        ];
+        for (own, parent) in [(4.0, 1.0), (1.0, 4.0), (2.0, 2.0)] {
+            for (shape, expected) in &shapes {
+                let mut app = App::new();
+                app.add_plugins((MinimalPlugins, TransformPlugin))
+                    .add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
+                    .insert_resource(EngineMode::Play)
+                    .add_systems(Update, manage_physics2d_lifecycle);
+                let group = app.world_mut().spawn(Transform::from_scale(Vec3::splat(parent))).id();
+                let object = app
+                    .world_mut()
+                    .spawn((
+                        ChildOf(group),
+                        Transform::from_scale(Vec3::splat(own)),
+                        Physics2dData {
+                            body_type: BodyType2d::Static,
+                            collider_shape: shape.clone(),
+                            size: [1.0, 2.0],
+                            radius: 0.25,
+                            vertices: vec![[-0.5, -0.5], [0.5, -0.5], [0.0, 0.5]],
+                            ..Default::default()
+                        },
+                        Physics2dEnabled,
+                    ))
+                    .id();
+                app.finish();
+                app.cleanup();
+                for _ in 0..3 {
+                    app.update();
+                }
+                let handle = app.world().get::<RapierColliderHandle>(object).expect("no collider").0;
+                let world = app.world_mut();
+                let colliders = world.query::<&RapierContextColliders>().single(world).unwrap();
+                let aabb = colliders.colliders.get(handle).unwrap().compute_aabb();
+                let size = aabb.maxs - aabb.mins;
+                assert!(
+                    (size.x - expected[0]).abs() < 0.02 && (size.y - expected[1]).abs() < 0.02,
+                    "{shape:?}, own {own}, parent {parent}: {size}, not {expected:?}",
+                );
+            }
+        }
+    }
+
+    /// Where a body is after half a second, that flew off and was then put at 0, 0. `after`
+    /// is the velocity that a script gives it in the same frame.
+    fn put_back(after: Option<Vec2>) -> Vec2 {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin))
+            .add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)))
+            .insert_resource(EngineMode::Play)
+            .add_systems(Update, manage_physics2d_lifecycle)
+            .add_systems(PostUpdate, stop_teleported_bodies_2d.before(PhysicsSet::SyncBackend));
+        let body = app
+            .world_mut()
+            .spawn((Transform::default(), Physics2dData { gravity_scale: 0.0, ..Default::default() }, Physics2dEnabled))
+            .id();
+        app.finish();
+        app.cleanup();
+        app.update();
+        app.world_mut().get_mut::<Velocity>(body).unwrap().linear = Vec2::new(5.0, 0.0);
+        for _ in 0..30 {
+            app.update();
+        }
+        assert!(app.world().get::<Transform>(body).unwrap().translation.x > 1.0, "it flies");
+        app.world_mut().get_mut::<Transform>(body).unwrap().translation = Vec3::ZERO;
+        if let Some(after) = after {
+            app.world_mut().get_mut::<Velocity>(body).unwrap().linear = after;
+        }
+        for _ in 0..30 {
+            app.update();
+        }
+        app.world().get::<Transform>(body).unwrap().translation.truncate()
+    }
+
+    #[test]
+    fn a_2d_body_that_is_put_back_stays_there_unless_it_gets_a_new_velocity() {
+        let at = put_back(None);
+        assert!(at.length() < 0.01, "{at}");
+        let at = put_back(Some(Vec2::new(0.0, 2.0)));
+        assert!(at.x.abs() < 0.01 && at.y > 0.8, "{at}");
+    }
+
     #[test]
     fn a_dynamic_body_keeps_rapier_defaults() {
         let (app, entity) = enter_play_with(BodyType2d::Dynamic);
@@ -270,6 +365,40 @@ mod kinematic_contact_types {
         assert!(world.get::<RigidBody>(entity).is_none());
         assert!(world.get::<ActiveEvents>(entity).is_none());
         assert!(world.get::<ActiveCollisionTypes>(entity).is_none());
+    }
+}
+
+/// Stop a body that something other than Rapier has put somewhere else: see
+/// [`super::teleport::TeleportWatch`]. Runs before Rapier takes over the new place.
+fn stop_teleported_bodies_2d(
+    time: Res<Time>,
+    mut watch: Local<super::teleport::TeleportWatch>,
+    mut contexts: Query<&mut RapierRigidBodySet>,
+    mut bodies: Query<(
+        Entity,
+        &RapierContextEntityLink,
+        &RapierRigidBodyHandle,
+        Option<&mut Velocity>,
+    )>,
+    transforms: TransformHelper,
+) {
+    let now = time.elapsed_secs();
+    for (entity, context, body, velocity) in &mut bodies {
+        let Ok(mut raw_bodies) = contexts.get_mut(context.0) else { continue };
+        let Some(raw) = raw_bodies.bodies.get_mut(body.0).filter(|raw| raw.is_dynamic()) else { continue };
+        let Ok(there) = transforms.compute_global_transform(entity) else { continue };
+        let there = there.translation().truncate();
+        if !watch.is_teleport(entity, raw.translation().distance(there), now) {
+            continue;
+        }
+        // A velocity that differs from the body's own was set by a script for the new place.
+        match velocity {
+            Some(velocity) if velocity.linear != raw.linvel() || velocity.angular != raw.angvel() => {}
+            Some(mut velocity) => *velocity = Velocity::zero(),
+            None => {}
+        }
+        raw.set_linvel(Vec2::ZERO, true);
+        raw.set_angvel(0.0, true);
     }
 }
 
@@ -437,6 +566,12 @@ impl Plugin for Physics2dPlugin {
             .init_resource::<Gravity2d>()
             .init_resource::<DebugPhysics2dEnabled>()
             .add_systems(Update, (sync_debug_physics2d, sync_gravity2d))
+            .add_systems(
+                PostUpdate,
+                stop_teleported_bodies_2d
+                    .before(PhysicsSet::SyncBackend)
+                    .run_if(super::engine_mode::in_play_mode),
+            )
             .add_systems(
                 Update,
                 (manage_physics2d_lifecycle, manage_joint2d_lifecycle)

@@ -9,7 +9,7 @@ export const FORGE_TYPE_DEFINITIONS = `
 declare namespace forge {
   /** Get transform of an entity */
   function getTransform(entityId: string): { position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] } | null;
-  /** Set absolute position */
+  /** Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. */
   function setPosition(entityId: string, x: number, y: number, z: number): void;
   /** Set absolute rotation (euler degrees) */
   function setRotation(entityId: string, x: number, y: number, z: number): void;
