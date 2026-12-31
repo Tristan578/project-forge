@@ -144,6 +144,13 @@ describe('SaveSystemPanel', () => {
     expect(screen.queryByText('Checkpoint 1')).toBeNull();
   });
 
+  it('says how long saves last, beside the generated script', () => {
+    render(<SaveSystemPanel />);
+    expect(screen.queryByText(/saves last until the game stops or restarts/)).toBeNull();
+    fireEvent.click(screen.getByText('Generate Save System'));
+    expect(screen.getByText(/saves last until the game stops or restarts/)).toBeInTheDocument();
+  });
+
   it('shows empty checkpoint message when no checkpoints exist', () => {
     render(<SaveSystemPanel />);
     expect(screen.getByText(/No checkpoints yet/)).toBeInTheDocument();

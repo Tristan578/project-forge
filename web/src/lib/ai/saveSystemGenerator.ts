@@ -225,8 +225,12 @@ export function validateCheckpoint(cp: CheckpointConfig): string[] {
 // ---------------------------------------------------------------------------
 
 /**
- * Generate a forge.* compatible script that implements localStorage-based
- * save/load with auto-save and checkpoint support.
+ * Generate a forge.* compatible script with save slots, load, auto-save and checkpoints.
+ *
+ * In Play and in published games scripts run in a worker, which has no local storage, and
+ * there is no `forge` call yet that keeps data on the player's device (#9872). There the
+ * slots are a variable of the script, so they last until the game stops or restarts. The
+ * panel says so. An exported game runs its scripts in the page and has local storage.
  */
 export function saveSystemToScript(system: SaveSystem): string {
   const { config, checkpoints } = system;
@@ -247,8 +251,16 @@ export function saveSystemToScript(system: SaveSystem): string {
 
   return `// Auto-generated Save System
 // Slots: ${slotCount} | Auto-save: ${autoInterval > 0 ? autoInterval + 's' : 'off'} | Compression: ${useCompression ? 'on' : 'off'}
+// In Play and in published games, saves last until the game stops or restarts.
 
 const SAVE_KEY_PREFIX = 'forge_save_';
+const savedSlots = {};
+let saveStore = {
+  getItem: (key) => savedSlots[key],
+  setItem: (key, value) => { savedSlots[key] = value; },
+  removeItem: (key) => { delete savedSlots[key]; },
+};
+try { saveStore = localStorage ?? saveStore; } catch { /* Scripts have none here. */ }
 const SLOT_COUNT = ${slotCount};
 const AUTO_SAVE_INTERVAL = ${autoInterval};
 const CHECKPOINTS = [
@@ -313,13 +325,13 @@ function saveToSlot(slot) {
   const data = gatherState();
   const raw = JSON.stringify(data);
   ${useCompression ? "const payload = btoa(raw);" : "const payload = raw;"}
-  localStorage.setItem(SAVE_KEY_PREFIX + slot, payload);
+  saveStore.setItem(SAVE_KEY_PREFIX + slot, payload);
   forge.state.set('lastSaveSlot', slot);
   forge.state.set('lastSaveTime', data._timestamp);
 }
 
 function loadFromSlot(slot) {
-  const stored = localStorage.getItem(SAVE_KEY_PREFIX + slot);
+  const stored = saveStore.getItem(SAVE_KEY_PREFIX + slot);
   if (!stored) return false;
   let data;
   try {
@@ -343,13 +355,13 @@ function loadFromSlot(slot) {
 }
 
 function deleteSaveSlot(slot) {
-  localStorage.removeItem(SAVE_KEY_PREFIX + slot);
+  saveStore.removeItem(SAVE_KEY_PREFIX + slot);
 }
 
 function listSaves() {
   const saves = [];
   for (let i = 0; i < SLOT_COUNT; i++) {
-    const stored = localStorage.getItem(SAVE_KEY_PREFIX + i);
+    const stored = saveStore.getItem(SAVE_KEY_PREFIX + i);
     if (stored) {
       try {
         ${useCompression ? "const raw = atob(stored);" : "const raw = stored;"}

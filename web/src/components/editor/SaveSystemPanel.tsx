@@ -334,6 +334,9 @@ export function SaveSystemPanel() {
             <pre className="bg-zinc-950 border border-zinc-700 rounded p-2 text-[10px] leading-tight text-zinc-300 overflow-auto max-h-60 font-mono">
               {generatedSystem.script}
             </pre>
+            <p className="text-xs text-[var(--sf-text-secondary)]">
+              In Play and in published games, saves last until the game stops or restarts. They cannot be kept there for the next visit yet.
+            </p>
             <button
               type="button"
               onClick={handleApply}
