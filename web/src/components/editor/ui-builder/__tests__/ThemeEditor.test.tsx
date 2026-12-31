@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { ThemeEditor } from '../ThemeEditor';
+import { THEME_DEFAULTS } from '../widgetDefaults';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import type { UITheme } from '@/stores/uiBuilderStore';
 
@@ -136,37 +137,28 @@ describe('ThemeEditor', () => {
     expect(screen.getByRole('option', { name: 'Sans-serif' })).toBeDefined();
   });
 
-  it('calls applyTheme when font family is changed', () => {
+  it('changes only the font family when it is changed', () => {
     setupStore(DARK_THEME);
     render(<ThemeEditor />);
     const fontSelect = screen.getByDisplayValue('System UI');
     fireEvent.change(fontSelect, { target: { value: 'monospace' } });
-    expect(mockApplyTheme).toHaveBeenCalledWith({
-      ...DARK_THEME,
-      fontFamily: 'monospace',
-    });
+    expect(mockApplyTheme).toHaveBeenCalledExactlyOnceWith({ fontFamily: 'monospace' });
   });
 
-  it('calls applyTheme when font size is changed', () => {
+  it('changes only the font size when it is changed', () => {
     setupStore(DARK_THEME);
     render(<ThemeEditor />);
     const fontSizeInput = screen.getByDisplayValue('16');
     fireEvent.change(fontSizeInput, { target: { value: '20' } });
-    expect(mockApplyTheme).toHaveBeenCalledWith({
-      ...DARK_THEME,
-      fontSize: 20,
-    });
+    expect(mockApplyTheme).toHaveBeenCalledExactlyOnceWith({ fontSize: 20 });
   });
 
-  it('calls applyTheme when border radius is changed', () => {
+  it('changes only the border radius when it is changed', () => {
     setupStore(DARK_THEME);
     render(<ThemeEditor />);
     const borderRadiusInput = screen.getByDisplayValue('4');
     fireEvent.change(borderRadiusInput, { target: { value: '8' } });
-    expect(mockApplyTheme).toHaveBeenCalledWith({
-      ...DARK_THEME,
-      borderRadius: 8,
-    });
+    expect(mockApplyTheme).toHaveBeenCalledExactlyOnceWith({ borderRadius: 8 });
   });
 
   it('calls applyTheme with current theme when Apply to All Widgets is clicked', () => {
@@ -176,11 +168,16 @@ describe('ThemeEditor', () => {
     expect(mockApplyTheme).toHaveBeenCalledWith(DARK_THEME);
   });
 
-  it('falls back to Dark preset values when globalTheme is null', () => {
-    // When globalTheme is null, component uses the built-in Dark preset
+  it('shows the values that the store fills in when the project has no theme', () => {
     setupStore(null);
     render(<ThemeEditor />);
-    // The font select should show the Dark preset default (system-ui -> "System UI")
     expect(screen.getByDisplayValue('System UI')).toBeDefined();
+    expect((screen.getByLabelText('Secondary Color') as HTMLInputElement).value).toBe(THEME_DEFAULTS.secondaryColor);
+  });
+
+  it('says which colors no widget uses', () => {
+    setupStore();
+    render(<ThemeEditor />);
+    expect(screen.getByText(/No widget uses the other two yet/)).toBeDefined();
   });
 });

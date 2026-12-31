@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useUIBuilderStore, type UITheme } from '@/stores/uiBuilderStore';
+import { THEME_DEFAULTS } from './widgetDefaults';
 
 const THEME_PRESETS: Record<string, UITheme> = {
   Dark: {
@@ -56,10 +57,10 @@ export function ThemeEditor() {
   const applyTheme = useUIBuilderStore((s) => s.applyTheme);
   const [showPresets, setShowPresets] = useState(false);
 
-  const currentTheme = globalTheme ?? THEME_PRESETS.Dark;
+  const currentTheme = globalTheme ?? THEME_DEFAULTS;
 
   const handleChange = (field: keyof UITheme, value: string | number) => {
-    applyTheme({ ...currentTheme, [field]: value });
+    applyTheme({ [field]: value });
   };
 
   const handlePresetSelect = (name: string) => {
@@ -135,6 +136,9 @@ export function ThemeEditor() {
           />
         </label>
       </div>
+      <p className="text-[var(--sf-text-secondary)]">
+        Text Color is for all widgets, Secondary Color for buttons and panels. No widget uses the other two yet.
+      </p>
 
       {/* Font settings */}
       <label className="block">
