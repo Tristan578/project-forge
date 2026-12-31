@@ -329,11 +329,13 @@ pub fn apply_particle_commands(world: &mut World) -> Vec<(String, Option<Particl
             object.remove::<ParticleEnabled>();
         }
         let authored = matches!(command, ParticleCommand::Update(_) | ParticleCommand::Remove(_));
-        if authored && (old_particle.is_some() || new_particle.is_some()) {
+        if authored {
             world.resource_mut::<HistoryStack>().push(UndoableAction::ParticleChange {
                 entity_id: entity_id.clone(),
                 old_particle,
                 new_particle: new_particle.clone(),
+                old_enabled: played,
+                new_enabled: plays,
             });
         }
         applied.push((entity_id.clone(), new_particle, plays));

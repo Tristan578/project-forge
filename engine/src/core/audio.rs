@@ -77,6 +77,7 @@ pub fn apply_audio_changes(world: &mut World) -> Vec<(String, Option<AudioData>)
         let Some(entity) = find_entity(world, &entity_id) else { continue };
         let mut object = world.entity_mut(entity);
         let old_audio = object.get::<AudioData>().cloned();
+        let old_enabled = object.contains::<AudioEnabled>();
         let new_audio = match change {
             AudioChange::Update(update) => {
                 // Merge partial update with existing data or defaults
@@ -101,13 +102,13 @@ pub fn apply_audio_changes(world: &mut World) -> Vec<(String, Option<AudioData>)
                 None
             }
         };
-        if old_audio.is_some() || new_audio.is_some() {
-            world.resource_mut::<HistoryStack>().push(UndoableAction::AudioChange {
-                entity_id: entity_id.clone(),
-                old_audio,
-                new_audio: new_audio.clone(),
-            });
-        }
+        world.resource_mut::<HistoryStack>().push(UndoableAction::AudioChange {
+            entity_id: entity_id.clone(),
+            old_audio,
+            new_audio: new_audio.clone(),
+            old_enabled,
+            new_enabled: new_audio.is_some(),
+        });
         applied.push((entity_id, new_audio));
     }
     applied
@@ -324,8 +325,8 @@ mod change_tests {
         let (old, new) = (Some(0.25), Some(0.5));
         assert_eq!(send(old, &[None, new]), (new, vec![None, new], vec![(old, None), (None, new)]));
         assert_eq!(send(old, &[new, None]), (None, vec![new, None], vec![(old, new), (new, None)]));
-        // Nothing was there: no step of undo.
-        assert_eq!(send(None, &[None]), (None, vec![None], vec![]));
+        // Nothing was there: still a step, as for a second removal in one frame (#10882).
+        assert_eq!(send(None, &[None]), (None, vec![None], vec![(None, None)]));
     }
 
     #[test]
