@@ -4,7 +4,7 @@
  */
 
 import type { ToolHandler, ExecutionResult } from './types';
-import { PALETTES, getPalette, validateCustomPalette } from '@/lib/generate/palettes';
+import { PALETTES, validateCustomPalette } from '@/lib/generate/palettes';
 import type { PaletteId } from '@/lib/generate/palettes';
 import { trackJob, makeJobId } from './generationHandlers';
 import {
@@ -113,17 +113,14 @@ export const handleSetPixelArtPalette: ToolHandler = async (args): Promise<Execu
     if (!validation.valid) {
       return { success: false, error: validation.error };
     }
-    return { success: true, message: `Custom palette set with ${(colors as string[]).length} colors` };
-  }
-
-  if (!VALID_PALETTE_IDS.includes(paletteId as PaletteId)) {
+  } else if (!VALID_PALETTE_IDS.includes(paletteId as PaletteId)) {
     return { success: false, error: `Unknown palette: ${paletteId}. Available: ${VALID_PALETTE_IDS.join(', ')}` };
   }
 
-  const palette = getPalette(paletteId as PaletteId);
+  // Nothing keeps an active palette, and no generation would read one.
   return {
-    success: true,
-    message: `Palette set to ${palette!.name} (${palette!.colors.length} colors)`,
+    success: false,
+    error: 'set_pixel_art_palette is not yet implemented: there is no active palette, so nothing was changed',
   };
 };
 
