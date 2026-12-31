@@ -25,7 +25,8 @@ export const ENGINE_BUILD_PATHS = [
   'scripts/engine-wasm-cache-key.sh',
   'scripts/install-wasm-bindgen-cli.sh',
   'scripts/verify-engine-wasm.mjs',
-  // The files of the editor that the engine's own tests read.
+  // The files outside the engine that its own tests read.
+  'mcp-server/manifest/commands.json',
   'web/src/hooks/events/__tests__/fixtures/terrainChanged.json',
   'web/src/lib/scripting/scriptAllowlist.ts',
   // This decision and its test.
