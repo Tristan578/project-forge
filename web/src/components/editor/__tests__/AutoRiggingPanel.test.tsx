@@ -39,10 +39,11 @@ function wireBones(): { name: string; localPosition: number[] }[] {
 describe('AutoRiggingPanel', () => {
   const setSkeleton2d = vi.fn();
 
-  function mockStore(primaryId: string | null) {
+  function mockStore(primaryId: string | null, state: { projectType?: '2d' | '3d'; components?: string[] } = {}) {
+    const nodes = primaryId ? { [primaryId]: { name: 'Hero', components: state.components ?? [] } } : {};
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector: any) =>
-      selector({ primaryId, setSkeleton2d, sceneGraph: { nodes: {} } })
+      selector({ primaryId, setSkeleton2d, projectType: state.projectType ?? '2d', sceneGraph: { nodes } })
     );
   }
 
@@ -80,6 +81,20 @@ describe('AutoRiggingPanel', () => {
       // The skeleton itself reaches the store, not a wrapper around it: same
       // bones, same order.
       expect(stored.bones.map((b) => b.name)).toEqual(wire.map((b) => b.name));
+    });
+
+    it.each([
+      ['in a 3D project', { projectType: '3d' as const }],
+      ['on a 3D mesh in a 2D project', { components: ['Mesh3d'] }],
+    ])('should refuse %s and say why, because the bones are 2D', (_where, state) => {
+      mockStore('entity-1', state);
+      render(<AutoRiggingPanel />);
+
+      fireEvent.click(screen.getByRole('button', { name: /humanoid/i }));
+      fireEvent.click(screen.getByLabelText('Apply rig to selected entity'));
+
+      expect(setSkeleton2d).not.toHaveBeenCalled();
+      expect(screen.getByText(/^Not applied: these are 2D bones/)).toBeInTheDocument();
     });
 
     // `buildCreateSkeleton2dPayload` emits the ENGINE's wire shape, where a bone's
