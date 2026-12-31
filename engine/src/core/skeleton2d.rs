@@ -141,6 +141,18 @@ pub struct SkinnedMesh2d {
     pub source_attachment: String,
 }
 
+impl SkinnedMesh2d {
+    /// Whether both draw the same shape on the same bones. The pose they were bound in may differ.
+    pub fn is_same_mesh(&self, other: &Self) -> bool {
+        self.source_attachment == other.source_attachment
+            && self.bind_positions == other.bind_positions
+            && self.bind_uvs == other.bind_uvs
+            && self.triangles == other.triangles
+            && self.vertex_bone_indices == other.vertex_bone_indices
+            && self.vertex_bone_weights == other.vertex_bone_weights
+    }
+}
+
 /// Cached per-frame world transforms for skeleton bones.
 /// Computed once after animation + IK, reused by skinning and gizmo systems.
 #[derive(Component)]
@@ -269,6 +281,8 @@ pub fn apply_skeleton2d_changes(world: &mut World) -> Vec<(String, Option<Skelet
         match change {
             Skeleton2dChange::Create(request) => {
                 object.insert((request.skeleton_data, SkeletonEnabled2d));
+                // The browser sends the whole skeleton for every edit, also for that of a mesh.
+                object.remove::<SkinnedMeshInitialized>();
             }
             Skeleton2dChange::Remove(_) => {
                 object.remove::<(SkeletonData2d, SkeletonEnabled2d, BoneWorldTransforms2d, SkinnedMeshInitialized)>();
@@ -445,6 +459,49 @@ mod change_tests {
         assert_eq!(send(&["new", "+hip", "hip 5"]), (hip(5.0), 3));
         // A bone that is gone cannot be changed: no step of undo.
         assert_eq!(send(&["new", "+hip", "-hip", "hip 5"]), (Some(vec![]), 3));
+    }
+
+    #[test]
+    fn a_mesh_is_looked_at_again_when_the_skeleton_is_sent_again() {
+        let (mut world, object) = world_with_object("a");
+        // The state after "Add Skeleton": looked at, and nothing to draw.
+        world.entity_mut(object).insert((SkeletonData2d::default(), SkeletonEnabled2d, SkinnedMeshInitialized));
+        world.resource_mut::<PendingCommands>().queue_create_skeleton2d(CreateSkeleton2dRequest {
+            entity_id: "a".into(),
+            skeleton_data: SkeletonData2d::default(),
+        });
+        apply_skeleton2d_changes(&mut world);
+        assert!(world.get::<SkinnedMeshInitialized>(object).is_none());
+    }
+
+    #[test]
+    fn a_mesh_is_another_one_when_its_shape_or_its_bones_change_and_not_when_a_bone_moves() {
+        let mesh = |change: fn(&mut SkinnedMesh2d)| {
+            let mut mesh = SkinnedMesh2d {
+                bind_positions: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+                bind_uvs: vec![[0.0, 0.0]; 3],
+                triangles: vec![0, 1, 2],
+                vertex_bone_indices: vec![vec![0]; 3],
+                vertex_bone_weights: vec![vec![1.0]; 3],
+                bind_pose_transforms: vec![(Vec2::ZERO, 0.0, Vec2::ONE)],
+                source_attachment: "cloak".into(),
+            };
+            change(&mut mesh);
+            mesh
+        };
+        let drawn = mesh(|_| {});
+        assert!(drawn.is_same_mesh(&mesh(|it| it.bind_pose_transforms[0].1 = 45.0)));
+        let changes: [fn(&mut SkinnedMesh2d); 6] = [
+            |it| it.source_attachment = "belt".into(),
+            |it| it.bind_positions[1] = [2.0, 0.0],
+            |it| it.bind_uvs[1] = [1.0, 0.0],
+            |it| it.triangles = vec![0, 2, 1],
+            |it| it.vertex_bone_indices[2] = vec![1],
+            |it| it.vertex_bone_weights[2] = vec![0.5],
+        ];
+        for (i, change) in changes.into_iter().enumerate() {
+            assert!(!drawn.is_same_mesh(&mesh(change)), "change {i} is not seen");
+        }
     }
 
     #[test]
