@@ -211,6 +211,43 @@ fn sample_noise<N: NoiseFn<f64, 2>>(noise: &N, heights: &mut [f32], data: &Terra
     }
 }
 
+/// The heights of the noise `new`, with what was sculpted on the noise `old` on top (#9826).
+///
+/// Sculpting adds to the heights, so it is what `mesh` has more than its noise. When the
+/// resolution changes it is read between the points, so that a hill stays in its place.
+pub fn heights_with_sculpting(new: &TerrainData, old: &TerrainData, mesh: &TerrainMeshData) -> Vec<f32> {
+    let mut heights = generate_heightmap(new);
+    let old = TerrainData { resolution: mesh.resolution, ..old.clone() };
+    if terrain_data_rejection(&old).is_some() {
+        return heights;
+    }
+    let mut sculpted = generate_heightmap(&old);
+    // A scene file can hold too few heights.
+    if sculpted.len() != mesh.heights.len() {
+        return heights;
+    }
+    for (value, height) in sculpted.iter_mut().zip(&mesh.heights) {
+        *value = height - *value;
+    }
+
+    let (from, to) = (old.resolution as usize, new.resolution as usize);
+    // The point before a place on the new grid, the one after it, and how far it is between them.
+    let between = |i: usize| {
+        let place = (i * (from - 1)) as f32 / (to - 1) as f32;
+        let before = place as usize;
+        (before, (before + 1).min(from - 1), place.fract())
+    };
+    for z in 0..to {
+        let (z0, z1, tz) = between(z);
+        for x in 0..to {
+            let (x0, x1, tx) = between(x);
+            let row = |z: usize| sculpted[z * from + x0] * (1.0 - tx) + sculpted[z * from + x1] * tx;
+            heights[z * to + x] += row(z0) * (1.0 - tz) + row(z1) * tz;
+        }
+    }
+    heights
+}
+
 /// Build a Bevy Mesh from heightmap data.
 /// Includes positions, normals (computed from gradient), and vertex colors.
 ///

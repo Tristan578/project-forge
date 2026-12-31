@@ -373,7 +373,7 @@ pub fn apply_terrain_updates(
         let old_mesh_data = mesh_data.clone();
 
         let new_mesh_data = terrain::TerrainMeshData {
-            heights: terrain::generate_heightmap(&merged),
+            heights: terrain::heights_with_sculpting(&merged, &old_terrain, &old_mesh_data),
             resolution: merged.resolution,
             size: merged.size,
         };
@@ -3175,7 +3175,7 @@ mod terrain_drain_tests {
         EntityType, PendingCommands, TerrainSculpt, TerrainSpawnRequest, TerrainUpdate,
     };
     use crate::core::terrain::{
-        TerrainData, TerrainDataPatch, TerrainEnabled, TerrainMeshData,
+        generate_heightmap, TerrainData, TerrainDataPatch, TerrainEnabled, TerrainMeshData,
     };
     use bevy::prelude::*;
     use bevy::transform::systems::{
@@ -3589,6 +3589,35 @@ mod terrain_drain_tests {
     }
 
     // === update ===
+
+    /// #9826: each change of the noise made all heights anew and wiped out the sculpting.
+    #[test]
+    fn a_sculpted_hill_stays_when_the_noise_changes() {
+        for patch in [
+            TerrainDataPatch { seed: Some(999), ..Default::default() },
+            TerrainDataPatch { height_scale: Some(40.0), ..Default::default() },
+            // 15 points for each side: the 8 there were, and one between each two of them.
+            TerrainDataPatch { resolution: Some(15), size: Some(21.0), ..Default::default() },
+        ] {
+            let mut world = base_world();
+            queue_spawn(&mut world, spawn_request(Some("terrain-1"), None));
+            // Point (6, 2) of the grid.
+            queue_sculpt(&mut world, "terrain-1", [2.5, -1.5], 5.0);
+            queue_update(&mut world, "terrain-1", patch.clone());
+
+            let noise = generate_heightmap(&patch.merge_into(&small_terrain(7)));
+            let hill: Vec<f32> = heights_of(&mut world).iter().zip(noise).map(|(height, noise)| height - noise).collect();
+            let points = patch.resolution.unwrap_or(8) as usize;
+            let scale = (points - 1) / 7;
+            let at = |x: usize, z: usize| hill[z * points + x];
+            assert!((at(6 * scale, 2 * scale) - 5.0).abs() < 1e-3, "{patch:?}: {hill:?}");
+            assert!(at(0, 7 * scale).abs() < 1e-3, "{patch:?}: the hill is elsewhere: {hill:?}");
+            if scale == 2 {
+                let (a, b) = (at(10, 4), at(12, 4));
+                assert!((at(11, 4) - (a + b) / 2.0).abs() < 1e-3, "no step between two points: {hill:?}");
+            }
+        }
+    }
 
     #[test]
     fn update_regenerates_heights_and_records_old_and_new() {
