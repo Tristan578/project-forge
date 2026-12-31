@@ -8,6 +8,7 @@
 
 import { create } from 'zustand';
 import { toast } from 'sonner';
+import { useEditorStore } from './editorStore';
 import { useGenerationHistoryStore } from './generationHistoryStore';
 import { trackEvent, AnalyticsEvent } from '@/lib/analytics/posthog';
 import { trackAIAssetGenerated } from '@/lib/analytics/events';
@@ -40,6 +41,7 @@ export interface GenerationJob {
   needsCompletionSync?: boolean;
   metadata?: Record<string, unknown> | undefined;  // Type-specific data
   dbId?: string | undefined;             // Database record ID (for syncing)
+  projectId?: string | undefined;        // The project that was open when the job was started
   autoPlace?: boolean | undefined;       // Auto-import and attach to entity on completion
   targetEntityId?: string | undefined;   // Entity to attach result to (e.g. place model as child, assign texture)
   materialSlot?: string | undefined;     // Material texture slot for texture generation (e.g. 'base_color', 'normal_map')
@@ -82,19 +84,21 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   },
 
   addJob: (job) => {
+    const projectId = useEditorStore.getState().projectId ?? undefined;
     set((state) => ({
-      jobs: { ...state.jobs, [job.id]: job },
+      jobs: { ...state.jobs, [job.id]: { ...job, projectId } },
     }));
     trackEvent(AnalyticsEvent.AI_GENERATION_STARTED, { type: job.type, provider: job.provider });
     trackAIAssetGenerated(job.type, job.provider);
 
     // Persist to database (fire-and-forget).
-    // autoPlace/targetEntityId/materialSlot are stored in the parameters JSONB
+    // autoPlace/targetEntityId/materialSlot/projectId are stored in the parameters JSONB
     // column so they survive page refresh and are restored in hydrateFromServer.
     const parameters: Record<string, unknown> = {};
     if (job.autoPlace !== undefined) parameters['autoPlace'] = job.autoPlace;
     if (job.targetEntityId !== undefined) parameters['targetEntityId'] = job.targetEntityId;
     if (job.materialSlot !== undefined) parameters['materialSlot'] = job.materialSlot;
+    if (projectId !== undefined) parameters['projectId'] = projectId;
     if (job.durable !== undefined) parameters['durable'] = job.durable;
     if (job.metadata !== undefined) parameters['metadata'] = job.metadata;
 
@@ -302,6 +306,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             typeof params['targetEntityId'] === 'string' ? params['targetEntityId'] : undefined,
           materialSlot:
             typeof params['materialSlot'] === 'string' ? params['materialSlot'] : undefined,
+          projectId: typeof params['projectId'] === 'string' ? params['projectId'] : undefined,
           durable: params['durable'] === true,
           ...(needsCompletionSync && { needsCompletionSync: true }),
         };

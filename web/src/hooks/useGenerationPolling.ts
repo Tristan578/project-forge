@@ -23,6 +23,7 @@ import { useGenerationStore } from '@/stores/generationStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { useUserStore } from '@/stores/userStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
+import { isJobOfProject } from '@/lib/generation/jobProject';
 import { getStatusEndpoint } from '@/lib/generation/statusEndpoints';
 import { postProcess, inferSfxCategory } from '@/lib/generate/postProcess';
 import { analyzeModelQuality } from '@/lib/generate/modelQuality';
@@ -93,6 +94,7 @@ interface DurableJobRow {
 
 export function useGenerationPolling() {
   const jobs = useGenerationStore((s) => s.jobs);
+  const projectId = useEditorStore((s) => s.projectId);
   const updateJob = useGenerationStore((s) => s.updateJob);
   const timersRef = useRef<Record<string, NodeJS.Timeout>>({});
   const startedAtRef = useRef<Record<string, number>>({});
@@ -441,6 +443,12 @@ export function useGenerationPolling() {
   async function handleCompletion(id: string, type: string, data: StatusResponse) {
     const job = useGenerationStore.getState().jobs[id];
     if (!job) return;
+    const inItsProject = () => isJobOfProject(job, useEditorStore.getState().projectId);
+    const downloadBinary = async (url: string): Promise<Blob> => {
+      const blob = await fetchBlob(url);
+      if (!inItsProject()) throw new Error('Another project was opened');
+      return blob;
+    };
 
     try {
       // Run post-processing pipeline
@@ -779,6 +787,11 @@ export function useGenerationPolling() {
         });
       }
     } catch (err) {
+      if (!inItsProject()) {
+        // Nothing failed: the result is fetched again once its own project is open.
+        updateJob(id, { status: 'pending' });
+        return;
+      }
       console.error('Completion error:', err);
       // A job that reached `completed` but failed to download or import a usable
       // artifact must STILL refund — otherwise the user is charged for a result they
@@ -929,7 +942,7 @@ export function useGenerationPolling() {
     }
   }
 
-  async function downloadBinary(url: string): Promise<Blob> {
+  async function fetchBlob(url: string): Promise<Blob> {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Download failed: ${response.status}`);
     return response.blob();
@@ -1019,7 +1032,7 @@ export function useGenerationPolling() {
   // this path and the poll fast path read one source, GET /api/jobs/[id].
   useEffect(() => {
     for (const job of Object.values(jobs)) {
-      if (job.needsCompletionSync !== true || !job.dbId) continue;
+      if (job.needsCompletionSync !== true || !job.dbId || !isJobOfProject(job, projectId)) continue;
       if (syncingRef.current.has(job.id)) continue;
       syncingRef.current.add(job.id);
       const { id, dbId, type, jobId } = job;
@@ -1035,7 +1048,9 @@ export function useGenerationPolling() {
           const dbJob = (await res.json()) as DurableJobRow;
           const settled = await settleFromDurableRow(id, type, jobId, dbJob);
           updateJob(id, { needsCompletionSync: false });
-          if (settled) {
+          // Back to waiting: another project was opened during the download. Marked as imported,
+          // the row would be gone after a reload.
+          if (settled && useGenerationStore.getState().jobs[id]?.status !== 'pending') {
             announceFinishedWhileAway(id);
             // Mark the row reflected so the list route stops returning it.
             // The failed branch's own status sync carries no `imported` (the
@@ -1056,11 +1071,12 @@ export function useGenerationPolling() {
       })();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobs]);
+  }, [jobs, projectId]);
 
   useEffect(() => {
+    // The job of another project waits until that one is open: its result belongs there.
     const activeJobs = Object.values(jobs).filter(
-      (j) => j.status === 'pending' || j.status === 'processing'
+      (j) => (j.status === 'pending' || j.status === 'processing') && isJobOfProject(j, projectId)
     );
 
     for (const job of activeJobs) {
@@ -1082,5 +1098,5 @@ export function useGenerationPolling() {
     // in-flight polls every time updateJob() causes a re-render (PF-699 desync bug).
     // Unmount cleanup is handled by the separate [] -deps effect above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobs]);
+  }, [jobs, projectId]);
 }
