@@ -437,6 +437,23 @@ fn play_shows_the_player_and_stop_gives_the_view_back() {
         assert!(after.translation.distance(before.translation) < 0.01, "{} is not {}", after.translation, before.translation);
         assert!(app.world().get::<PanOrbitCamera>(camera).unwrap().enabled);
     }
+
+    // With a game camera on an object of its own, the view is that camera's (#10824).
+    let holder = app
+        .world_mut()
+        .spawn((
+            super::game_camera::GameCameraData {
+                mode: super::game_camera::GameCameraMode::Fixed { look_at: None },
+                ..default()
+            },
+            super::game_camera::ActiveGameCamera,
+            Transform::from_xyz(7.0, 8.0, 9.0),
+        ))
+        .id();
+    app.update();
+    assert!(run(&mut app, EngineMode::Play).translation.distance(Vec3::new(7.0, 8.0, 9.0)) < 0.01);
+    assert_eq!(app.world().get::<Transform>(holder).unwrap().translation, Vec3::new(7.0, 8.0, 9.0));
+    assert!(run(&mut app, EngineMode::Edit).translation.distance(before.translation) < 0.01);
 }
 
 /// The live test (`e2e/engine/selectAndDelete.spec.ts`) reads the browser's selection, which a

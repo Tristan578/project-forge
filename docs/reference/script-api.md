@@ -129,8 +129,8 @@ whenever it is non-zero — that is, for **both** of its directions — so
 |----------|---------|-------------|
 | `forge.physics2d.applyForce(entityId, forceX, forceY)` | `void` | Apply continuous force (2D) |
 | `forge.physics2d.applyImpulse(entityId, impulseX, impulseY)` | `void` | Apply instant impulse (2D) |
-| `forge.physics2d.getVelocity(entityId)` | `{x, y} \| null` | Current velocity (2D) |
-| `forge.physics2d.getAngularVelocity(entityId)` | `number \| null` | Current angular velocity (rad/s) |
+| `forge.physics2d.getVelocity(entityId)` | `{x, y} \| null` | Current velocity (2D). At present always `null`: the engine does not send the speed yet (#10816) |
+| `forge.physics2d.getAngularVelocity(entityId)` | `number \| null` | Current angular velocity (rad/s). At present always `null`: the engine does not send the speed yet (#10816) |
 | `forge.physics2d.setVelocity(entityId, vx, vy)` | `void` | Set both parts of the velocity |
 | `forge.physics2d.setVelocityX(entityId, vx)` | `void` | Set the horizontal part, and leave jump and gravity alone |
 | `forge.physics2d.setVelocityY(entityId, vy)` | `void` | Set the vertical part, and leave the horizontal one alone |

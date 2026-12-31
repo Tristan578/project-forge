@@ -193,22 +193,18 @@ describe('GameCameraInspector', () => {
   });
 
   /**
-   * The Target ID placeholder read "(follow selected)" for as long as the
-   * panel existed, and it was never true: nothing substitutes the editor
-   * selection for a blank target, the engine skips every follow arm without
-   * one, and every mode but Fixed never moves. The tooltip and the docs were
-   * corrected with it (review-board round 4 on #10295); this pins the
-   * placeholder's half.
+   * The placeholder read "(follow selected)" for as long as the panel existed, and it was
+   * never true. A blank target is the player (#10824).
    */
   it('does not promise that a blank Target ID follows the selection', () => {
     setupStore();
     render(<GameCameraInspector />);
     const target = screen.getByLabelText('Target ID') as HTMLInputElement;
     expect(target.placeholder).not.toMatch(/selected|selection/i);
-    expect(target.placeholder).toMatch(/required/);
+    expect(target.placeholder).toMatch(/blank: track the player/);
     // Same vocabulary as the guide and the gameCameraTarget tooltip: the target
     // is TRACKED by every mode but Fixed; "follow" is reserved for the three
-    // modes with Smoothing, so "required to follow" read as not applying to
+    // modes with Smoothing, so "follow" read as not applying to
     // First Person or Orbital (review-board ux finding on #10295).
     expect(target.placeholder).toMatch(/\btrack\b/);
     expect(target.placeholder).not.toMatch(/follow/i);

@@ -4,7 +4,7 @@ Six distinct camera modes that control how the player's view follows or observes
 
 ## Overview
 
-The Game Camera component lets you define exactly how the camera behaves when your game is running. Attach it to any entity (typically the player character or a dedicated camera object), choose a mode, and tune the parameters. Only one camera is active at a time; toggle the **Active** checkbox to designate which entity controls the view.
+The Game Camera component lets you define exactly how the camera behaves when your game is running. Attach it to any entity (an object of its own, or the player character), choose a mode, and tune the parameters. The game is seen from the place that the camera asks for; the object that holds it does not move. Only one camera is active at a time; toggle the **Active** checkbox to designate which entity controls the view.
 
 ## Without a game camera
 
@@ -17,7 +17,7 @@ A 3D game with no active game camera shows its player: the view follows the firs
 3. Click **Add Game Camera** if no camera is configured yet.
 4. Set **Active** to true to make this the primary camera for play mode.
 5. Choose a **Mode** from the dropdown.
-6. Set **Target ID** to the ID of the entity the camera should track. Every mode except **Fixed** tracks a target and needs one — with it blank, the camera keeps its mode but never moves.
+6. Set **Target ID** to the ID of the entity the camera should track, or leave it blank for the player. Every mode except **Fixed** tracks a target. In a game without a player, a camera with a blank target stays where its object is.
 7. Adjust the mode-specific parameters that appear below.
 8. Click **Test Shake** to preview a camera shake effect in the editor.
 
@@ -57,7 +57,7 @@ Looks straight down from directly above the target.
 | Smoothing | Follow rate per second (see [Smoothing](#smoothing) below) |
 
 ### Fixed
-The camera position is controlled entirely by the entity's Transform. Use the transform gizmo to position and rotate the camera exactly where you want it in the scene.
+The view is where the entity is, and turned as it is. Use the transform gizmo to position and rotate the camera exactly where you want it in the scene.
 
 No additional properties — position and rotation come from the entity's Transform.
 
