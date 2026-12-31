@@ -101,12 +101,17 @@ pub struct IkConstraint2d {
     pub mix: f32,                // 0.0 = FK, 1.0 = IK
 }
 
+/// The bones as they are drawn in this frame: those of `SkeletonData2d`, moved by the clip
+/// that plays and then by IK. A copy, because `SkeletonData2d` is what a scene is saved from.
+#[derive(Component, Default)]
+pub struct SkeletonPose2d(pub Vec<Bone2dDef>);
+
 /// Marker component indicating skeleton is enabled.
 #[derive(Component)]
 pub struct SkeletonEnabled2d;
 
 /// Marker component inserted after `init_skinned_meshes_2d` completes for a given entity.
-/// Prevents re-initialization every frame when animation mutates `SkeletonData2d`.
+/// Prevents re-initialization every frame.
 /// Removed when the active skin changes so that the init system re-runs for the new skin.
 #[derive(Component)]
 pub struct SkinnedMeshInitialized;
@@ -137,6 +142,7 @@ pub struct SkinnedMesh2d {
 /// Cached per-frame world transforms for skeleton bones.
 /// Computed once after animation + IK, reused by skinning and gizmo systems.
 #[derive(Component)]
+#[require(SkeletonPose2d)]
 pub struct BoneWorldTransforms2d {
     /// Per-bone: (world_position, world_rotation_deg, world_scale).
     /// Indexed by bone order in SkeletonData2d.bones.

@@ -6,11 +6,13 @@ use bevy::sprite_render::{ColorMaterial, MeshMaterial2d};
 use crate::core::{
     entity_id::EntityId,
     skeleton2d::{
-        SkeletonData2d, SkeletonEnabled2d, Bone2dDef, IkConstraint2d, AttachmentData,
-        SkinnedMesh2d, BoneWorldTransforms2d, VertexWeights, SkinnedMeshInitialized,
+        SkeletonData2d, SkeletonEnabled2d, Bone2dDef, AttachmentData,
+        SkinnedMesh2d, BoneWorldTransforms2d, SkeletonPose2d, VertexWeights, SkinnedMeshInitialized,
     },
-    skeletal_animation2d::{SkeletalAnimation2d, SkeletalAnimPlayer2d, EasingType2d, BoneKeyframe, insert_keyframe_sorted},
+    skeletal_animation2d::SkeletalAnimPlayer2d,
 };
+#[cfg(not(feature = "runtime"))]
+use crate::core::skeletal_animation2d::{SkeletalAnimation2d, insert_keyframe_sorted};
 
 use crate::core::{
     entity_factory,
@@ -473,124 +475,6 @@ pub(super) fn apply_add_mesh_attachment_requests(
 
 // ========== Runtime Systems ==========
 
-/// Advance skeletal animation playback, interpolating bone transforms from keyframes.
-pub(super) fn advance_skeleton_animation(
-    time: Res<Time>,
-    mut query: Query<(
-        &mut SkeletonData2d,
-        &SkeletalAnimation2d,
-        &mut SkeletalAnimPlayer2d,
-    )>,
-) {
-    for (mut skeleton, animation, mut player) in query.iter_mut() {
-        if !player.playing {
-            continue;
-        }
-        let Some(ref current_anim) = player.current_animation else {
-            continue;
-        };
-        if *current_anim != animation.name {
-            continue;
-        }
-
-        // Advance time
-        player.time += time.delta_secs() * player.speed;
-
-        // Handle looping / clamp
-        if player.time >= animation.duration {
-            if animation.looping {
-                player.time %= animation.duration;
-            } else {
-                player.time = animation.duration;
-                player.playing = false;
-            }
-        }
-
-        let t = player.time;
-
-        // Interpolate each bone track
-        for bone in skeleton.bones.iter_mut() {
-            if let Some(keyframes) = animation.tracks.get(&bone.name) {
-                if keyframes.is_empty() {
-                    continue;
-                }
-                interpolate_bone(bone, keyframes, t);
-            }
-        }
-    }
-}
-
-/// Interpolate bone properties from keyframes at the given time.
-fn interpolate_bone(bone: &mut Bone2dDef, keyframes: &[BoneKeyframe], t: f32) {
-    // Find the two keyframes surrounding `t`
-    let mut prev_idx = 0;
-    for (i, kf) in keyframes.iter().enumerate() {
-        if kf.time <= t {
-            prev_idx = i;
-        }
-    }
-
-    let prev = &keyframes[prev_idx];
-    let next_idx = if prev_idx + 1 < keyframes.len() {
-        prev_idx + 1
-    } else if keyframes.len() > 1 {
-        0 // wrap for looping
-    } else {
-        prev_idx // single keyframe
-    };
-    let next = &keyframes[next_idx];
-
-    let alpha = if (next.time - prev.time).abs() < 1e-6 {
-        0.0
-    } else {
-        ((t - prev.time) / (next.time - prev.time)).clamp(0.0, 1.0)
-    };
-
-    let eased = apply_easing(alpha, prev.easing);
-
-    if let (Some(p0), Some(p1)) = (prev.position, next.position) {
-        // Preserve Z from current bone — only interpolate XY from 2D keyframes.
-        bone.local_position = [
-            p0[0] + (p1[0] - p0[0]) * eased,
-            p0[1] + (p1[1] - p0[1]) * eased,
-            bone.local_position[2],
-        ];
-    } else if let Some(p) = prev.position {
-        bone.local_position = [p[0], p[1], bone.local_position[2]];
-    }
-
-    if let (Some(r0), Some(r1)) = (prev.rotation, next.rotation) {
-        bone.local_rotation = r0 + (r1 - r0) * eased;
-    } else if let Some(r) = prev.rotation {
-        bone.local_rotation = r;
-    }
-
-    if let (Some(s0), Some(s1)) = (prev.scale, next.scale) {
-        bone.local_scale = [
-            s0[0] + (s1[0] - s0[0]) * eased,
-            s0[1] + (s1[1] - s0[1]) * eased,
-        ];
-    } else if let Some(s) = prev.scale {
-        bone.local_scale = s;
-    }
-}
-
-fn apply_easing(t: f32, easing: EasingType2d) -> f32 {
-    match easing {
-        EasingType2d::Linear => t,
-        EasingType2d::EaseIn => t * t,
-        EasingType2d::EaseOut => 1.0 - (1.0 - t) * (1.0 - t),
-        EasingType2d::EaseInOut => {
-            if t < 0.5 {
-                2.0 * t * t
-            } else {
-                1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
-            }
-        }
-        EasingType2d::Step => if t >= 1.0 { 1.0 } else { 0.0 },
-    }
-}
-
 /// Compute world-space bone transforms from the skeleton hierarchy.
 fn compute_bone_world_transforms(bones: &[Bone2dDef]) -> HashMap<String, (Vec2, f32, Vec2)> {
     let mut world_transforms: HashMap<String, (Vec2, f32, Vec2)> = HashMap::new();
@@ -917,13 +801,13 @@ pub(super) fn init_skinned_meshes_2d(
 /// Runs after animation + IK, before skinning.
 pub(super) fn compute_bone_world_transforms_2d(
     mut query: Query<
-        (&SkeletonData2d, &mut BoneWorldTransforms2d),
+        (&SkeletonPose2d, &mut BoneWorldTransforms2d),
         With<SkeletonEnabled2d>,
     >,
 ) {
-    for (skeleton, mut world_xforms) in query.iter_mut() {
-        let world_map = compute_bone_world_transforms(&skeleton.bones);
-        world_xforms.transforms = skeleton.bones.iter().map(|bone| {
+    for (pose, mut world_xforms) in query.iter_mut() {
+        let world_map = compute_bone_world_transforms(&pose.0);
+        world_xforms.transforms = pose.0.iter().map(|bone| {
             world_map
                 .get(&bone.name)
                 .copied()
@@ -1005,12 +889,11 @@ pub(super) fn render_skeleton_bones(
 
 /// Solve 2-bone IK constraints using analytical method.
 pub(super) fn solve_ik_constraints_2d(
-    mut skeleton_query: Query<(&EntityId, &mut SkeletonData2d)>,
+    mut skeleton_query: Query<(&SkeletonData2d, &mut SkeletonPose2d)>,
     target_query: Query<(&EntityId, &Transform)>,
 ) {
-    for (_, mut skeleton) in skeleton_query.iter_mut() {
-        let constraints: Vec<IkConstraint2d> = skeleton.ik_constraints.clone();
-        for constraint in &constraints {
+    for (skeleton, mut pose) in skeleton_query.iter_mut() {
+        for constraint in &skeleton.ik_constraints {
             if constraint.bone_chain.len() < 2 || constraint.mix <= 0.0 {
                 continue;
             }
@@ -1029,11 +912,11 @@ pub(super) fn solve_ik_constraints_2d(
             let bone2_name = &constraint.bone_chain[1];
 
             // Get bone lengths
-            let bone1_len = skeleton.bones.iter().find(|b| &b.name == bone1_name).map(|b| b.length).unwrap_or(1.0);
-            let bone2_len = skeleton.bones.iter().find(|b| &b.name == bone2_name).map(|b| b.length).unwrap_or(1.0);
+            let bone1_len = pose.0.iter().find(|b| &b.name == bone1_name).map(|b| b.length).unwrap_or(1.0);
+            let bone2_len = pose.0.iter().find(|b| &b.name == bone2_name).map(|b| b.length).unwrap_or(1.0);
 
             // Get bone1 world position (from its parent chain)
-            let world_transforms = compute_bone_world_transforms(&skeleton.bones);
+            let world_transforms = compute_bone_world_transforms(&pose.0);
             let bone1_pos = world_transforms.get(bone1_name.as_str()).map(|t| t.0).unwrap_or(Vec2::ZERO);
 
             // 2-bone analytical IK
@@ -1060,12 +943,12 @@ pub(super) fn solve_ik_constraints_2d(
 
             // Apply with mix factor
             let mix = constraint.mix;
-            if let Some(bone1) = skeleton.bones.iter_mut().find(|b| &b.name == bone1_name) {
+            if let Some(bone1) = pose.0.iter_mut().find(|b| &b.name == bone1_name) {
                 let fk_rot = bone1.local_rotation.to_radians();
                 let blended = fk_rot * (1.0 - mix) + ik_angle1 * mix;
                 bone1.local_rotation = blended.to_degrees();
             }
-            if let Some(bone2) = skeleton.bones.iter_mut().find(|b| &b.name == bone2_name) {
+            if let Some(bone2) = pose.0.iter_mut().find(|b| &b.name == bone2_name) {
                 let fk_rot = bone2.local_rotation.to_radians();
                 let blended = fk_rot * (1.0 - mix) + ik_angle2 * mix;
                 bone2.local_rotation = blended.to_degrees();

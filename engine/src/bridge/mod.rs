@@ -738,7 +738,7 @@ impl Plugin for SelectionPlugin {
                 .before(skeleton2d::apply_vertex_skinning_2d))
             // Skeletal 2D runtime: animate -> IK -> compute world transforms -> skin vertices
             .add_systems(Update, (
-                skeleton2d::advance_skeleton_animation,
+                crate::core::skeletal_animation2d::advance_skeleton_animation,
                 skeleton2d::solve_ik_constraints_2d,
                 skeleton2d::compute_bone_world_transforms_2d,
                 skeleton2d::apply_vertex_skinning_2d,
