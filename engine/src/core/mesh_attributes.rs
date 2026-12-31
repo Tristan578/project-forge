@@ -4,16 +4,21 @@
 //! takes 8 to 12 seconds, in which the tab does not answer. A terrain has colours and the other
 //! shapes had none, so the first terrain of each session froze the editor (#10804); a cut had
 //! no texture coordinates and did the same (#10760).
+//!
+//! The one exception is a mesh whose material has a normal or a depth map: it also needs
+//! tangents. Such a map makes a new shader by itself.
 
 use bevy::asset::AssetEventSystems;
 use bevy::prelude::*;
+
+use super::material::MaterialData;
 
 pub struct MeshAttributesPlugin;
 
 impl Plugin for MeshAttributesPlugin {
     fn build(&self, app: &mut App) {
         // Before the renderer hears of the mesh, or it makes the shader for the old set first.
-        app.add_systems(PostUpdate, complete_new_meshes.before(AssetEventSystems));
+        app.add_systems(PostUpdate, (complete_new_meshes, add_tangents_for_maps).chain().before(AssetEventSystems));
     }
 }
 
@@ -50,6 +55,24 @@ fn complete_new_meshes(
         }
         if colors {
             mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0_f32; 4]; count]);
+        }
+    }
+}
+
+/// The renderer leaves a normal map and a depth map out where the mesh has no tangents, and
+/// says nothing (#9830).
+fn add_tangents_for_maps(
+    changed: Query<(&Mesh3d, &MaterialData), Or<(Changed<Mesh3d>, Changed<MaterialData>)>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (handle, material) in &changed {
+        if material.normal_map_texture.is_none() && material.depth_map_texture.is_none() {
+            continue;
+        }
+        let without = meshes.get(&handle.0).is_some_and(|mesh| matches!(mesh.try_attribute_option(Mesh::ATTRIBUTE_TANGENT), Ok(None)));
+        let Some(mut mesh) = without.then(|| meshes.get_mut(&handle.0)).flatten() else { continue };
+        if let Err(error) = mesh.generate_tangents() {
+            tracing::warn!("This object cannot show its normal or depth map: {error}");
         }
     }
 }
@@ -173,6 +196,33 @@ mod tests {
         let handles: Vec<_> = app.world_mut().query::<&Mesh3d>().iter(app.world()).map(|mesh| mesh.0.clone()).collect();
         let meshes = app.world().resource::<Assets<Mesh>>();
         handles.iter().map(|handle| meshes.get(handle).unwrap().clone()).collect()
+    }
+
+    #[test]
+    fn a_normal_or_depth_map_shows_on_every_shape_of_the_menu() {
+        let with_normal_map = MaterialData { normal_map_texture: Some("bricks".into()), ..default() };
+        let with_depth_map = MaterialData { depth_map_texture: Some("bricks".into()), ..default() };
+        for shape in shapes_of_the_menu() {
+            for with_map in [&with_normal_map, &with_depth_map] {
+                let mut app = app();
+                let handle = app.world_mut().resource_mut::<Assets<Mesh>>().add(shape.clone());
+                let object = app.world_mut().spawn((Mesh3d(handle.clone()), MaterialData::default())).id();
+                let tangents = |app: &App| {
+                    app.world().resource::<Assets<Mesh>>().get(&handle).unwrap().attribute(Mesh::ATTRIBUTE_TANGENT).cloned()
+                };
+                app.update();
+                assert!(tangents(&app).is_none(), "a shape without a map needs no other shader");
+                app.world_mut().entity_mut(object).insert(with_map.clone());
+                app.update();
+                let Some(VertexAttributeValues::Float32x4(tangents)) = tangents(&app) else { panic!("no tangents") };
+                assert_eq!(tangents.len(), shape.count_vertices());
+                // The capsule has a point at each end that no triangle uses.
+                for point in shape.indices().unwrap().iter() {
+                    let length = Vec4::from(tangents[point]).truncate().length();
+                    assert!((length - 1.0).abs() < 0.01, "point {point}: {length}");
+                }
+            }
+        }
     }
 
     #[test]
