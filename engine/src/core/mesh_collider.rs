@@ -11,6 +11,7 @@ use bevy_rapier3d::prelude::Collider;
 use super::asset_manager::{AssetRef, GltfSceneSpawned};
 use super::entity_id::EntityId;
 use super::physics::{collider_of_size, ColliderShape};
+use super::terrain::{TerrainMeshData, MAX_TERRAIN_RESOLUTION, MIN_TERRAIN_RESOLUTION};
 
 /// In how many directions a hull is measured, besides the axes. A hull of all points is slow to
 /// make and to use: a round model of 33,000 points took 24 times as long, and kept 32,000 of them.
@@ -99,6 +100,19 @@ impl ObjectMeshes<'_, '_> {
             }
         }
     }
+}
+
+/// The surface of a terrain. Rapier wants its heights column by column, and a terrain has them row by row.
+/// `None` where `build_terrain_mesh` draws nothing.
+pub fn terrain_collider(terrain: &TerrainMeshData) -> Option<Collider> {
+    let TerrainMeshData { heights, resolution, size } = terrain;
+    if !(MIN_TERRAIN_RESOLUTION..=MAX_TERRAIN_RESOLUTION).contains(resolution) || !size.is_finite() || *size <= 0.0 {
+        return None;
+    }
+    let side = *resolution as usize;
+    let heights = heights.get(..side * side).filter(|heights| heights.iter().all(|height| height.is_finite()))?;
+    let by_column = (0..side).flat_map(|x| (0..side).map(move |z| heights[z * side + x])).collect();
+    Some(Collider::heightfield(by_column, side, side, Vec3::new(*size, 1.0, *size)))
 }
 
 fn hull(points: &[Vec3]) -> Option<Collider> {

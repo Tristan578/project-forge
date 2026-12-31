@@ -9,8 +9,10 @@ use bevy_rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::engine_mode::EngineMode;
+use super::mesh_collider::terrain_collider;
 use super::pending_commands::EntityType;
 use super::teleport::TeleportWatch;
+use super::terrain::TerrainMeshData;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -382,7 +384,7 @@ fn plane_collider(scale_y: f32) -> Collider {
 type PhysicsAttachQuery<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static PhysicsData, Option<&'static EntityType>),
+    (Entity, &'static PhysicsData, Option<&'static EntityType>, Option<&'static TerrainMeshData>),
     (With<PhysicsEnabled>, Without<RigidBody>),
 >;
 
@@ -421,7 +423,7 @@ pub(crate) fn manage_physics_lifecycle(
     // again. That happened in every start of a WebGL2 build. An object can also arrive after
     // Play has started.
     if current == EngineMode::Play && !to_attach.is_empty() {
-        for (entity, physics_data, entity_type) in to_attach.iter() {
+        for (entity, physics_data, entity_type, terrain) in to_attach.iter() {
             // Not `GlobalTransform`, which is not yet set for an object that was just loaded.
             let world_scale_y = transforms
                 .compute_global_transform(entity)
@@ -429,10 +431,13 @@ pub(crate) fn manage_physics_lifecycle(
             let shape = &physics_data.collider_shape;
             let is_model = matches!(entity_type, Some(EntityType::GltfModel | EntityType::GltfMesh));
             let has_no_fixed_size = is_model
-                || matches!(entity_type, Some(EntityType::CsgResult | EntityType::ProceduralMesh))
+                || matches!(entity_type, Some(EntityType::CsgResult | EntityType::ProceduralMesh | EntityType::Terrain))
                 || matches!(shape, ColliderShape::Hull | ColliderShape::Exact);
             let from_mesh = has_no_fixed_size
-                .then(|| meshes.collider(entity, shape, physics_data.body_type == RigidBodyKind::Dynamic))
+                .then(|| match (shape, terrain) {
+                    (ColliderShape::Auto | ColliderShape::Exact, Some(terrain)) => terrain_collider(terrain),
+                    _ => meshes.collider(entity, shape, physics_data.body_type == RigidBodyKind::Dynamic),
+                })
                 .flatten();
             if from_mesh.is_none() && is_model && meshes.is_loading(entity) {
                 continue;

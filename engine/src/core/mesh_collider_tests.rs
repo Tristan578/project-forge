@@ -12,6 +12,7 @@ use crate::core::engine_mode::EngineMode;
 use crate::core::entity_id::EntityId;
 use crate::core::pending_commands::EntityType;
 use crate::core::physics::{add_lifecycle_systems, ColliderShape, PhysicsData, PhysicsEnabled, RigidBodyKind};
+use crate::core::terrain::{build_terrain_mesh, TerrainMeshData};
 
 fn game() -> App {
     let mut app = App::new();
@@ -175,5 +176,69 @@ fn a_round_a_flat_and_a_broken_mesh_do_not_stop_the_engine() {
         node(&mut app, broken, Transform::default(), mesh);
         let (low, high) = bounds(&mut app, broken).expect("no collider");
         assert!(low.is_finite() && high.is_finite(), "{low} {high}");
+    }
+}
+
+/// A terrain of 20 by 20 that rises from the west to a height of 9 in the east, and has a pit in the north west.
+fn terrain(app: &mut App, body: RigidBodyKind, shape: ColliderShape) -> Entity {
+    let heights = (0..100).map(|i| if i == 11 { -4.0 } else { (i % 10) as f32 }).collect();
+    let ground = TerrainMeshData { heights, resolution: 10, size: 20.0 };
+    let terrain = object(app, EntityType::Terrain, body, shape);
+    let mesh = build_terrain_mesh(&ground.heights, ground.resolution, ground.size);
+    let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+    app.world_mut().entity_mut(terrain).insert((ground, Mesh3d(mesh)));
+    terrain
+}
+
+#[test]
+fn a_ball_lies_on_the_hill_of_a_terrain_where_the_hill_is_seen() {
+    // Physics switched on in the inspector means a dynamic body, and ground must not fall.
+    for body in [RigidBodyKind::Fixed, RigidBodyKind::Dynamic] {
+        for shape in [ColliderShape::Auto, ColliderShape::Exact] {
+            let mut app = game();
+            let ground = terrain(&mut app, body.clone(), shape);
+            let ball = object(&mut app, EntityType::Sphere, RigidBodyKind::Dynamic, ColliderShape::Auto);
+            let physics = PhysicsData {
+                lock_translation_x: true,
+                lock_translation_z: true,
+                ..app.world().get::<PhysicsData>(ball).unwrap().clone()
+            };
+            app.world_mut().entity_mut(ball).insert((physics, Transform::from_xyz(5.0, 9.0, 6.0)));
+            for _ in 0..240 {
+                app.update();
+            }
+            // The slope is 4.5 high in the middle and rises 0.45 for each unit to the east.
+            let height = app.world().get::<Transform>(ball).unwrap().translation.y;
+            let on_slope = 4.5 + 5.0 * 0.45 + 0.5 * (1.0_f32 + 0.45 * 0.45).sqrt();
+            assert!((height - on_slope).abs() < 0.05, "{height}, not {on_slope}, on {body:?} ground");
+            assert_eq!(app.world().get::<Transform>(ground).unwrap().translation.y, 0.0);
+        }
+    }
+}
+
+#[test]
+fn a_terrain_collides_over_its_whole_size_in_every_shape() {
+    for shape in [ColliderShape::Auto, ColliderShape::Exact, ColliderShape::Hull, ColliderShape::Cuboid] {
+        let mut app = game();
+        let ground = terrain(&mut app, RigidBodyKind::Fixed, shape);
+        app.world_mut().get_mut::<Transform>(ground).unwrap().scale = Vec3::new(2.0, 1.0, 1.0);
+        assert_bounds(bounds(&mut app, ground), Vec3::new(-20.0, -4.0, -10.0), Vec3::new(20.0, 9.0, 10.0));
+    }
+}
+
+#[test]
+fn a_terrain_that_can_not_be_drawn_does_not_stop_the_engine() {
+    for (heights, resolution, size) in [
+        (vec![0.0; 3], 2, 10.0),
+        (vec![], 0, 10.0),
+        (vec![0.0], 1, 10.0),
+        (vec![0.0; 4], 2, 0.0),
+        (vec![0.0, f32::NAN, 0.0, 0.0], 2, 10.0),
+        (vec![], 65_536, 10.0),
+    ] {
+        let mut app = game();
+        let ground = object(&mut app, EntityType::Terrain, RigidBodyKind::Fixed, ColliderShape::Auto);
+        app.world_mut().entity_mut(ground).insert(TerrainMeshData { heights, resolution, size });
+        assert_bounds(bounds(&mut app, ground), Vec3::splat(-0.5), Vec3::splat(0.5));
     }
 }
