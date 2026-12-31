@@ -200,8 +200,9 @@ export function SmartCameraPanel() {
 
   const handleApply = useCallback(() => {
     if (!primaryId || !activePreset) return;
-    const gameCameraData = presetToGameCameraData(activePreset);
-    setGameCamera(primaryId, gameCameraData);
+    // A preset names no target, and setting a camera replaces all of it.
+    const targetEntity = useEditorStore.getState().allGameCameras[primaryId]?.targetEntity ?? null;
+    setGameCamera(primaryId, { ...presetToGameCameraData(activePreset), targetEntity });
     setActiveGameCamera(primaryId);
   }, [primaryId, activePreset, setGameCamera, setActiveGameCamera]);
 
