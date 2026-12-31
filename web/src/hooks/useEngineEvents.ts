@@ -187,6 +187,8 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
       const parsedEvent = rawEvent as { type: string; payload: Record<string, unknown> };
       const { type, payload } = parsedEvent;
       const wasAwaited = offerEngineAnswer(type, payload);
+      // The assistant asked for this, and tells the author itself.
+      if (wasAwaited && type === 'edit_mode_refused') return;
 
       // Intercept SELECTION_CHANGED and route through the batcher so that
       // rapid back-to-back emissions (one per selection request) coalesce

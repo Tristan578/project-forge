@@ -1,6 +1,6 @@
 # Command Reference
 
-Reference for all 383 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
+Reference for all 384 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
 
 > This file is auto-generated from `mcp-server/manifest/commands.json`.
 > Run `npx tsx docs/scripts/generate-reference.ts` to regenerate.
@@ -41,7 +41,7 @@ Reference for all 383 registered MCP commands. Registration does not imply that 
 - [Physics2d](#physics2d) (10 commands)
 - [Tilemap](#tilemap) (11 commands)
 - [Skeleton2d](#skeleton2d) (13 commands)
-- [Modeling](#modeling) (6 commands)
+- [Modeling](#modeling) (7 commands)
 - [Security](#security) (2 commands)
 - [Performance](#performance) (10 commands)
 - [World_building](#world_building) (3 commands)
@@ -8490,13 +8490,34 @@ Scope: `scene:write` | Token cost: 0
 
 ---
 
+### `select_elements`
+
+Select vertices, edges or faces of the mesh that is being edited, in the current selection mode, and answer with the selection and the number of vertices, edges and faces. Without parameters it only reads. Numbers start at 0. A vertex is a corner that all its faces share, and a face is a triangle.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `indices` | integer[] | No | Numbers of the elements to select. They replace the selection. If one does not exist, nothing changes |
+| `which` | `"all"` \| `"none"` \| `"invert"` | No | Select everything, nothing, or what is not selected now, in place of indices |
+
+**Example:**
+```json
+{
+  "command": "select_elements",
+  "params": {}
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
 ### `mesh_extrude`
 
 Extrude selected faces along normal
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `indices` | number[] | Yes | Indices to extrude |
+| `indices` | number[] | Yes | Numbers of the elements to move, as select_elements has them in the current selection mode |
 | `distance` | number | No | Extrude distance (default: 1.0) |
 | `direction` | number[3] | No | Extrude direction [x, y, z] (default: [0, 1, 0]) |
 
