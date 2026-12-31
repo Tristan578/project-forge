@@ -6,6 +6,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { boneNameList } from '@/lib/skeleton2d/skeletonPayload';
+import { triangulate } from '@/lib/skeleton2d/triangulate';
 import type { Bone2dDef, AttachmentData2d, VertexWeights2d } from '@/stores/slices/types';
 
 /** One bone influence on a vertex, held as strings while the row is edited. */
@@ -309,13 +310,18 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
       remappedIndices.set(vertex.originalIndex, index);
       return original?.uvs?.[vertex.originalIndex] ?? [0, 0];
     });
-    const triangles: number[] = [];
+    let triangles: number[] = [];
     const originalTriangles = original?.triangles ?? [];
     for (let i = 0; i + 2 < originalTriangles.length; i += 3) {
       const a = remappedIndices.get(originalTriangles[i]);
       const b = remappedIndices.get(originalTriangles[i + 1]);
       const c = remappedIndices.get(originalTriangles[i + 2]);
       if (a !== undefined && b !== undefined && c !== undefined) triangles.push(a, b, c);
+    }
+    // The engine draws triangles only. Make them for a mesh that has none, and make them
+    // anew when they were made here, so that an added vertex is part of the mesh.
+    if (triangles.length === 0 || originalTriangles.join() === triangulate(original?.vertices ?? []).join()) {
+      triangles = triangulate(vertices);
     }
 
     const attachment: AttachmentData2d = {
@@ -537,6 +543,11 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
               <div key={name} className="flex items-center gap-2 text-xs bg-zinc-800 rounded px-2 py-1">
                 <span className="flex-1 truncate">
                   {name} ({attachment.vertices?.length ?? 0} verts)
+                  {!attachment.triangles?.length && (
+                    <span className="block whitespace-normal text-[var(--sf-text-secondary)]">
+                      Not drawn: apply it with three vertices that are not on one line.
+                    </span>
+                  )}
                 </span>
                 <button
                   type="button"

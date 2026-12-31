@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { SkeletonInspector } from '../SkeletonInspector';
 import { useEditorStore } from '@/stores/editorStore';
+import { triangulate } from '@/lib/skeleton2d/triangulate';
 import type { SkeletonData2d } from '@/stores/slices/types';
 
 vi.mock('@/stores/editorStore', () => ({
@@ -646,6 +647,54 @@ describe('SkeletonInspector', () => {
       triangles: [0, 1, 2, 0, 2, 3],
     });
     expect(payload.skins.default.attachments.cloak.vertices).toHaveLength(5);
+  });
+
+  /** The triangles that Apply saves after `+ Add vertex` and new places for the last vertices. */
+  const applyWithVertices = (places: [number, number][]) => {
+    for (const [x, y] of places) {
+      const count = screen.queryAllByLabelText(/^Vertex \d+ X$/).length;
+      fireEvent.click(screen.getByText('+ Add vertex'));
+      fireEvent.change(screen.getByLabelText(`Vertex ${count + 1} X`), { target: { value: String(x) } });
+      fireEvent.change(screen.getByLabelText(`Vertex ${count + 1} Y`), { target: { value: String(y) } });
+    }
+    fireEvent.click(screen.getByText('Apply Mesh Attachment'));
+    return (mockSetSkeleton2d.mock.calls.at(-1)![1] as SkeletonData2d).skins.default.attachments;
+  };
+
+  it('should give a new mesh the triangles that the engine draws', () => {
+    setupStore({ skeleton: baseSkeleton });
+    render(<SkeletonInspector entityId="entity-1" />);
+    fireEvent.change(screen.getByLabelText('Attachment name'), { target: { value: 'cloak' } });
+    fireEvent.click(screen.getByLabelText('Add mesh attachment'));
+    const { cloak } = applyWithVertices([[10, 0], [10, 10]]);
+    expect(cloak.vertices).toEqual([[0, 0], [10, 0], [10, 10]]);
+    expect([...cloak.triangles!].sort()).toEqual([0, 1, 2]);
+  });
+
+  it('should make a vertex that is added later part of a mesh made here', () => {
+    const vertices: [number, number][] = [[0, 0], [10, 0], [10, 10]];
+    const cloak = {
+      ...texturedSkeleton.skins.default.attachments.cloak,
+      vertices,
+      triangles: triangulate(vertices),
+      weights: vertices.map(() => ({ bones: ['root'], weights: [1] })),
+    };
+    setupStore({ skeleton: { ...baseSkeleton, skins: { default: { name: 'default', attachments: { cloak } } } } });
+    render(<SkeletonInspector entityId="entity-1" />);
+    fireEvent.click(screen.getByLabelText('Edit mesh attachment cloak'));
+    const { triangles } = applyWithVertices([[0, 10]]).cloak;
+    expect(triangles).toHaveLength(6);
+    expect(new Set(triangles)).toEqual(new Set([0, 1, 2, 3]));
+  });
+
+  it('should say that a mesh without triangles is not drawn', () => {
+    setupStore({ skeleton: skeletonWithMesh });
+    const { unmount } = render(<SkeletonInspector entityId="entity-1" />);
+    expect(screen.getByText(/^Not drawn/)).toBeInTheDocument();
+    unmount();
+    setupStore({ skeleton: texturedSkeleton });
+    render(<SkeletonInspector entityId="entity-1" />);
+    expect(screen.queryByText(/^Not drawn/)).not.toBeInTheDocument();
   });
 
   it('renders the Mesh Attachments section for the selected skin', () => {
