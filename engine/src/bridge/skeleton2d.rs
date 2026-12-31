@@ -602,8 +602,8 @@ fn skin_vertices_lbs(
 /// Initialize Mesh2d + SkinnedMesh2d for entities with skeleton mesh attachments.
 ///
 /// Uses `SkinnedMeshInitialized` as a guard to avoid re-running every frame when animation
-/// mutates `SkeletonData2d`. The guard is cleared when the active skin changes
-/// (detected by `source_attachment` mismatch), allowing re-initialization for the new skin.
+/// mutates `SkeletonData2d`. A command that changes the skeleton clears the guard, and the
+/// mesh is made anew when it is not the one that is drawn (`SkinnedMesh2d::is_same_mesh`).
 ///
 /// Also ensures `BoneWorldTransforms2d` is inserted on ALL enabled skeletons — even those
 /// without mesh attachments — so that gizmo rendering works universally.
@@ -637,17 +637,16 @@ pub(super) fn init_skinned_meshes_2d(
 
     // Handle skinned-mesh initialization for skeletons without the guard marker.
     for (entity, skeleton, existing_skinned, existing_handles) in skinned_query.iter() {
-        // Find the first mesh attachment in the active skin
-        let Some(skin) = skeleton.skins.get(&skeleton.active_skin) else {
-            // No mesh attachment — still mark as initialized so we don't loop.
-            commands.entity(entity).try_insert(SkinnedMeshInitialized);
-            continue;
-        };
+        // The first mesh attachment in the active skin, by name: the order of a `HashMap`
+        // is another one each time the skeleton is sent.
+        let mut attachments: Vec<_> = skeleton.skins.get(&skeleton.active_skin)
+            .map(|skin| skin.attachments.iter().collect())
+            .unwrap_or_default();
+        attachments.sort_by_key(|(name, _)| *name);
 
-        let mut found_mesh: Option<(&Vec<[f32; 2]>, &Vec<[f32; 2]>, &Vec<u16>, &Vec<VertexWeights>)> = None;
-        let mut attachment_name = String::new();
-        for (name, attachment) in &skin.attachments {
-            if let AttachmentData::Mesh { ref vertices, ref uvs, ref triangles, ref weights, .. } = attachment {
+        let mut found_mesh: Option<SkinnedMesh2d> = None;
+        for (name, attachment) in attachments {
+            if let AttachmentData::Mesh { vertices, uvs, triangles, weights, .. } = attachment {
                 if !vertices.is_empty() && !triangles.is_empty() && !weights.is_empty() {
                     // [Copilot :663] Validate weights.len() == vertices.len() before using.
                     if weights.len() != vertices.len() {
@@ -657,26 +656,30 @@ pub(super) fn init_skinned_meshes_2d(
                         );
                         continue;
                     }
-                    found_mesh = Some((vertices, uvs, triangles, weights));
-                    attachment_name = name.clone();
+                    // Resolve bone indices (string -> index)
+                    let (vertex_bone_indices, vertex_bone_weights) = resolve_bone_indices(weights, &skeleton.bones);
+                    found_mesh = Some(SkinnedMesh2d {
+                        bind_positions: vertices.clone(),
+                        bind_uvs: uvs.clone(),
+                        triangles: triangles.clone(),
+                        vertex_bone_indices,
+                        vertex_bone_weights,
+                        bind_pose_transforms: compute_bind_pose_transforms(&skeleton.bones),
+                        source_attachment: name.clone(),
+                    });
                     break;
                 }
             }
         }
 
-        let Some((vertices, uvs, triangles, weights)) = found_mesh else {
-            // No valid mesh attachment — mark as initialized so we don't re-check every frame.
-            commands.entity(entity).try_insert(SkinnedMeshInitialized);
-            continue;
-        };
-
-        // If already initialized for the same attachment, nothing to do.
         if let Some(existing) = existing_skinned {
-            if existing.source_attachment == attachment_name {
+            // The same mesh stays, with the pose it was bound in, so that it goes on
+            // following a bone that is moved in the inspector.
+            if found_mesh.as_ref().is_some_and(|found| existing.is_same_mesh(found)) {
                 commands.entity(entity).try_insert(SkinnedMeshInitialized);
                 continue;
             }
-            // Skin changed — remove old mesh components. They will be replaced below.
+            // Changed or gone — remove old mesh components. They may be replaced below.
             // [Copilot :702] Also remove old asset handles from the Assets collections.
             if let Some(old_handles) = existing_handles {
                 let _ = meshes.remove(&old_handles.mesh);
@@ -689,6 +692,13 @@ pub(super) fn init_skinned_meshes_2d(
                 SkinnedMeshHandles,
             )>();
         }
+
+        let Some(skinned) = found_mesh else {
+            // No valid mesh attachment — mark as initialized so we don't re-check every frame.
+            commands.entity(entity).try_insert(SkinnedMeshInitialized);
+            continue;
+        };
+        let (vertices, uvs, triangles) = (&skinned.bind_positions, &skinned.bind_uvs, &skinned.triangles);
 
         // Build the Bevy Mesh
         let positions: Vec<[f32; 3]> = vertices.iter().map(|v| [v[0], v[1], 0.0]).collect();
@@ -710,25 +720,9 @@ pub(super) fn init_skinned_meshes_2d(
         let mesh_handle = meshes.add(mesh);
         let material_handle = materials.add(ColorMaterial::default());
 
-        // Resolve bone indices (string -> index)
-        let (vertex_bone_indices, vertex_bone_weights) = resolve_bone_indices(weights, &skeleton.bones);
-
-        // Compute bind-pose transforms
-        let bind_pose_transforms = compute_bind_pose_transforms(&skeleton.bones);
-
         // Compute initial world transforms (same as bind pose before any animation)
         let world_transforms = BoneWorldTransforms2d {
-            transforms: bind_pose_transforms.clone(),
-        };
-
-        let skinned = SkinnedMesh2d {
-            bind_positions: vertices.clone(),
-            bind_uvs: uvs.clone(),
-            triangles: triangles.clone(),
-            vertex_bone_indices,
-            vertex_bone_weights,
-            bind_pose_transforms,
-            source_attachment: attachment_name,
+            transforms: skinned.bind_pose_transforms.clone(),
         };
 
         // [Copilot :702] Track the new handles for later cleanup if skin changes.
