@@ -6,6 +6,8 @@
 use bevy::prelude::*;
 use bevy::animation::RepeatAnimation;
 use bevy::animation::graph::AnimationNodeIndex;
+use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::world::DeferredWorld;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -164,9 +166,18 @@ pub struct AnimationRegistry {
     pub entries: HashMap<String, EntityAnimationData>,
 }
 
-/// Marker component placed on the top-level entity to indicate it has registered animations.
-/// Used to avoid re-registering.
+/// The player of an imported model is gone. An undone delete or an opened scene brings the
+/// object back with the same id and a new player, which is not registered while the id is taken.
+fn forget_player(mut world: DeferredWorld, HookContext { entity, .. }: HookContext) {
+    if let Some(mut registry) = world.get_resource_mut::<AnimationRegistry>() {
+        registry.entries.retain(|_, entry| entry.player_entity != entity);
+    }
+}
+
+/// Marker component placed on the entity with the `AnimationPlayer` once its animations are
+/// registered. Used to avoid re-registering.
 #[derive(Component)]
+#[component(on_remove = forget_player)]
 pub struct HasAnimations;
 
 /// Plugin that registers the AnimationRegistry resource.
@@ -175,5 +186,34 @@ pub struct AnimationPlugin;
 impl Plugin for AnimationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<AnimationRegistry>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deleted_model_gives_up_its_id_so_that_it_can_come_back() {
+        let mut world = World::new();
+        world.init_resource::<AnimationRegistry>();
+        // As `register_gltf_animations` leaves it: the player is a node inside the model.
+        let mut model = |id: &str| {
+            let model = world.spawn_empty().id();
+            let player_entity = world.spawn((ChildOf(model), AnimationPlayer::default(), HasAnimations)).id();
+            world.resource_mut::<AnimationRegistry>().entries.insert(id.into(), EntityAnimationData {
+                clips: HashMap::new(),
+                clip_names: vec!["Walk".into()],
+                player_entity,
+                graph_handle: Handle::default(),
+            });
+            model
+        };
+        let (hero, _) = (model("hero"), model("boss"));
+
+        world.despawn(hero);
+
+        let ids: Vec<_> = world.resource::<AnimationRegistry>().entries.keys().collect();
+        assert_eq!(ids, ["boss"]);
     }
 }
