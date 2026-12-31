@@ -141,13 +141,19 @@ function watchArguments(input: Record<string, unknown>): { args: Record<string, 
   return { args, unread: () => Object.keys(input).filter((key) => !read.has(key)) };
 }
 
-/** Put the names into `result`, the only part of a success that reaches the model. */
+/** Put the names, and what the tool says in `message`, into `result`, the only part of a success that reaches the model. */
 function withUnreadArguments(answer: ExecutionResult, toolName: string, unread: string[]): ExecutionResult {
-  if (!answer.success || unread.length === 0) return answer;
-  const ignoredParameters = { names: unread, note: `${toolName} has no such parameter, so these had no effect.` };
-  const { result } = answer;
+  const { success, result, message } = answer;
+  if (!success || (unread.length === 0 && !message)) return answer;
   const isPlain = typeof result === 'object' && result !== null && !Array.isArray(result);
-  return { ...answer, result: isPlain ? { ...result, ignoredParameters } : { ...(result !== undefined && { result }), ignoredParameters } };
+  return {
+    ...answer,
+    result: {
+      ...(message && { message }),
+      ...(isPlain ? result : result !== undefined && { result }),
+      ...(unread.length > 0 && { ignoredParameters: { names: unread, note: `${toolName} has no such parameter, so these had no effect.` } }),
+    },
+  };
 }
 
 /**
