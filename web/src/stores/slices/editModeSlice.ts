@@ -25,7 +25,8 @@ export interface EditModeActions {
   enterEditMode: (entityId: string) => void;
   exitEditMode: () => void;
   setSelectionMode: (mode: SelectionMode) => void;
-  selectElements: (indices: number[]) => void;
+  /** The engine checks the numbers. Its answer is an event: see `editModeEvents`. */
+  selectElements: (indices: number[]) => DispatchResult;
   performMeshOperation: (operation: string, params: Record<string, unknown>) => DispatchResult;
   recalcNormals: (smooth: boolean) => DispatchResult;
   setEditModeState: (state: Partial<EditModeState>) => void;
@@ -34,6 +35,15 @@ export interface EditModeActions {
 }
 
 export type EditModeSlice = EditModeState & EditModeActions;
+
+/** The numbers to select for everything, for nothing, or for what is not selected now. */
+export function elementsFor(which: 'all' | 'none' | 'invert', state: EditModeState): number[] {
+  if (which === 'none') return [];
+  const count = { vertex: state.vertexCount, edge: state.edgeCount, face: state.faceCount }[state.selectionMode];
+  const all = Array.from({ length: count }, (_, index) => index);
+  const selected = new Set(state.selectedIndices);
+  return which === 'all' ? all : all.filter((index) => !selected.has(index));
+}
 
 let editModeDispatch: ((command: string, payload: unknown) => DispatchResult) | null = null;
 
@@ -76,11 +86,11 @@ export const createEditModeSlice: StateCreator<EditModeSlice, [], [], EditModeSl
   },
 
   selectElements: (indices) => {
-    set({ selectedIndices: indices });
     const entityId = get().editModeEntityId;
-    if (entityId) {
-      editModeDispatch?.('select_elements', { entityId, indices });
-    }
+    if (!entityId) return;
+    const response = editModeDispatch?.('select_elements', { entityId, indices });
+    if (!response || response.success) set({ selectedIndices: indices });
+    return response;
   },
 
   performMeshOperation: (operation, params) => {

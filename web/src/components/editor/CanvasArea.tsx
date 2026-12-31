@@ -5,6 +5,7 @@ import { useViewport } from '@/hooks/useViewport';
 import { useEngineEvents } from '@/hooks/useEngineEvents';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { usePointerLock } from '@/hooks/usePointerLock';
+import { useEditModeShortcuts } from '@/hooks/useEditModeShortcuts';
 import { getWasmModule } from '@/hooks/useEngine';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
@@ -70,6 +71,8 @@ export function CanvasArea() {
 
   // Pointer lock for FirstPerson camera mouse look
   usePointerLock(CANVAS_ID);
+
+  useEditModeShortcuts();
 
   // Build key→action map from customizable registry (re-reads on each render
   // so localStorage changes take effect immediately)

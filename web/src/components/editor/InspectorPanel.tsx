@@ -519,8 +519,8 @@ export const InspectorPanel = memo(function InspectorPanel() {
         </InspectorErrorBoundary>
       )}
 
-      {/* Edit Mode section */}
-      {isSectionVisible('edit-mode') && (
+      {/* Edit Mode section (only for mesh entities in 3D projects) */}
+      {!is2D && !primaryLight && isSectionVisible('edit-mode') && (
         <InspectorErrorBoundary section="Edit Mode">
           <CollapsibleSection id="edit-mode" title="Edit Mode">
             <EditModeInspector />

@@ -48,6 +48,7 @@ export const KEYBOARD_SHORTCUTS: ShortcutEntry[] = [
   { key: 'Click', modifiers: ['Ctrl'], action: 'Multi-select', category: 'Selection' },
   { key: 'A', modifiers: ['Ctrl'], action: 'Select all', category: 'Selection' },
   { key: 'Escape', action: 'Deselect all', category: 'Selection' },
+  { key: 'I', modifiers: ['Ctrl'], action: 'Invert selection (edit mode)', category: 'Selection' },
 
   // Transform
   { key: 'Up / Down', modifiers: ['Alt'], action: 'Move the object up or down in the hierarchy', category: 'Transform' },
