@@ -164,6 +164,7 @@ export function PerformanceProfiler() {
       // The engine draws no frames then, and would answer every question at once later.
       if (isTabHidden()) return;
       try {
+        // Not through the store's dispatcher, which reports every command to analytics.
         getWasmModule()?.handle_command('get_performance_stats', {});
       } catch {
         // best-effort only
