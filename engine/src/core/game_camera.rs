@@ -7,6 +7,7 @@
 
 use bevy::prelude::*;
 use bevy_panorbit_camera::PanOrbitCamera;
+use bevy_rapier3d::prelude::{QueryFilter, ReadRapierContext};
 use serde::{Deserialize, Serialize};
 
 use super::component_resync::ComponentResync;
@@ -46,7 +47,7 @@ impl Default for GameCameraData {
                 offset: Vec3::new(0.0, 2.0, 5.0),
                 damping: 5.0,
                 min_distance: 2.0,
-                max_distance: 10.0,
+                max_distance: DEFAULT_MAX_DISTANCE,
                 look_at_target: true,
                 collision_avoidance: true,
             },
@@ -354,11 +355,8 @@ impl GameCameraMode {
         match mode {
             "thirdPersonFollow" => {
                 let min_distance = flat_f32(params, "minDistance", 2.0)?;
-                let max_distance = flat_f32(params, "maxDistance", 10.0)?;
-                // Not a `clamp` today — the follow system reads only `min_distance`
-                // — but an inverted range is meaningless in either direction, and
-                // the day a revision clamps between them it is the `pitchClamp`
-                // panic again. Rejecting at the wire is the cheap half of that.
+                let max_distance = flat_f32(params, "maxDistance", DEFAULT_MAX_DISTANCE)?;
+                // An inverted range is meaningless in either direction.
                 if min_distance > max_distance {
                     return Err(format!(
                         "`minDistance` ({}) must not exceed `maxDistance` ({})",
@@ -812,8 +810,12 @@ fn first_person_mouse_look(
     }
 }
 
-type EngineView<'w, 's> =
-    Query<'w, 's, (&'static mut Transform, Option<&'static mut PanOrbitCamera>), With<super::camera::EditorCamera>>;
+type EngineView<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Transform, Option<&'static mut PanOrbitCamera>, Option<&'static mut Projection>),
+    With<super::camera::EditorCamera>,
+>;
 
 /// Show the game through its active camera. Runs during Play only.
 fn game_camera_system(
@@ -826,11 +828,12 @@ fn game_camera_system(
     engine_cameras: Query<(), With<super::camera::EditorCamera>>,
     mut engine_camera: EngineView,
     mut view: ResMut<GameView>,
+    physics: ReadRapierContext,
 ) {
     let Ok((holder, mut camera_data, first_person_state, orbital_state)) = cameras.single_mut() else {
         return; // No active game camera
     };
-    let Ok((mut camera_transform, orbit)) = engine_camera.single_mut() else { return };
+    let Ok((mut camera_transform, orbit, projection)) = engine_camera.single_mut() else { return };
     let is_first = view.show(Shown::Camera(holder), &camera_transform, orbit);
 
     let delta = time.delta_secs();
@@ -849,7 +852,7 @@ fn game_camera_system(
         _ => view.before.map_or(*camera_transform, |(place, _)| place),
     };
     let is_player = |components: Option<&_>| components.is_some_and(super::character_controller::has_character_controller);
-    let target_transform = match camera_data.target_entity.as_deref() {
+    let target = match camera_data.target_entity.as_deref() {
         Some(id) if !id.is_empty() => objects.iter().find(|(_, own, ..)| own.is_some_and(|own| own.0 == id)),
         // Without a target, the player: the camera's own object, or else the first one.
         _ => objects
@@ -858,7 +861,8 @@ fn game_camera_system(
             .filter(|(.., components)| is_player(*components))
             .or_else(|| objects.iter().find(|(.., components)| is_player(*components))),
     }
-    .map(|(_, _, place, _)| place.compute_transform());
+    .map(|(entity, _, place, _)| (entity, place.compute_transform()));
+    let target_transform = target.map(|(_, place)| place);
 
     if is_first || matches!(camera_data.mode, GameCameraMode::Fixed { .. }) {
         *camera_transform = own_place;
@@ -873,8 +877,8 @@ fn game_camera_system(
 
     // Apply mode-specific logic
     match &mode {
-        GameCameraMode::ThirdPersonFollow { offset, damping, min_distance, look_at_target, collision_avoidance, .. } => {
-            if let Some(target_t) = target_transform {
+        GameCameraMode::ThirdPersonFollow { offset, damping, min_distance, max_distance, look_at_target, collision_avoidance } => {
+            if let Some((target, target_t)) = target {
                 update_third_person(
                     &mut camera_transform,
                     &target_t,
@@ -882,9 +886,14 @@ fn game_camera_system(
                     rate(*damping),
                     *min_distance,
                     *look_at_target,
-                    *collision_avoidance,
                     delta,
                 );
+                // Only what stands still or is moved by a script. The view would jump with every loose thing.
+                let walls = QueryFilter::exclude_dynamic().exclude_sensors().exclude_collider(target).exclude_rigid_body(target);
+                limit_distance(&mut camera_transform, target_t.translation, *offset, *min_distance, *max_distance, |from, way, length| {
+                    let physics = physics.single().ok().filter(|_| *collision_avoidance)?;
+                    physics.cast_ray(from, way, length, true, walls).map(|(_, distance)| distance)
+                });
             }
         }
         GameCameraMode::FirstPerson { eye_height, .. } => {
@@ -944,6 +953,12 @@ fn game_camera_system(
         }
     }
 
+    let fov = match mode {
+        GameCameraMode::FirstPerson { fov, .. } => Some(fov),
+        _ => None,
+    };
+    view.set_fov(projection, fov);
+
     // Apply camera shake (additive offset)
     if camera_data.shake_intensity > 0.0 {
         let elapsed = time.elapsed_secs();
@@ -976,6 +991,8 @@ struct GameView {
     shown: Option<Shown>,
     /// The author's view from before Play, for Stop.
     before: Option<(Transform, Option<PanOrbitCamera>)>,
+    /// The author's field of view from before Play, in radians.
+    own_fov: Option<f32>,
 }
 
 impl GameView {
@@ -989,6 +1006,18 @@ impl GameView {
             orbit.enabled = false;
         }
         self.shown.replace(what) != Some(what)
+    }
+
+    /// Show the game with this vertical field of view in degrees, or with the author's own.
+    fn set_fov(&mut self, projection: Option<Mut<Projection>>, degrees: Option<f32>) {
+        let Some(mut projection) = projection else { return };
+        let Projection::Perspective(lens) = &*projection else { return };
+        let own = *self.own_fov.get_or_insert(lens.fov);
+        let fov = degrees.map_or(own, |degrees| degrees.clamp(1.0, 179.0).to_radians());
+        if lens.fov != fov {
+            let Projection::Perspective(lens) = &mut *projection else { return };
+            lens.fov = fov;
+        }
     }
 }
 
@@ -1018,14 +1047,15 @@ fn follow_player_without_camera(
     let target = followed
         .filter(|(_, components, _)| is_player(components))
         .or_else(|| players.iter().find(|(_, components, _)| is_player(components)));
-    let (Some((entity, _, player)), Ok((mut transform, orbit))) = (target, engine_camera.single_mut()) else {
+    let (Some((entity, _, player)), Ok((mut transform, orbit, projection))) = (target, engine_camera.single_mut()) else {
         return;
     };
     let is_first = view.show(Shown::Player(entity), &transform, orbit);
+    view.set_fov(projection, None);
     let player = Transform::from_translation(player.translation());
     // In place at once. A view that flies in from somewhere else hides the start of the game.
     let (damping, delta) = if is_first { (f32::INFINITY, 1.0) } else { (5.0, time.delta_secs()) };
-    update_third_person(&mut transform, &player, PLAYER_VIEW_OFFSET, damping, 2.0, true, true, delta);
+    update_third_person(&mut transform, &player, PLAYER_VIEW_OFFSET, damping, 2.0, true, delta);
 }
 
 /// After Stop, the author looks at the scene from where they did before Play.
@@ -1035,10 +1065,12 @@ fn give_back_editor_view(mode: Res<EngineMode>, mut view: ResMut<GameView>, mut 
     }
     // The next Play starts at its own place, and does not glide there from this one.
     view.shown = None;
-    let (Some((place, controls)), Ok((mut transform, orbit))) = (view.before.take(), engine_camera.single_mut()) else {
+    let (Some((place, controls)), Ok((mut transform, orbit, projection))) = (view.before.take(), engine_camera.single_mut()) else {
         return;
     };
     *transform = place;
+    view.set_fov(projection, None);
+    view.own_fov = None;
     if let (Some(controls), Some(mut orbit)) = (controls, orbit) {
         *orbit = controls;
     }
@@ -1065,7 +1097,6 @@ fn update_third_person(
     damping: f32,
     min_distance: f32,
     look_at_target: bool,
-    _collision_avoidance: bool,
     delta: f32,
 ) {
     // Desired position: target + local offset (rotated by target's rotation)
@@ -1087,6 +1118,35 @@ fn update_third_person(
     // Look at target
     if look_at_target {
         camera_transform.look_at(target_transform.translation, Vec3::Y);
+    }
+}
+
+/// What a camera has that nobody gave a maximum.
+const DEFAULT_MAX_DISTANCE: f32 = 10.0;
+/// Room between the camera and a wall, so that it does not look through the wall's edge.
+const WALL_GAP: f32 = 0.2;
+
+/// Bring the camera nearer on its line to the target, when it is too far away or behind a wall.
+/// On that line, it looks at the target as before.
+///
+/// `wall` says how far the first wall is from a point, in a direction, within a length.
+fn limit_distance(
+    camera_transform: &mut Transform,
+    target: Vec3,
+    offset: Vec3,
+    min_distance: f32,
+    max_distance: f32,
+    wall: impl FnOnce(Vec3, Vec3, f32) -> Option<f32>,
+) {
+    let Ok((way, distance)) = Dir3::new_and_length(camera_transform.translation - target) else { return };
+    // The inspector sets a distance and shows no maximum, so the default must not cut that distance.
+    let max = if max_distance == DEFAULT_MAX_DISTANCE { max_distance.max(offset.length()) } else { max_distance };
+    let free = distance.min(max);
+    // The ray starts a little away from the target, or one that stands on its origin would find its
+    // ground. What it finds is shorter by as much, which leaves the gap between camera and wall.
+    let nearest = wall(target + way * WALL_GAP, *way, free).map_or(free, |wall| free.min(wall.max(min_distance)));
+    if nearest < distance {
+        camera_transform.translation = target + way * nearest;
     }
 }
 
@@ -1765,7 +1825,6 @@ mod from_flat_tests {
             -3.0,
             0.0,
             true,
-            false,
             1.0 / 60.0,
         );
 
@@ -2363,6 +2422,7 @@ mod player_view_tests {
     use crate::core::camera::EditorCamera;
     use crate::core::game_components::{CharacterControllerData, GameComponentData, GameComponents};
     use crate::core::project_type::ProjectType;
+    use bevy_rapier3d::prelude::{Collider, GravityScale, NoUserData, RapierPhysicsPlugin, RigidBody, Sensor};
 
     fn character() -> GameComponents {
         GameComponents { components: vec![GameComponentData::CharacterController(CharacterControllerData::default())] }
@@ -2473,6 +2533,110 @@ mod player_view_tests {
         }
     }
 
+    /// A third person camera 5.4 units behind the player, and a wall between the two.
+    /// Returns the wall and the engine's camera.
+    fn behind_a_wall(settings: serde_json::Value, body: impl Bundle) -> (App, Entity, Entity) {
+        let (mut app, player, camera) = game();
+        app.add_plugins(RapierPhysicsPlugin::<NoUserData>::default());
+        app.finish();
+        app.cleanup();
+        // The player has a body of its own, and the ray starts in it.
+        app.world_mut().entity_mut(player).insert((EntityId("player".into()), RigidBody::KinematicPositionBased, Collider::ball(0.5)));
+        let wall = app.world_mut().spawn((Transform::from_xyz(3.0, 1.0, -1.0), Collider::cuboid(5.0, 5.0, 0.1), body)).id();
+        let holder = add_camera(&mut app, None, "thirdPersonFollow", Some("player"));
+        app.world_mut().get_mut::<GameCameraData>(holder).unwrap().mode =
+            GameCameraMode::from_flat("thirdPersonFollow", &settings).unwrap();
+        run(&mut app, 5);
+        (app, wall, camera)
+    }
+
+    #[test]
+    fn a_follow_camera_comes_in_front_of_a_wall_and_goes_back_when_the_way_is_free() {
+        let free = Vec3::new(3.0, 3.0, 1.0);
+        let player = Vec3::new(3.0, 1.0, -4.0);
+        let default = serde_json::json!({});
+
+        let (mut app, wall, camera) = behind_a_wall(default.clone(), RigidBody::Fixed);
+        let there = view(&app, camera);
+        assert!(there.translation.z < -1.1 && there.translation.z > -1.5, "in front of the wall: {}", there.translation);
+        assert!(there.forward().dot((player - there.translation).normalize()) > 0.999, "it looks at the player");
+        app.world_mut().despawn(wall);
+        run(&mut app, 2);
+        assert!(view(&app, camera).translation.z < 0.0, "it goes back smoothly");
+        run(&mut app, 300);
+        assert!(view(&app, camera).translation.distance(free) < 0.05);
+
+        // Switched off, or no wall.
+        for (app, _, camera) in [
+            behind_a_wall(serde_json::json!({ "collisionAvoidance": false }), RigidBody::Fixed),
+            behind_a_wall(default.clone(), (RigidBody::Fixed, Sensor)),
+            behind_a_wall(default, (RigidBody::Dynamic, GravityScale(0.0))),
+        ] {
+            assert!(view(&app, camera).translation.distance(free) < 0.05, "{}", view(&app, camera).translation);
+        }
+
+        // Not nearer than the minimum.
+        let (app, _, camera) = behind_a_wall(serde_json::json!({ "minDistance": 4.5 }), RigidBody::Fixed);
+        assert!((view(&app, camera).translation.distance(player) - 4.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_follow_camera_stays_within_its_maximum() {
+        let follow = |settings: serde_json::Value| {
+            let (mut app, player, camera) = game();
+            let holder = add_camera(&mut app, None, "thirdPersonFollow", None);
+            app.world_mut().get_mut::<GameCameraData>(holder).unwrap().mode =
+                GameCameraMode::from_flat("thirdPersonFollow", &settings).unwrap();
+            run(&mut app, 3);
+            let still = view(&app, camera).translation.distance(view(&app, player).translation);
+            app.world_mut().get_mut::<Transform>(player).unwrap().translation.x += 100.0;
+            run(&mut app, 2);
+            (still, view(&app, camera).translation.distance(view(&app, player).translation))
+        };
+        let is = |(still, away): (f32, f32), expected: (f32, f32)| {
+            assert!((still - expected.0).abs() < 0.05 && (away - expected.1).abs() < 0.05, "{still}, {away} is not {expected:?}");
+        };
+        is(follow(serde_json::json!({ "maxDistance": 3.0 })), (3.0, 3.0));
+        is(follow(serde_json::json!({})), (29.0_f32.sqrt(), 10.0));
+        // A distance beyond the default maximum, as the inspector sets it.
+        is(follow(serde_json::json!({ "offset": [0.0, 0.0, 20.0] })), (20.0, 20.0));
+    }
+
+    #[test]
+    fn a_first_person_camera_has_its_field_of_view_until_the_game_ends() {
+        let (mut app, _, camera) = game();
+        app.init_resource::<EngineMode>().add_systems(PostUpdate, give_back_editor_view);
+        app.insert_resource(EngineMode::Play);
+        app.world_mut().entity_mut(camera).insert(Projection::from(PerspectiveProjection { fov: 0.5, ..default() }));
+        let degrees = |app: &App| match app.world().get::<Projection>(camera).unwrap() {
+            Projection::Perspective(lens) => lens.fov.to_degrees(),
+            _ => unreachable!(),
+        };
+        let own = 0.5_f32.to_degrees();
+        let holder = add_camera(&mut app, None, "firstPerson", None);
+        run(&mut app, 2);
+        assert!((degrees(&app) - 75.0).abs() < 0.01);
+
+        // Another mode, and the view without a camera, have the author's own.
+        app.world_mut().get_mut::<GameCameraData>(holder).unwrap().mode =
+            GameCameraMode::from_flat("topDown", &serde_json::json!({})).unwrap();
+        run(&mut app, 1);
+        assert!((degrees(&app) - own).abs() < 0.01);
+        app.world_mut().get_mut::<GameCameraData>(holder).unwrap().mode =
+            GameCameraMode::from_flat("firstPerson", &serde_json::json!({ "fov": 100.0 })).unwrap();
+        run(&mut app, 1);
+        assert!((degrees(&app) - 100.0).abs() < 0.01);
+        app.world_mut().entity_mut(holder).remove::<ActiveGameCamera>();
+        run(&mut app, 1);
+        assert!((degrees(&app) - own).abs() < 0.01);
+
+        app.world_mut().entity_mut(holder).insert(ActiveGameCamera);
+        run(&mut app, 1);
+        app.insert_resource(EngineMode::Edit);
+        run(&mut app, 1);
+        assert!((degrees(&app) - own).abs() < 0.01, "Stop gives it back");
+    }
+
     #[test]
     fn a_camera_without_a_target_shows_the_player() {
         for on_player in [false, true] {
@@ -2523,7 +2687,7 @@ mod player_view_tests {
             panic!("the default mode follows");
         };
         let mut camera = Transform::default();
-        update_third_person(&mut camera, &Transform::default(), offset, damping, min_distance, true, true, 1.0);
+        update_third_person(&mut camera, &Transform::default(), offset, damping, min_distance, true, 1.0);
         assert!(camera.right().dot(Vec3::X) > 0.99);
     }
 }
