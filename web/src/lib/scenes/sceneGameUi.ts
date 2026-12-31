@@ -15,11 +15,11 @@
  * from anyone, and the renderers assume that every field has its declared type.
  */
 
-import { DEFAULT_WIDGET_STYLE, getWidgetDefaults } from '@/components/editor/ui-builder/widgetDefaults';
+import { DEFAULT_WIDGET_STYLE, getWidgetDefaults, THEME_DEFAULTS } from '@/components/editor/ui-builder/widgetDefaults';
 import { normalizeConstraints } from '@/components/editor/ui-builder/widgetRenderer';
 import { nestsDeeperThan } from '@/lib/utils/nesting';
 import type {
-  GameUIData, UIScreen, UITheme, UIWidget, UIWidgetBase, WidgetType,
+  GameUIData, UIScreen, UIWidget, UIWidgetBase, WidgetType,
 } from '@/stores/uiBuilderTypes';
 import { GAME_UI_SCENE_KEY } from './sceneSetKeys';
 import { showSceneMessage, withdrawSceneMessage } from './sceneMessages';
@@ -52,16 +52,6 @@ const SCREEN_DEFAULTS = {
   backgroundColor: 'transparent',
   blockInput: false,
 } satisfies Omit<UIScreen, 'id' | 'widgets' | 'showOnKey' | 'sceneIds'>;
-
-const THEME_DEFAULTS: UITheme = {
-  primaryColor: '#3b82f6',
-  secondaryColor: '#1f2937',
-  backgroundColor: '#111827',
-  textColor: '#ffffff',
-  fontFamily: 'system-ui',
-  fontSize: 16,
-  borderRadius: 4,
-};
 
 /**
  * `value` with each field that has a default repaired: a missing field, or one of

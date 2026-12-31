@@ -15,6 +15,9 @@ import {
   type UITheme,
   type DataBinding,
 } from '../uiBuilderStore';
+import { THEME_DEFAULTS } from '@/components/editor/ui-builder/widgetDefaults';
+import { invokeHandler } from '@/lib/chat/handlers/__tests__/handlerTestUtils';
+import { uiBuilderHandlers } from '@/lib/chat/handlers/uiBuilderHandlers';
 
 describe('uiBuilderStore', () => {
   beforeEach(() => {
@@ -573,6 +576,24 @@ describe('uiBuilderStore', () => {
 
       // Button should get secondary color as background
       expect(buttonWidget.style.backgroundColor).toBe('#10b981');
+    });
+
+    it('changes only what the assistant names, in the theme and on the widgets', async () => {
+      const { createScreen, addWidget, updateWidgetStyle } = useUIBuilderStore.getState();
+      const screenId = createScreen('Test');
+      const buttonId = addWidget(screenId, 'button');
+      updateWidgetStyle(screenId, buttonId, { fontSize: 32, backgroundColor: '#123456' });
+      const before = useUIBuilderStore.getState().screens[0].widgets[0].style;
+      const setTheme = (args: Record<string, unknown>) =>
+        invokeHandler(uiBuilderHandlers, 'set_ui_theme', args);
+
+      await setTheme({ textColor: '#ff0000' });
+      expect(useUIBuilderStore.getState().screens[0].widgets[0].style).toEqual({ ...before, color: '#ff0000' });
+
+      await setTheme({ fontFamily: 'serif' });
+      const { screens, globalTheme } = useUIBuilderStore.getState();
+      expect(screens[0].widgets[0].style).toEqual({ ...before, color: '#ff0000', fontFamily: 'serif' });
+      expect(globalTheme).toEqual({ ...THEME_DEFAULTS, textColor: '#ff0000', fontFamily: 'serif' });
     });
   });
 
