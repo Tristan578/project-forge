@@ -3,6 +3,8 @@
  *
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { EditModeInspector } from '../EditModeInspector';
@@ -24,16 +26,12 @@ describe('EditModeInspector', () => {
   const mockSetSelectionMode = vi.fn();
   const mockPerformMeshOperation = vi.fn();
   const mockRecalcNormals = vi.fn();
-  const mockToggleWireframe = vi.fn();
-  const mockToggleXray = vi.fn();
 
   function setupStore({
     editModeActive = false,
     editModeEntityId = null as string | null,
     selectionMode = 'vertex' as string,
     selectedIndices = [] as number[],
-    wireframeVisible = false,
-    xrayMode = false,
     vertexCount = 8,
     edgeCount = 12,
     faceCount = 6,
@@ -43,8 +41,6 @@ describe('EditModeInspector', () => {
       editModeEntityId,
       selectionMode,
       selectedIndices,
-      wireframeVisible,
-      xrayMode,
       vertexCount,
       edgeCount,
       faceCount,
@@ -52,8 +48,6 @@ describe('EditModeInspector', () => {
       setSelectionMode: mockSetSelectionMode,
       performMeshOperation: mockPerformMeshOperation,
       recalcNormals: mockRecalcNormals,
-      toggleWireframe: mockToggleWireframe,
-      toggleXray: mockToggleXray,
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector?: any) =>
@@ -130,9 +124,7 @@ describe('EditModeInspector', () => {
     setupStore({ editModeActive: true, editModeEntityId: 'entity-1' });
     render(<EditModeInspector />);
     expect(screen.getByText('Extrude').textContent).toBe('Extrude');
-    expect(screen.getByText('Inset').textContent).toBe('Inset');
     expect(screen.getByText('Subdivide').textContent).toBe('Subdivide');
-    expect(screen.getByText('Delete Selected').textContent).toBe('Delete Selected');
   });
 
   it('Extrude button is disabled when no indices selected', () => {
@@ -156,18 +148,15 @@ describe('EditModeInspector', () => {
     expect(mockPerformMeshOperation).toHaveBeenCalledWith('subdivide', expect.objectContaining({ level: 1 }));
   });
 
-  it('renders Wireframe and X-Ray display buttons', () => {
-    setupStore({ editModeActive: true, editModeEntityId: 'entity-1' });
+  it('offers the mesh operations that the engine has, and no others', () => {
+    const rust = readFileSync(join(process.cwd(), '../engine/src/core/commands/edit_mode.rs'), 'utf8');
+    const inEngine = [...rust.match(/const MESH_OPERATIONS: &\[&str\] = &\[([^\]]+)\]/)![1].matchAll(/"(\w+)"/g)].map(([, name]) => name);
+    setupStore({ editModeActive: true, editModeEntityId: 'entity-1', selectionMode: 'face', selectedIndices: [0] });
     render(<EditModeInspector />);
-    expect(screen.getByText('Wireframe').textContent).toBe('Wireframe');
-    expect(screen.getByText('X-Ray').textContent).toBe('X-Ray');
-  });
-
-  it('calls toggleWireframe when Wireframe clicked', () => {
-    setupStore({ editModeActive: true, editModeEntityId: 'entity-1' });
-    render(<EditModeInspector />);
-    fireEvent.click(screen.getByText('Wireframe'));
-    expect(mockToggleWireframe).toHaveBeenCalled();
+    const buttons = screen.getAllByRole('button');
+    for (const button of buttons.filter(({ textContent }) => !/^(Select|Invert)/.test(textContent))) fireEvent.click(button);
+    expect(mockPerformMeshOperation.mock.calls.map(([operation]) => operation)).toEqual(inEngine);
+    expect(buttons.map((button) => button.textContent)).not.toEqual(expect.arrayContaining([expect.stringMatching(/Wireframe|X-Ray/)]));
   });
 
   it('renders Smooth and Flat normals buttons', () => {

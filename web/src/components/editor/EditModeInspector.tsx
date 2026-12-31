@@ -14,8 +14,6 @@ export function EditModeInspector() {
   const editModeEntityId = useEditorStore((s) => s.editModeEntityId);
   const selectionMode = useEditorStore((s) => s.selectionMode);
   const selectedIndices = useEditorStore((s) => s.selectedIndices);
-  const wireframeVisible = useEditorStore((s) => s.wireframeVisible);
-  const xrayMode = useEditorStore((s) => s.xrayMode);
   const vertexCount = useEditorStore((s) => s.vertexCount);
   const edgeCount = useEditorStore((s) => s.edgeCount);
   const faceCount = useEditorStore((s) => s.faceCount);
@@ -26,11 +24,8 @@ export function EditModeInspector() {
   const setSelectionMode = useEditorStore((s) => s.setSelectionMode);
   const performMeshOperation = useEditorStore((s) => s.performMeshOperation);
   const recalcNormals = useEditorStore((s) => s.recalcNormals);
-  const toggleWireframe = useEditorStore((s) => s.toggleWireframe);
-  const toggleXray = useEditorStore((s) => s.toggleXray);
 
   const [extrudeDistance, setExtrudeDistance] = useState(1.0);
-  const [insetAmount, setInsetAmount] = useState(0.1);
   const [subdivideLevel, setSubdivideLevel] = useState(1);
 
   if (!editModeActive || !editModeEntityId) {
@@ -58,26 +53,10 @@ export function EditModeInspector() {
     });
   };
 
-  const handleInset = () => {
-    if (selectedIndices.length === 0) return;
-    performMeshOperation('inset', {
-      indices: selectedIndices,
-      amount: insetAmount,
-    });
-  };
-
   const handleSubdivide = () => {
     performMeshOperation('subdivide', {
       indices: selectedIndices,
       level: subdivideLevel,
-    });
-  };
-
-  const handleDelete = () => {
-    if (selectedIndices.length === 0) return;
-    performMeshOperation('delete', {
-      indices: selectedIndices,
-      mode: selectionMode,
     });
   };
 
@@ -204,28 +183,6 @@ export function EditModeInspector() {
           <div className="text-right text-xs text-zinc-400">Distance: {extrudeDistance.toFixed(1)}</div>
         </div>
 
-        {/* Inset */}
-        <div className="space-y-1">
-          <button
-            onClick={handleInset}
-            disabled={selectedIndices.length === 0 || selectionMode !== 'face'}
-            className="h-8 w-full rounded bg-blue-600 text-xs text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Inset
-          </button>
-          <input
-            type="range"
-            aria-label="Inset amount"
-            min="0.01"
-            max="1"
-            step="0.01"
-            value={insetAmount}
-            onChange={(e) => setInsetAmount(parseFloat(e.target.value))}
-            className="w-full"
-          />
-          <div className="text-right text-xs text-zinc-400">Amount: {insetAmount.toFixed(2)}</div>
-        </div>
-
         {/* Subdivide */}
         <div className="space-y-1">
           <button
@@ -245,42 +202,6 @@ export function EditModeInspector() {
             className="w-full"
           />
           <div className="text-right text-xs text-zinc-400">Level: {subdivideLevel}</div>
-        </div>
-
-        {/* Delete */}
-        <button
-          onClick={handleDelete}
-          disabled={selectedIndices.length === 0}
-          className="h-8 w-full rounded bg-red-600 text-xs text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Delete Selected
-        </button>
-      </div>
-
-      {/* Display Options */}
-      <div className="space-y-2 border-t border-zinc-800 pt-2">
-        <label className="block text-xs font-medium text-zinc-400">Display</label>
-        <div className="flex gap-2">
-          <button
-            onClick={toggleWireframe}
-            className={`h-8 flex-1 rounded text-xs ${
-              wireframeVisible
-                ? 'bg-blue-600 text-white'
-                : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
-            }`}
-          >
-            Wireframe
-          </button>
-          <button
-            onClick={toggleXray}
-            className={`h-8 flex-1 rounded text-xs ${
-              xrayMode
-                ? 'bg-blue-600 text-white'
-                : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
-            }`}
-          >
-            X-Ray
-          </button>
         </div>
       </div>
 
