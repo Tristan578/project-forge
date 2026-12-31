@@ -3,6 +3,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { Save, Loader2, Play, Trash2, Plus, CheckCircle } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
+import { useApplyScript } from '@/hooks/useApplyScript';
 import {
   analyzeSaveNeeds,
   validateSaveSystemConfig,
@@ -74,6 +75,8 @@ export function SaveSystemPanel() {
   const sceneGraph = useEditorStore((s) => s.sceneGraph);
   const allGameComponents = useEditorStore((s) => s.allGameComponents);
   const primaryId = useEditorStore((s) => s.primaryId);
+
+  const { applyScript, ConfirmDialogPortal } = useApplyScript();
 
   // Local state
   const [detectedFields, setDetectedFields] = useState<PersistedField[]>([]);
@@ -167,19 +170,20 @@ export function SaveSystemPanel() {
   // -- Apply to project: attach script to selected entity, or copy to clipboard --
   const handleApply = useCallback(() => {
     if (!generatedSystem) return;
-    const { primaryId, setScript } = useEditorStore.getState();
+    const { primaryId } = useEditorStore.getState();
     if (primaryId) {
-      setScript(primaryId, generatedSystem.script, true);
+      void applyScript(primaryId, generatedSystem.script);
     } else {
       // No entity selected — fall back to clipboard copy
       navigator.clipboard.writeText(generatedSystem.script).catch(() => {
         // Clipboard API may not be available; silent fail
       });
     }
-  }, [generatedSystem]);
+  }, [generatedSystem, applyScript]);
 
   return (
     <div className="flex flex-col h-full overflow-y-auto text-sm text-zinc-200">
+      <ConfirmDialogPortal />
       {/* Header */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-zinc-700">
         <Save size={16} className="text-blue-400" />
