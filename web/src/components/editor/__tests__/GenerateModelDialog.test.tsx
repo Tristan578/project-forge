@@ -96,14 +96,14 @@ describe('GenerateModelDialog', () => {
 
   it('renders Quality options', () => {
     render(<GenerateModelDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByText('Standard (100 tokens)')).toBeInTheDocument();
-    expect(screen.getByText('High (200 tokens)')).toBeInTheDocument();
+    expect(screen.getByText('Standard, about 30K triangles (100 tokens)')).toBeInTheDocument();
+    expect(screen.getByText('High, about 50K triangles (200 tokens)')).toBeInTheDocument();
   });
 
-  it('renders Poly Budget options', () => {
+  // The number of triangles comes with the quality. A second choice for it was sent and never read.
+  it('offers no choice that the route does not read', () => {
     render(<GenerateModelDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByText('10K (Mobile-friendly)')).toBeInTheDocument();
-    expect(screen.getByText('30K (Standard)')).toBeInTheDocument();
+    expect(screen.getAllByRole('combobox').map((select) => select.id.replace(/^.*?-/, ''))).toEqual(['art-style', 'quality']);
   });
 
   it('renders token cost display', () => {
@@ -177,6 +177,9 @@ describe('GenerateModelDialog', () => {
     fireEvent.click(screen.getByText('Generate'));
     await vi.waitFor(() => expect(mockOnClose).toHaveBeenCalled());
 
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toEqual({
+      prompt: 'Two moons over a wide sea', mode: 'text-to-3d', quality: 'standard', artStyle: 'realistic',
+    });
     expect(Object.values(useGenerationStore.getState().jobs)).toEqual([expect.objectContaining({
       jobId: 'meshy-1',
       type: 'model',
