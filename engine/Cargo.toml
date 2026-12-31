@@ -35,6 +35,8 @@ features = [
     "bevy_sprite_render",
     "bevy_asset",
     "bevy_gizmos",
+    # Draws the lines of `Gizmos` and `Gizmo`. Without it they are collected and never shown.
+    "bevy_gizmos_render",
     "bevy_log",
     "bevy_post_process",
     "bevy_anti_alias",

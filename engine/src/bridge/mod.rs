@@ -1003,6 +1003,7 @@ impl Plugin for SelectionPlugin {
                     edit_mode::enter_edit_mode,
                     edit_mode::apply_edit_mode_requests,
                     edit_mode::emit_edit_mode_selection,
+                    core::mesh_selection::show_selection,
                 ).chain())
                 .add_systems(Update, (
                     // Chained: the create inserts the clip through deferred
