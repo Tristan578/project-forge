@@ -47,7 +47,7 @@ const SELECTION_MODES: &[&str] = &["vertex", "edge", "face"];
 /// Same failure as `SELECTION_MODES`, one step worse: the bridge's `_` arm logs
 /// `Unknown mesh operation` at warn level and drops the request, which never
 /// reaches the caller. Callers currently ask for `inset`, `bevel`, `loop_cut`
-/// and `delete` (web/src/components/editor/EditModeInspector.tsx and
+/// and `delete` (web/src/hooks/useEditModeShortcuts.ts and
 /// web/src/lib/chat/handlers/editModeHandlers.ts); none are implemented, and all
 /// four have been reporting success. They now report failure, which is what they
 /// have always been doing.

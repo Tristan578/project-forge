@@ -22,8 +22,6 @@ describe('editModeSlice', () => {
       expect(store.getState().editModeEntityId).toBeNull();
       expect(store.getState().selectionMode).toBe('face');
       expect(store.getState().selectedIndices).toEqual([]);
-      expect(store.getState().wireframeVisible).toBe(true);
-      expect(store.getState().xrayMode).toBe(false);
     });
   });
 
@@ -111,26 +109,6 @@ describe('editModeSlice', () => {
       store.getState().recalcNormals(true);
 
       expect(mockDispatch).toHaveBeenCalledWith('recalc_normals', { entityId: 'mesh-1', smooth: true });
-    });
-  });
-
-  describe('toggleWireframe / toggleXray', () => {
-    it('should toggle wireframe off', () => {
-      expect(store.getState().wireframeVisible).toBe(true);
-      store.getState().toggleWireframe();
-      expect(store.getState().wireframeVisible).toBe(false);
-    });
-
-    it('should toggle wireframe back on', () => {
-      store.getState().toggleWireframe();
-      store.getState().toggleWireframe();
-      expect(store.getState().wireframeVisible).toBe(true);
-    });
-
-    it('should toggle xray on', () => {
-      expect(store.getState().xrayMode).toBe(false);
-      store.getState().toggleXray();
-      expect(store.getState().xrayMode).toBe(true);
     });
   });
 

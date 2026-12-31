@@ -14,8 +14,6 @@ export interface EditModeState {
   editModeEntityId: string | null;
   selectionMode: SelectionMode;
   selectedIndices: number[];
-  wireframeVisible: boolean;
-  xrayMode: boolean;
   vertexCount: number;
   edgeCount: number;
   faceCount: number;
@@ -30,8 +28,6 @@ export interface EditModeActions {
   performMeshOperation: (operation: string, params: Record<string, unknown>) => DispatchResult;
   recalcNormals: (smooth: boolean) => DispatchResult;
   setEditModeState: (state: Partial<EditModeState>) => void;
-  toggleWireframe: () => void;
-  toggleXray: () => void;
 }
 
 export type EditModeSlice = EditModeState & EditModeActions;
@@ -57,8 +53,6 @@ export const createEditModeSlice: StateCreator<EditModeSlice, [], [], EditModeSl
   editModeEntityId: null,
   selectionMode: 'face',
   selectedIndices: [],
-  wireframeVisible: true,
-  xrayMode: false,
   vertexCount: 0,
   edgeCount: 0,
   faceCount: 0,
@@ -108,14 +102,4 @@ export const createEditModeSlice: StateCreator<EditModeSlice, [], [], EditModeSl
   },
 
   setEditModeState: (state) => set(state),
-
-  toggleWireframe: () => {
-    const prev = get().wireframeVisible;
-    set({ wireframeVisible: !prev });
-  },
-
-  toggleXray: () => {
-    const prev = get().xrayMode;
-    set({ xrayMode: !prev });
-  },
 });
