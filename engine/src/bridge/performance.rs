@@ -52,7 +52,7 @@ pub fn apply_lod_commands(
     mut pending: ResMut<PendingCommands>,
     mut backend: ResMut<SimplificationBackend>,
     mut query: Query<(Entity, &EntityId, Option<&mut LodData>)>,
-    mesh_query: Query<&Mesh3d>,
+    mut mesh_query: Query<(&mut Mesh3d, Option<&LodMeshes>)>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     // Process set_simplification_backend requests
@@ -69,18 +69,18 @@ pub fn apply_lod_commands(
         let found = query.iter_mut()
             .find(|(_e, eid, _)| eid.0 == request.entity_id)
             .map(|(entity, _eid, lod_data)| {
-                let ratios = if let Some(ref lod) = lod_data {
-                    lod.lod_ratios
+                let (ratios, current) = if let Some(ref lod) = lod_data {
+                    (lod.lod_ratios, lod.current_lod)
                 } else {
-                    [0.5, 0.25, 0.1]
+                    ([0.5, 0.25, 0.1], 0)
                 };
-                (entity, ratios)
+                (entity, ratios, current)
             });
 
-        if let Some((entity, ratios)) = found {
+        if let Some((entity, ratios, current)) = found {
             // Get mesh handle from entity
-            if let Ok(mesh3d) = mesh_query.get(entity) {
-                let mesh_handle = mesh3d.0.clone();
+            if let Ok((mut mesh3d, existing)) = mesh_query.get_mut(entity) {
+                let mesh_handle = LodMeshes::original(existing, &mesh3d.0);
                 // Clone the original mesh to avoid borrow conflicts when adding new meshes
                 let original_mesh_clone = meshes.get(&mesh_handle).cloned();
                 if let Some(original_mesh) = original_mesh_clone {
@@ -94,6 +94,11 @@ pub fn apply_lod_commands(
                         lod_meshes.levels[i + 1] = Some(handle);
                     }
 
+                    // `update_lod_levels` swaps only when the level changes. Until then the object
+                    // would show a reduced mesh of before, which is in no level any more.
+                    if let Some(shown) = lod_meshes.levels.get(current as usize).cloned().flatten() {
+                        mesh3d.0 = shown;
+                    }
                     commands.entity(entity).insert(lod_meshes);
 
                     // Also ensure LodData is set

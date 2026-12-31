@@ -1130,6 +1130,15 @@ fn detail_levels_are_made_from_the_settings_of_the_same_frame() {
     assert!(!bridge_system_body("performance.rs", "apply_lod_commands").contains("set_lod_requests"));
 }
 
+/// "Generate LOD Meshes" can be pressed far away, where the object shows a reduced mesh.
+#[test]
+fn detail_levels_are_made_from_the_original_and_not_from_the_mesh_that_shows() {
+    let body = bridge_system_body("performance.rs", "apply_lod_commands");
+    assert!(body.contains("letmesh_handle=LodMeshes::original(existing,&mesh3d.0);"));
+    // The mesh that shows is of the levels before, so it has to change with them.
+    assert!(body.contains("mesh3d.0=shown;"));
+}
+
 /// Without it, the steps of a running game stay in the history after Stop (#10608).
 #[test]
 fn the_history_follows_the_engine_mode() {
