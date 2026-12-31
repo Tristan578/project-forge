@@ -413,19 +413,20 @@ function applyColorblindFilter(mode: ColorblindType | null, strength: number): v
   canvas.style.filter = `saturate(${sat}) hue-rotate(${hue}deg)`;
 }
 
-function dispatchInputRemappings(remappings: AccessibilityProfile['inputRemapping']['remappings'], enabled: boolean): void {
+/**
+ * Send the remappings that the project has no binding for, and return their actions.
+ *
+ * Auto-Generate copies the creator's own bindings into the profile. Those are in
+ * the engine already, for every player and with their axes, and the engine has no
+ * defaults behind them. So they are neither sent nor, later, removed.
+ */
+function applyInputRemappings(remappings: AccessibilityProfile['inputRemapping']['remappings']): Set<string> {
   const dispatch = getCommandDispatcher();
-  if (!dispatch) return;
+  if (!dispatch) return new Set();
 
-  if (!enabled) {
-    // Clear any previously-applied custom bindings so the engine reverts to defaults
-    for (const remap of remappings) {
-      dispatch('remove_input_binding', { actionName: remap.action });
-    }
-    return;
-  }
-
-  for (const remap of remappings) {
+  const authored = new Set(useEditorStore.getState().inputBindings.map((b) => b.actionName));
+  const added = remappings.filter((remap) => !authored.has(remap.action));
+  for (const remap of added) {
     const sources = [remap.primaryKey, ...remap.alternativeKeys].filter(Boolean);
     dispatch('set_input_binding', {
       actionName: remap.action,
@@ -433,6 +434,7 @@ function dispatchInputRemappings(remappings: AccessibilityProfile['inputRemappin
       sources,
     });
   }
+  return new Set(added.map((remap) => remap.action));
 }
 
 // ---------------------------------------------------------------------------
@@ -471,12 +473,10 @@ export function AccessibilityPanel() {
   const irRemappings = profile.inputRemapping.remappings;
   const prevAppliedActionsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    dispatchInputRemappings(irRemappings, irEnabled);
-    const currentActions = new Set(irRemappings.map((r) => r.action));
-    prevAppliedActionsRef.current = irEnabled ? currentActions : new Set();
+    prevAppliedActionsRef.current = irEnabled ? applyInputRemappings(irRemappings) : new Set();
 
     return () => {
-      // Remove all previously-applied bindings so engine reverts to defaults.
+      // Remove the bindings that this panel added, and only those.
       // Uses the ref (not the closure) to ensure stale bindings from prior
       // profile regenerations are always cleaned up (#8307).
       const d = getCommandDispatcher();
