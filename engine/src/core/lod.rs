@@ -63,6 +63,17 @@ impl Default for LodMeshes {
     }
 }
 
+impl LodMeshes {
+    /// The mesh to simplify for an object that shows `shown`: from far away that is one of its
+    /// own reduced meshes, and the original is level 0. Any other mesh is a new original.
+    pub fn original(existing: Option<&Self>, shown: &Handle<Mesh>) -> Handle<Mesh> {
+        existing
+            .filter(|made| made.levels.iter().flatten().any(|level| level == shown))
+            .and_then(|made| made.levels[0].clone())
+            .unwrap_or_else(|| shown.clone())
+    }
+}
+
 /// Bevy resource that holds the active mesh simplification backend.
 ///
 /// Defaults to `QemSimplifier` (attribute-preserving QEM). Can be switched to
@@ -112,4 +123,23 @@ pub struct PerformanceMetrics {
     pub mesh_memory_bytes: u64,
     /// Frame counter for throttling metrics collection.
     pub frame_counter: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detail_levels_are_made_from_the_original_at_any_distance() {
+        let mut meshes = Assets::<Mesh>::default();
+        let [original, near, far, other] = [1.0, 2.0, 3.0, 4.0].map(|size| meshes.add(Cuboid::from_length(size)));
+        let made = LodMeshes { levels: [Some(original.clone()), Some(near.clone()), None, Some(far.clone())] };
+
+        for shown in [&original, &near, &far] {
+            assert_eq!(LodMeshes::original(Some(&made), shown), original);
+        }
+        // Its mesh was replaced since, or it has no levels yet.
+        assert_eq!(LodMeshes::original(Some(&made), &other), other);
+        assert_eq!(LodMeshes::original(None, &near), near);
+    }
 }
