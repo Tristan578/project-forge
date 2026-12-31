@@ -18,14 +18,6 @@ interface GenerateModelDialogProps {
 
 type ArtStyle = 'realistic' | 'cartoon' | 'low-poly' | 'pbr';
 type Quality = 'standard' | 'high';
-type PolyBudget = '10k' | '30k' | '50k' | '100k';
-
-const POLY_BUDGET_LABELS: Record<PolyBudget, string> = {
-  '10k': '10K (Mobile-friendly)',
-  '30k': '30K (Standard)',
-  '50k': '50K (High detail)',
-  '100k': '100K (Maximum detail)',
-};
 
 export function GenerateModelDialog({ isOpen, onClose }: GenerateModelDialogProps) {
   // useId, not literal ids: the panel can mount more than once, and a
@@ -35,7 +27,6 @@ export function GenerateModelDialog({ isOpen, onClose }: GenerateModelDialogProp
   const [prompt, setPrompt] = useState('');
   const [artStyle, setArtStyle] = useState<ArtStyle>('realistic');
   const [quality, setQuality] = useState<Quality>('standard');
-  const [polyBudget, setPolyBudget] = useState<PolyBudget>('30k');
   const [negativePrompt, setNegativePrompt] = useState('');
   const { execute, cancel, isLoading: isSubmitting } = useAIGeneration({
     onError: (msg) => toast.error(msg),
@@ -77,7 +68,6 @@ export function GenerateModelDialog({ isOpen, onClose }: GenerateModelDialogProp
           quality,
           artStyle,
           negativePrompt: negativePrompt.trim() || undefined,
-          polyBudget,
         }),
         signal,
       });
@@ -107,7 +97,7 @@ export function GenerateModelDialog({ isOpen, onClose }: GenerateModelDialogProp
       setPrompt('');
       setNegativePrompt('');
     }
-  }, [canSubmit, execute, prompt, quality, artStyle, negativePrompt, polyBudget, onClose]);
+  }, [canSubmit, execute, prompt, quality, artStyle, negativePrompt, onClose]);
 
   if (!isOpen) return null;
 
@@ -181,24 +171,8 @@ export function GenerateModelDialog({ isOpen, onClose }: GenerateModelDialogProp
               disabled={isSubmitting || gate.blocked}
               className="w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:border-blue-500 disabled:opacity-50"
             >
-              <option value="standard">Standard (100 tokens)</option>
-              <option value="high">High (200 tokens)</option>
-            </select>
-          </div>
-
-          {/* Poly Budget */}
-          <div>
-            <label htmlFor={fieldId('poly-budget')} className="mb-1 block text-xs font-medium text-zinc-300">Poly Budget</label>
-            <select
-              id={fieldId('poly-budget')}
-              value={polyBudget}
-              onChange={(e) => setPolyBudget(e.target.value as PolyBudget)}
-              disabled={isSubmitting || gate.blocked}
-              className="w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 outline-none focus:border-blue-500 disabled:opacity-50"
-            >
-              {(Object.entries(POLY_BUDGET_LABELS) as [PolyBudget, string][]).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
+              <option value="standard">Standard, about 30K triangles (100 tokens)</option>
+              <option value="high">High, about 50K triangles (200 tokens)</option>
             </select>
           </div>
 

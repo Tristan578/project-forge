@@ -28,7 +28,7 @@ Generates a textured 3D mesh from a text description. Powered by Meshy.
 |---|---|
 | Prompt | Description of the 3D object you want (3-500 characters) |
 | Art Style | Realistic, Cartoon, Low-poly, or PBR |
-| Quality | Standard (100 tokens) or High (200 tokens) |
+| Quality | Standard (about 30K triangles, 100 tokens) or High (about 50K triangles, 200 tokens) |
 | Negative Prompt | Things to exclude from the generation |
 
 Example prompts: "a weathered stone castle tower", "cute cartoon mushroom character", "sci-fi drone with glowing engines"
