@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { ExecutionResult, ToolHandler } from './types';
 import { zEntityId, parseArgs } from './types';
 import { usePerformanceStore } from '@/stores/performanceStore';
+import { askEngine } from '@/lib/engine/engineAnswers';
 import {
   cancelPerformanceCapture,
   comparePerformanceReports,
@@ -89,7 +90,15 @@ export const performanceHandlers: Record<string, ToolHandler> = {
   },
 
   get_performance_stats: async (_args, ctx) => {
-    ctx.dispatchCommand('get_performance_stats', {});
+    // The answer comes with a later frame, and is in the store once this wait is over.
+    const answered = await askEngine(
+      () => ctx.dispatchCommand('get_performance_stats', {})?.success !== false,
+      (type) => (type === 'PERFORMANCE_STATS' ? true : undefined),
+      'stop',
+    );
+    if (!answered) {
+      return { success: false, error: 'The engine did not send its numbers. It draws nothing while the tab of the editor is hidden.' };
+    }
     const stats = usePerformanceStore.getState().stats;
 
     return {

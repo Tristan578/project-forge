@@ -7,6 +7,7 @@ import { createMockStore } from './handlerTestUtils';
 import { scriptLibraryHandlers } from '../scriptLibraryHandlers';
 import { uiBuilderHandlers } from '../uiBuilderHandlers';
 import { performanceHandlers } from '../performanceHandlers';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 
 // ---------------------------------------------------------------------------
 // scriptLibraryStore mock (dynamic import in handlers)
@@ -171,7 +172,8 @@ async function invokePerf(
   name: string,
   args: Record<string, unknown> = {},
 ) {
-  const dispatchCommand = vi.fn();
+  // The engine answers. Tools that do not wait for it take no notice.
+  const dispatchCommand = vi.fn(() => { offerEngineAnswer('PERFORMANCE_STATS', {}); });
   const store = createMockStore();
   const result = await performanceHandlers[name](args, {
     store,

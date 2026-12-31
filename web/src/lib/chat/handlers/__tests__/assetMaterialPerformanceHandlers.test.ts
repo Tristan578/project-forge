@@ -17,6 +17,7 @@ import { invokeHandler, createMockStore } from './handlerTestUtils';
 import { assetHandlers } from '../assetHandlers';
 import { materialHandlers } from '../materialHandlers';
 import { performanceHandlers } from '../performanceHandlers';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { RAW_BASE64_REFUSAL } from '@/lib/engine/textureFormatGuard';
 import type { ToolCallContext } from '../types';
 
@@ -542,7 +543,7 @@ describe('performanceHandlers — set_performance_budget', () => {
 describe('performanceHandlers — get_performance_stats', () => {
   it('dispatches get_performance_stats command', async () => {
     const store = createMockStore();
-    const dispatchCommand = vi.fn();
+    const dispatchCommand = vi.fn(() => { offerEngineAnswer('PERFORMANCE_STATS', {}); });
     const result = await performanceHandlers['get_performance_stats'](
       {},
       { store, dispatchCommand } as ToolCallContext
@@ -553,7 +554,7 @@ describe('performanceHandlers — get_performance_stats', () => {
 
   it('returns stats from performanceStore', async () => {
     const store = createMockStore();
-    const dispatchCommand = vi.fn();
+    const dispatchCommand = vi.fn(() => { offerEngineAnswer('PERFORMANCE_STATS', {}); });
     const result = await performanceHandlers['get_performance_stats'](
       {},
       { store, dispatchCommand } as ToolCallContext

@@ -22,9 +22,9 @@ export function handlePerformanceEvent(
         wasmHeapBytes: number;
         meshMemoryBytes: number;
       };
+      // Without `fps` and `frameTimeMs`, which are those of one single frame. The profiler
+      // measures both over a whole second (`PerformanceProfiler.tsx`).
       usePerformanceStore.getState().updateStats({
-        fps: payload.fps,
-        frameTime: payload.frameTimeMs,
         entityCount: payload.entityCount,
         triangleCount: payload.triangleCount,
         drawCalls: payload.drawCallEstimate,

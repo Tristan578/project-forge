@@ -317,24 +317,21 @@ export const usePerformanceStore = create<PerformanceState>((set) => ({
   updateStats: (newStats) =>
     set((state) => {
       const updatedStats = { ...state.stats, ...newStats };
-      const newHistory = [...state.history, updatedStats].slice(-60);
+      // One entry for each measured frame rate, whatever else is reported in between.
+      const newHistory = newStats.fps === undefined ? state.history : [...state.history, updatedStats].slice(-60);
 
       // Check budget violations
-      const newWarnings: string[] = [];
-      if (updatedStats.triangleCount > state.budget.maxTriangles * state.budget.warningThreshold) {
-        newWarnings.push('Triangle count approaching budget limit');
-      }
-      if (updatedStats.drawCalls > state.budget.maxDrawCalls * state.budget.warningThreshold) {
-        newWarnings.push('Draw calls approaching budget limit');
-      }
-      if (updatedStats.fps < state.budget.targetFps * 0.9) {
-        newWarnings.push('FPS below target');
-      }
+      const checks: [string, boolean][] = [
+        ['Triangle count approaching budget limit', updatedStats.triangleCount > state.budget.maxTriangles * state.budget.warningThreshold],
+        ['Draw calls approaching budget limit', updatedStats.drawCalls > state.budget.maxDrawCalls * state.budget.warningThreshold],
+        ['FPS below target', updatedStats.fps < state.budget.targetFps * 0.9],
+      ];
+      const otherWarnings = state.warnings.filter((warning) => !checks.some(([text]) => text === warning));
 
       return {
         stats: updatedStats,
         history: newHistory,
-        warnings: newWarnings.length > 0 ? newWarnings : state.warnings,
+        warnings: [...otherWarnings, ...checks.filter(([, isOver]) => isOver).map(([text]) => text)],
       };
     }),
 

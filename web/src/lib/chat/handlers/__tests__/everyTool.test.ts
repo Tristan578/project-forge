@@ -96,6 +96,7 @@ function start(): void {
       });
       return { success: true };
     }
+    if (command === 'get_performance_stats') offerEngineAnswer('PERFORMANCE_STATS', {});
     sent.push([command, payload]);
     return { success: true };
   });

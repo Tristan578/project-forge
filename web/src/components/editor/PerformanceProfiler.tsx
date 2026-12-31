@@ -1,6 +1,7 @@
 import React, { useEffect, useCallback } from 'react';
 import { Button, InlineAlert, Progress, cn } from '@spawnforge/ui';
 import { usePerformanceStore } from '@/stores/performanceStore';
+import { isTabHidden } from '@/lib/engine/engineAnswers';
 import { ChevronDown, ChevronUp, AlertTriangle, X } from 'lucide-react';
 import {
   buildMeasurementManifestAsync,
@@ -154,6 +155,24 @@ export function PerformanceProfiler() {
       cancelAnimationFrame(frameId);
     };
   }, [updateStats]);
+
+  // Triangles, draw calls, objects and memory come from the engine, which sends them
+  // only when it is asked.
+  useEffect(() => {
+    if (!isProfilerVisible) return;
+    const ask = () => {
+      // The engine draws no frames then, and would answer every question at once later.
+      if (isTabHidden()) return;
+      try {
+        getWasmModule()?.handle_command('get_performance_stats', {});
+      } catch {
+        // best-effort only
+      }
+    };
+    ask();
+    const timer = setInterval(ask, 1000);
+    return () => clearInterval(timer);
+  }, [isProfilerVisible]);
 
   const handleToggle = useCallback(() => {
     setProfilerOpen(!isProfilerOpen);

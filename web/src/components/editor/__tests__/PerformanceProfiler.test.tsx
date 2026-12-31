@@ -18,7 +18,7 @@ import {
 import { PerformanceProfiler } from '../PerformanceProfiler';
 import { usePerformanceStore } from '@/stores/performanceStore';
 import type { MeasurementManifest } from '@/lib/config/measurementManifest';
-import { getActiveEngineBackend } from '@/hooks/useEngine';
+import { getActiveEngineBackend, getWasmModule } from '@/hooks/useEngine';
 
 vi.mock('@/hooks/useEngine', () => ({
   getActiveEngineBackend: vi.fn(() => 'webgl2'),
@@ -184,6 +184,34 @@ describe('PerformanceProfiler', () => {
     const { container } = render(<PerformanceProfiler />);
     expect(container).toBeEmptyDOMElement();
     expect(vi.getTimerCount()).toBeGreaterThan(0);
+  });
+
+  it('asks the engine for its numbers every second while it is on screen, and not while closed', () => {
+    const handleCommand = vi.fn();
+    vi.mocked(getWasmModule).mockReturnValue({ handle_command: handleCommand } as never);
+    try {
+      setupStore({ isProfilerVisible: false });
+      const { rerender } = render(<PerformanceProfiler />);
+      vi.advanceTimersByTime(3000);
+      expect(handleCommand).not.toHaveBeenCalled();
+
+      setupStore();
+      rerender(<PerformanceProfiler />);
+      expect(handleCommand).toHaveBeenCalledExactlyOnceWith('get_performance_stats', {});
+      vi.advanceTimersByTime(2000);
+      expect(handleCommand).toHaveBeenCalledTimes(3);
+
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      vi.advanceTimersByTime(3000);
+      hidden.mockRestore();
+      expect(handleCommand).toHaveBeenCalledTimes(3);
+
+      cleanup();
+      vi.advanceTimersByTime(3000);
+      expect(handleCommand).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.mocked(getWasmModule).mockReturnValue(null);
+    }
   });
 
   it('shows expanded stats when isProfilerOpen is true', () => {
