@@ -3,7 +3,7 @@
  * moves the object as the engine would.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { behaviorTreeToScript, getPreset, type BehaviorNode, type BehaviorTree } from '../behaviorTree';
+import { behaviorTreeToScript, buildBehaviorTreePrompt, getPreset, type BehaviorNode, type BehaviorTree } from '../behaviorTree';
 
 type Message = Record<string, unknown>;
 const DT = 0.1;
@@ -84,5 +84,33 @@ describe('behavior trees during Play', () => {
       'Behavior tree: there is no condition "music_plays", so it fails.',
       'Behavior tree: there is no action "dance", so it fails.',
     ]);
+  });
+
+  it('should run a tree with ids, names and variables that are not names in JavaScript', () => {
+    const tree = treeOf(node('root node', 'sequence', 'the "main"\nloop', [
+      node('node-1', 'inverter', 'not', [node('1', 'condition', 'player_near')]),
+      node('_1', 'action', 'say "hi"'),
+      node('node-2', 'action', 'move_to_a'),
+    ]));
+    tree.description = 'Two lines\nabout an NPC';
+    tree.variables = [
+      { name: 'pointA', type: 'vector3', defaultValue: { x: -5, y: 0, z: 0 } },
+      { name: 'patrol speed', type: 'number', defaultValue: 2 },
+      { name: '2nd-wait', type: 'number', defaultValue: 1 },
+      ...['class', 'location', 'actions', 'entityId'].map((name) => ({ name, type: 'number' as const, defaultValue: 1 })),
+    ];
+    const xs = play(tree, 2, (source) => source.replace('const actions = {', 'const actions = { [\'say "hi"\']() {},'));
+    expect(xs.at(-1)).toBeLessThan(-4);
+    expect(warnings()).toEqual([]);
+  });
+
+  it('should tell the AI every action and condition that the script has, and no other', () => {
+    const prompt = buildBehaviorTreePrompt('x');
+    const script = behaviorTreeToScript(getPreset('patrol')!);
+    const named = (list: string) => [...prompt.split(`\n${list}: `)[1].split('\n')[0].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+    const defined = (list: string) => [...script.split(`const ${list} = {`)[1].split('\n};')[0].matchAll(/^ {2}(\w+)\(/gm)].map((m) => m[1]);
+    expect(defined('actions')).toContain('move_to_a');
+    expect(named('Actions')).toEqual(defined('actions'));
+    expect(named('Conditions')).toEqual(defined('conditions'));
   });
 });

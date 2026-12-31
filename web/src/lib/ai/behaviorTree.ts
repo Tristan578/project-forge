@@ -4,6 +4,7 @@
 
 import { AI_MODEL_FAST } from './models';
 import { fetchAI } from './client';
+import { SHADOWED_GLOBALS } from '@/lib/scripting/sandboxGlobals';
 
 // ---- Types ----
 
@@ -376,19 +377,20 @@ function wrapComposite(node: BehaviorNode, label: string, body: string, level: n
 /** Generate the runtime tick function for a single node */
 function generateNodeCode(node: BehaviorNode, level: number = 1): string {
   const varName = `status_${node.id}`;
+  const name = JSON.stringify(node.name);
 
   switch (node.type) {
     case 'action': {
       const paramsStr = node.params ? JSON.stringify(node.params) : '{}';
       return indent(
-        `// Action: ${node.name}\nconst ${varName} = actions["${node.name}"] ? actions["${node.name}"](${paramsStr}) ?? "success" : failUnknown("action", "${node.name}");`,
+        `// Action: ${node.name}\nconst ${varName} = actions[${name}] ? actions[${name}](${paramsStr}) ?? "success" : failUnknown("action", ${name});`,
         level
       );
     }
     case 'condition': {
       const paramsStr = node.params ? JSON.stringify(node.params) : '{}';
       return indent(
-        `// Condition: ${node.name}\nconst ${varName} = conditions["${node.name}"] ? (conditions["${node.name}"](${paramsStr}) ? "success" : "failure") : failUnknown("condition", "${node.name}");`,
+        `// Condition: ${node.name}\nconst ${varName} = conditions[${name}] ? (conditions[${name}](${paramsStr}) ? "success" : "failure") : failUnknown("condition", ${name});`,
         level
       );
     }
@@ -471,6 +473,29 @@ function validateNodeIdUniqueness(node: BehaviorNode, seen = new Set<string>()):
   }
 }
 
+/** A tree from the AI may call a node "node-1" or a variable "patrol speed"; neither is a name in JavaScript. */
+const toIdentifier = (text: unknown) => String(text).replace(/\W/g, (char) => `$${char.charCodeAt(0)}_`).replace(/^\d/, '$$_$&');
+
+/** Names that a variable cannot have, because the script, its sandbox or JavaScript has them already. */
+const TAKEN_NAMES = new Set<string>([
+  ...SHADOWED_GLOBALS,
+  ...'forge entityId actions conditions stepsDone namesReported failUnknown tickBehaviorTree onUpdate'.split(' '),
+  ...('break case catch class const continue debugger default delete do else enum export extends false finally for ' +
+    'function if import in instanceof let new null return super switch this throw true try typeof var void while with').split(' '),
+]);
+
+const toVariableName = (text: unknown) => {
+  const name = toIdentifier(text);
+  return TAKEN_NAMES.has(name) ? `${name}_` : name;
+};
+
+const toOneLine = (text: unknown) => String(text ?? '').replace(/\s+/g, ' ');
+
+/** The same tree with ids and names that fit into the script. */
+function forScript(node: BehaviorNode): BehaviorNode {
+  return { ...node, id: toIdentifier(node.id), name: toOneLine(node.name), children: (node.children ?? []).map(forScript) };
+}
+
 /** Convert a BehaviorTree to an executable TypeScript script for SpawnForge */
 export function behaviorTreeToScript(tree: BehaviorTree): string {
   validateNodeIdUniqueness(tree.root);
@@ -478,28 +503,26 @@ export function behaviorTreeToScript(tree: BehaviorTree): string {
   // Generate variable declarations — include defaults for all action-referenced
   // variables to prevent ReferenceError when actions reference variables from
   // presets other than the one selected.
-  const declaredNames = new Set(tree.variables.map((v) => v.name));
+  const variables = new Map(tree.variables.map((v) => [toVariableName(v.name), v.defaultValue]));
   const fallbackVars: Record<string, unknown> = {
     pointA: null, pointB: null, moveSpeed: 3, waitDuration: 2,
     chaseSpeed: 5, detectionRange: 10, healthThreshold: 0.3,
     attackRange: 3, spotRange: 12,
   };
   const varDecls = [
-    ...tree.variables.map((v) => {
-      const val = JSON.stringify(v.defaultValue);
-      return `let ${v.name} = ${val};`;
-    }),
+    ...[...variables].map(([name, val]) => `let ${name} = ${JSON.stringify(val)};`),
     ...Object.entries(fallbackVars)
-      .filter(([name]) => !declaredNames.has(name))
+      .filter(([name]) => !variables.has(name))
       .map(([name, val]) => `let ${name} = ${JSON.stringify(val)};`),
   ].join('\n');
 
   // Generate the tree evaluation code
-  const treeCode = generateNodeCode(tree.root, 1);
-  const rootVar = `status_${tree.root.id}`;
+  const root = forScript(tree.root);
+  const treeCode = generateNodeCode(root, 1);
+  const rootVar = `status_${root.id}`;
 
-  return `// Behavior Tree: ${tree.name}
-// ${tree.description}
+  return `// Behavior Tree: ${toOneLine(tree.name)}
+// ${toOneLine(tree.description)}
 //
 // Generated from behavior tree DSL. Edit variables below to customize.
 
@@ -668,6 +691,10 @@ The behavior tree uses these node types:
 - "decorator": Modifies child behavior (single child)
 
 Each node has: id (string, unique), type, name, children (array, optional), params (object, optional).
+The "name" of an action or a condition says what it does. Use only these names; no other exists.
+Actions: "move_to_a" and "move_to_b" (walk to the variables pointA and pointB, which the tree must declare as vector3), "wait" (params: duration in seconds), "idle", "face_player", "move_toward_player" (params: speed), "find_escape", "move_to_escape", "attack", "chase_enemy", "find_nearest_item", "move_to_item", "pickup_item".
+Conditions: "player_near" (params: range), "health_above" (params: threshold from 0 to 1), "enemy_in_range" (params: range), "enemy_spotted" (params: range).
+
 The tree has: name, description, root (node), variables (array of {name, type, defaultValue}).
 Variable types: "number", "boolean", "string", "vector3" (vector3 default: {x, y, z}).
 
