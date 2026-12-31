@@ -237,9 +237,23 @@ describe('create_joint', () => {
     expect(result.success).toBe(false);
   });
 
+  it.each([
+    ['no other object', {}],
+    ['an empty id', { connectedEntityId: '' }],
+    ['the object itself', { connectedEntityId: 'ent-1' }],
+  ])('refuses a joint with %s, also as a change', async (_, connected) => {
+    for (const tool of 'connectedEntityId' in connected ? ['create_joint', 'update_joint'] : ['create_joint']) {
+      const { result, store } = await invokeHandler(physicsJointHandlers, tool, { entityId: 'ent-1', ...connected });
+      expect(result).toEqual({ success: false, error: expect.stringContaining('connectedEntityId') });
+      expect(store.createJoint).not.toHaveBeenCalled();
+      expect(store.updateJoint).not.toHaveBeenCalled();
+    }
+  });
+
   it('creates revolute joint by default', async () => {
     const { result, store } = await invokeHandler(physicsJointHandlers, 'create_joint', {
       entityId: 'ent-1',
+      connectedEntityId: 'ent-2',
     });
     expect(result.success).toBe(true);
     expect(store.createJoint).toHaveBeenCalledTimes(1);
@@ -251,6 +265,7 @@ describe('create_joint', () => {
   it('creates joint with specified type', async () => {
     const { store } = await invokeHandler(physicsJointHandlers, 'create_joint', {
       entityId: 'ent-1',
+      connectedEntityId: 'ent-2',
       jointType: 'fixed',
     });
     const [, jointData] = (store.createJoint as ReturnType<typeof vi.fn>).mock.calls[0] as [string, { jointType: string }];
@@ -262,6 +277,7 @@ describe('create_joint', () => {
     for (const jointType of types) {
       const { result } = await invokeHandler(physicsJointHandlers, 'create_joint', {
         entityId: 'ent-1',
+        connectedEntityId: 'ent-2',
         jointType,
       });
       expect(result.success).toBe(true);
@@ -271,6 +287,7 @@ describe('create_joint', () => {
   it('applies limits and motor when provided', async () => {
     const { store } = await invokeHandler(physicsJointHandlers, 'create_joint', {
       entityId: 'ent-1',
+      connectedEntityId: 'ent-2',
       limits: { min: -1.5, max: 1.5 },
       motor: { targetVelocity: 2.0, maxForce: 100 },
     });
@@ -285,6 +302,7 @@ describe('create_joint', () => {
   it('result message includes joint type and entity id', async () => {
     const { result } = await invokeHandler(physicsJointHandlers, 'create_joint', {
       entityId: 'ent-1',
+      connectedEntityId: 'ent-2',
       jointType: 'spring',
     });
     const data = result.result as { message: string };
