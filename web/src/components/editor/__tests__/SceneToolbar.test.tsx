@@ -29,6 +29,7 @@ vi.mock('@/lib/sceneFile', () => ({
   openSceneFilePicker: vi.fn(),
 }));
 
+
 vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
   showInfo: vi.fn(),
@@ -364,6 +365,14 @@ describe('SceneToolbar', () => {
 
       expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'both' });
       expect(vi.mocked(showError)).not.toHaveBeenCalled();
+    });
+
+    it('asks for a new scene with light and ground (#10674)', async () => {
+      const newScene = vi.fn(() => true);
+      mockEditorStore({ newScene, sceneModified: false });
+      render(<SceneToolbar />);
+      await act(async () => { screen.getByRole('button', { name: /new scene/i }).click(); });
+      expect(newScene).toHaveBeenCalledExactlyOnceWith({ starter: true });
     });
 
     it('shows an error when newScene is rejected via the New Scene button', async () => {

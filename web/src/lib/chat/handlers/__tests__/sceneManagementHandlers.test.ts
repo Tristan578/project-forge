@@ -330,10 +330,22 @@ describe('new_scene', () => {
   });
 
   it('calls newScene on the store and returns success message', async () => {
-    const { result, store } = await invokeHandler(sceneManagementHandlers, 'new_scene');
+    const { result, store } = await invokeHandler(sceneManagementHandlers, 'new_scene', {}, { projectType: '3d' });
     expect(result.success).toBe(true);
-    expect((result.result as Record<string, unknown>).message).toBe('New scene created. The project\'s UI screens and dialogue trees are unchanged.');
-    expect(store.newScene).toHaveBeenCalled();
+    // As the New Scene button does (#10674).
+    expect((result.result as Record<string, unknown>).message).toBe('New scene created, with a light and a solid ground. The project\'s UI screens and dialogue trees are unchanged.');
+    expect(store.newScene).toHaveBeenCalledExactlyOnceWith({ starter: true });
+  });
+
+  it('leaves the scene empty when asked to', async () => {
+    const { result, store } = await invokeHandler(sceneManagementHandlers, 'new_scene', { empty: true }, { projectType: '3d' });
+    expect((result.result as Record<string, unknown>).message).toBe('New empty scene created. The project\'s UI screens and dialogue trees are unchanged.');
+    expect(store.newScene).toHaveBeenCalledExactlyOnceWith({ starter: false });
+  });
+
+  it('does not promise light and ground in 2D', async () => {
+    const { result } = await invokeHandler(sceneManagementHandlers, 'new_scene', {}, { projectType: '2d' });
+    expect((result.result as Record<string, unknown>).message).toContain('New empty scene created.');
   });
 
   // #10202: same as `load_scene` above. A thrown `new_scene` can have
@@ -628,11 +640,14 @@ describe('create_scene', () => {
     expect(result.success).toBe(true);
     const payload = result.result as Record<string, unknown>;
     expect(payload.sceneId).toBe(newSceneId);
-    expect((payload.message as string)).toContain('Boss Fight');
+    expect(payload.message).toBe('Created scene "Boss Fight", which is empty');
 
     expect(mockLoadProjectScenes).toHaveBeenCalled();
     // The live type travels into the new scene so it is self-describing (#10227).
     expect(mockCreateScene).toHaveBeenCalledWith(baseProject, 'Boss Fight', '2d');
+    // Or the assistant would add a second sun and ground (#10674).
+    const threeD = await invokeHandler(sceneManagementHandlers, 'create_scene', { name: 'Boss Fight' }, { projectType: '3d' });
+    expect(threeD.result.result).toMatchObject({ message: 'Created scene "Boss Fight", with a light and a solid ground' });
     expect(mockSaveProjectScenes).toHaveBeenCalledWith(updatedProject, undefined);
     expect(store.setScenes).toHaveBeenCalledWith(
       updatedProject.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),

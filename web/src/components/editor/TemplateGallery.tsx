@@ -105,7 +105,7 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
       // (#10202 review).
       let accepted: boolean;
       try {
-        accepted = newScene();
+        accepted = newScene({ starter: true });
       } catch (error) {
         // A THROWN `new_scene` is re-raised after the store has locked saving
         // (#10079, #10202): the outgoing scene may be half-despawned, so the
@@ -194,7 +194,7 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
           <TemplateCard
             id={null}
             name="Blank Project"
-            description="Start from scratch with an empty scene"
+            description="Start from scratch, in 3D with a light and a ground"
             gradient="linear-gradient(135deg, #404040, #262626)"
             icon="Compass"
             accentColor="#606060"

@@ -65,7 +65,7 @@ const PATH_CARDS: PathCard[] = [
   {
     id: 'blank',
     label: 'Blank Canvas',
-    description: 'Start from scratch with an empty scene',
+    description: 'Start from scratch, in 3D with a light and a ground',
     icon: Plus,
     accentClass: 'border-green-500',
     bgClass: 'bg-green-600 group-hover:bg-green-700',

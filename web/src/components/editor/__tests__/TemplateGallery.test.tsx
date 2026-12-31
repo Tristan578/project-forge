@@ -122,7 +122,7 @@ describe('TemplateGallery', () => {
   it('calls newScene and onClose when Blank Project selected', () => {
     render(<TemplateGallery isOpen={true} onClose={mockOnClose} />);
     fireEvent.click(screen.getByText('Blank Project').closest('button')!);
-    expect(mockNewScene).toHaveBeenCalled();
+    expect(mockNewScene).toHaveBeenCalledExactlyOnceWith({ starter: true });
     expect(mockOnClose).toHaveBeenCalled();
   });
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { DashboardLayout } from '../DashboardLayout';
-import { emptySceneFile } from '@/lib/scenes/sceneValidation';
+import { isSceneFileEnvelope } from '@/lib/scenes/sceneValidation';
 
 vi.mock('lucide-react', () => ({
   Settings: (props: Record<string, unknown>) => <span data-testid="settings-icon" {...props} />,
@@ -99,11 +99,11 @@ describe('DashboardLayout', () => {
   /**
    * #10374: a new project's scene states its dimension. The engine survives a
    * client-side hop between projects, so a scene with no
-   * `metadata.projectType` inherits whatever the tab was in last. It is also
-   * the engine's own empty scene, which carries the `metadata` the engine's
+   * `metadata.projectType` inherits whatever the tab was in last. It also
+   * carries the `metadata` the engine's
    * scene parser requires: the hand-written shape sent before had none.
    */
-  it('creates a project whose scene is the engine empty scene stating 3D', async () => {
+  it('creates a project whose scene states 3D and has light and ground (#10674)', async () => {
     render(<DashboardLayout />);
     await screen.findByText('No projects yet. Create your first game!');
     mockFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
@@ -118,7 +118,10 @@ describe('DashboardLayout', () => {
     const post = mockFetch.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
     expect(post?.[0]).toBe('/api/projects');
     const body = JSON.parse(String((post?.[1] as RequestInit).body)) as { name: string; sceneData: unknown };
-    expect(body).toEqual({ name: 'Star Run', sceneData: emptySceneFile('Star Run', '3d') });
-    expect((body.sceneData as { metadata: { projectType: string } }).metadata.projectType).toBe('3d');
+    expect(body.name).toBe('Star Run');
+    expect(isSceneFileEnvelope(body.sceneData)).toBe(true);
+    const scene = body.sceneData as { metadata: { projectType: string }; entities: { name: string }[] };
+    expect(scene.metadata).toMatchObject({ name: 'Star Run', projectType: '3d' });
+    expect(scene.entities.map(({ name }) => name)).toEqual(['Sun', 'Ground']);
   });
 });

@@ -348,7 +348,11 @@ Scope: `scene:write` | Token cost: 0
 
 ### `new_scene`
 
-Clear the current scene and start fresh with default settings. UI screens and dialogue trees belong to the project and are not changed.
+Clear the current scene and start a new one with default settings. A 3D scene starts with a light and a solid ground, as in the editor. UI screens and dialogue trees belong to the project and are not changed.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `empty` | boolean | No | Start without the light and the ground (default: false) |
 
 **Example:**
 ```json
@@ -364,7 +368,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `create_scene`
 
-Create a new empty scene in the project. UI screens and dialogue trees belong to the project and are not changed.
+Create a new scene in the project. A 3D scene starts with a light and a solid ground named "Ground", a 2D scene is empty. UI screens and dialogue trees belong to the project and are not changed.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

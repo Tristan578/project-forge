@@ -119,6 +119,14 @@ describe('sceneManager', () => {
       expect(threeD.scenes[1].data?.metadata?.projectType).toBe('3d');
     });
 
+    it('createScene gives a 3D scene light and ground, unless it is asked for an empty one (#10674)', () => {
+      const names = (type: '2d' | '3d', options?: { empty: boolean }) =>
+        (createScene(createInitialProject(), 'Level 2', type, options).project.scenes[1].data?.entities as { name: string }[]).map(({ name }) => name);
+      expect(names('3d')).toEqual(['Sun', 'Ground']);
+      expect(names('3d', { empty: true })).toEqual([]);
+      expect(names('2d')).toEqual([]);
+    });
+
     it('createScene without a type leaves the key ABSENT, never a guessed 3d', () => {
       // Absent means "keep the session's dimension" to the engine; a written
       // '3d' would flip a 2D project to 3D on the first switch to the scene.
