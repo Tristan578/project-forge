@@ -12,13 +12,25 @@
  * loops with moderate iteration counts from accumulating across frames and
  * falsely triggering the guard after extended play time.
  *
- * PF-8289: Uses acorn's tokenizer for keyword detection instead of regex. This
- * correctly handles template literals with ${...} expressions, nested backticks,
- * strings, and comments — eliminating both false positives (keywords in strings)
- * and false negatives (loops inside template expressions).
+ * PF-8289: Uses acorn instead of regex, so loop keywords in strings, comments
+ * and template text are left alone and loops in ${...} expressions are found.
+ *
+ * The parser (not only the tokenizer) says where a loop and its body end. That
+ * is needed for a loop that is itself the body of an `if`, an `else` or a label,
+ * where a `let` in front of it is a syntax error, and for a body without braces
+ * that runs over more than one line or holds more than one `;`.
  */
 
-import { tokenizer } from 'acorn';
+import { parse, type Node } from 'acorn';
+
+const LOOP_TYPES = new Set([
+  'ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement',
+]);
+
+// A script is compiled as the body of a function, so it is read as one too:
+// `return` and `new.target` may stand outside the functions of the script.
+const HEAD = 'function script(){\n';
+const TAIL = '\n}';
 
 export interface LoopGuardResult {
   source: string;
@@ -26,137 +38,51 @@ export interface LoopGuardResult {
 }
 
 export function injectLoopGuards(source: string): LoopGuardResult {
-  // PF-8289: Use acorn's tokenizer to find positions of real loop keywords.
-  // This properly handles template literals with ${...} expressions, nested
-  // backticks, strings, and comments — replacing the previous regex approach.
-  const loopKeywords = new Map<number, string>();
-  const braceTokenPositions = new Map<number, '{' | '}'>();
-  try {
-    for (const token of tokenizer(source, {
-      ecmaVersion: 2025,
-      allowReturnOutsideFunction: true,
-    })) {
-      const kw = (token.type as { keyword?: string }).keyword;
-      if (kw === 'for' || kw === 'while' || kw === 'do') {
-        loopKeywords.set(token.start, kw);
+  const guardVarNames: string[] = [];
+  // Text to insert, by position in the code. Outer loops are visited first, so
+  // theirs comes first where two loops start at the same place.
+  const opens = new Map<number, string>();
+  const closes = new Map<number, string>();
+  const insert = (at: Map<number, string>, pos: number, text: string) =>
+    at.set(pos, (at.get(pos) ?? '') + text);
+
+  // PF-524: each loop becomes `{let __lgN=0;<loop>}` and counts its own rounds.
+  // `start` is where the outermost label of the loop stands, if it has one: a
+  // label has to stay directly in front of its loop for `continue label`.
+  const visit = (node: Node, start = node.start): void => {
+    if (node.type === 'LabeledStatement') return visit((node as Node & { body: Node }).body, start);
+    if (LOOP_TYPES.has(node.type)) {
+      const { body } = node as Node & { body: Node };
+      const gv = '__lg' + guardVarNames.length;
+      guardVarNames.push(gv);
+      const check = 'if(++' + gv + '>__loopLimit)throw new Error("Infinite loop detected: exceeded "+__loopLimit+" iterations");';
+      insert(opens, start, '{let ' + gv + '=0;');
+      insert(closes, node.end, '}');
+      if (body.type === 'BlockStatement') {
+        insert(opens, body.start + 1, check);
+      } else {
+        insert(opens, body.start, '{' + check);
+        insert(closes, body.end, '}');
       }
-      if (token.type.label === '{') braceTokenPositions.set(token.start, '{');
-      if (token.type.label === '}') braceTokenPositions.set(token.start, '}');
     }
+    for (const child of Object.values(node).flat()) {
+      if (typeof child?.type === 'string') visit(child);
+    }
+  };
+
+  const code = HEAD + source + TAIL;
+  try {
+    visit(parse(code, { ecmaVersion: 'latest' }).body[0]);
   } catch {
     // Syntax error — return unchanged; the sandbox will catch it at runtime
     return { source, guardVarNames: [] };
   }
 
-  if (loopKeywords.size === 0) {
-    return { source, guardVarNames: [] };
-  }
-
-  // PF-524: Each loop gets its own counter variable (__lg0, __lg1, ...)
-  // declared immediately before the loop statement so the counter resets
-  // each time control reaches the loop. The guard check increments the
-  // counter on every iteration and throws when the limit is exceeded.
-  //
-  // PF-589: guardVarNames is returned so callers can emit a reset snippet
-  // that sets all counters back to 0 at each script entry-point call,
-  // preventing legitimate loops from accumulating iterations across frames.
-  //
-  // For do-while loops, the trailing `while(cond)` must not be treated as
-  // a standalone while-loop. We track open do-body braces to detect this.
-  let loopIndex = 0;
-  const guardVarNames: string[] = [];
   let result = '';
-  let i = 0;
-  const src = source;
-  const len = src.length;
-  // Stack of brace depths where do-while bodies start.
-  // When we see `do {`, we push the current brace depth.
-  // When the depth returns to that level, the next `while` is the do-while
-  // condition and must be emitted verbatim (no guard injection).
-  let braceDepth = 0;
-  const doBodyStartDepths: number[] = [];
-  let skipNextWhile = false;
-  while (i < len) {
-    // Track brace depth using acorn-validated positions (not affected by
-    // braces inside strings, comments, or template expressions)
-    if (braceTokenPositions.get(i) === '{') braceDepth++;
-    if (braceTokenPositions.get(i) === '}') {
-      braceDepth--;
-      // If we just closed a do-while body, flag to skip the next `while`
-      if (doBodyStartDepths.length > 0 && braceDepth === doBodyStartDepths[doBodyStartDepths.length - 1]) {
-        doBodyStartDepths.pop();
-        skipNextWhile = true;
-      }
-    }
-
-    const kw = loopKeywords.get(i);
-
-    if (kw === 'while') {
-      if (skipNextWhile) {
-        // This is the condition part of a do-while — emit verbatim
-        skipNextWhile = false;
-        result += src[i++];
-        continue;
-      }
-      const gv = '__lg' + loopIndex++;
-      guardVarNames.push(gv);
-      const gd = 'let ' + gv + '=0;';
-      const gc = 'if(++' + gv + '>__loopLimit)throw new Error("Infinite loop detected: exceeded "+__loopLimit+" iterations");';
-      result += gd + 'while';
-      i += 5;
-      while (i < len && /\s/.test(src[i])) result += src[i++];
-      if (i < len && src[i] === '(') {
-        let depth = 0;
-        do { if (src[i] === '(') depth++; else if (src[i] === ')') depth--; result += src[i++]; } while (i < len && depth > 0);
-        while (i < len && /\s/.test(src[i])) result += src[i++];
-        if (i < len && src[i] === '{') { result += '{' + gc; braceDepth++; i++; }
-        else { result += '{' + gc; while (i < len && src[i] !== ';' && src[i] !== '\n') result += src[i++]; if (i < len && src[i] === ';') result += src[i++]; result += '}'; }
-      }
-      continue;
-    }
-    if (kw === 'for') {
-      const gv = '__lg' + loopIndex++;
-      guardVarNames.push(gv);
-      const gd = 'let ' + gv + '=0;';
-      const gc = 'if(++' + gv + '>__loopLimit)throw new Error("Infinite loop detected: exceeded "+__loopLimit+" iterations");';
-      result += gd + 'for';
-      i += 3;
-      while (i < len && /\s/.test(src[i])) result += src[i++];
-      if (i < len && src[i] === '(') {
-        let depth = 0;
-        do { if (src[i] === '(') depth++; else if (src[i] === ')') depth--; result += src[i++]; } while (i < len && depth > 0);
-        while (i < len && /\s/.test(src[i])) result += src[i++];
-        if (i < len && src[i] === '{') { result += '{' + gc; braceDepth++; i++; }
-        else { result += '{' + gc; while (i < len && src[i] !== ';' && src[i] !== '\n') result += src[i++]; if (i < len && src[i] === ';') result += src[i++]; result += '}'; }
-      }
-      continue;
-    }
-    if (kw === 'do') {
-      const gv = '__lg' + loopIndex++;
-      guardVarNames.push(gv);
-      const gd = 'let ' + gv + '=0;';
-      const gc = 'if(++' + gv + '>__loopLimit)throw new Error("Infinite loop detected: exceeded "+__loopLimit+" iterations");';
-      result += gd + 'do';
-      i += 2;
-      while (i < len && /\s/.test(src[i])) result += src[i++];
-      if (i < len && src[i] === '{') {
-        // Record the depth BEFORE opening the brace so we can detect
-        // when this do-body closes.
-        doBodyStartDepths.push(braceDepth);
-        result += '{' + gc;
-        braceDepth++;
-        i++;
-      } else {
-        // Braceless do-while: wrap the single statement in braces with guard
-        result += '{' + gc;
-        while (i < len && src[i] !== ';' && src[i] !== '\n') result += src[i++];
-        if (i < len && src[i] === ';') result += src[i++];
-        result += '}';
-        skipNextWhile = true;
-      }
-      continue;
-    }
-    result += src[i++];
+  let last = 0;
+  for (const pos of [...new Set([...opens.keys(), ...closes.keys()])].sort((a, b) => a - b)) {
+    result += code.slice(last, pos) + (closes.get(pos) ?? '') + (opens.get(pos) ?? '');
+    last = pos;
   }
-  return { source: result, guardVarNames };
+  return { source: (result + code.slice(last)).slice(HEAD.length, -TAIL.length), guardVarNames };
 }
