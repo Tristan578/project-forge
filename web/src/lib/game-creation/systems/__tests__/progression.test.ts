@@ -240,6 +240,18 @@ describe('progression system', () => {
     expect(conditions[0].entityId).toBe('id-hero');
   });
 
+  it.each(['sandbox', 'endless'] as const)('keeps the score of a %s game, and nothing ends it (#10366)', (completionMode) => {
+    const ctx = makeCtx([
+      planned('id-hero', 'Hero', 'player'),
+      planned('id-coin', 'Coin', 'interactable'),
+      planned('id-save', 'Checkpoint', 'trigger'),
+    ]);
+    const steps = run(makeSystem('collect-all', {}), { ...gddWithMovement(), completionMode }, ctx);
+
+    expect(steps.map(s => s.input.type)).toEqual(['checkpoint', 'collectible']);
+    expect(ctx.warn.mock.calls).toEqual([[expect.stringContaining('no win condition')]]);
+  });
+
   it('DROPS collectAll and warns when the design named nothing to collect', () => {
     const warn = vi.fn();
     const ctx = makeCtx([planned('id-hero', 'Hero', 'player')], warn);

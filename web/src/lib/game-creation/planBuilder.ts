@@ -541,14 +541,10 @@ export function buildPlan(
   // narrative brief chose "no goal" on purpose, and the Play gate and verify
   // both accept it. Inventing a goal there would silently override the mode the
   // brief states. `requiresWinCondition` is the predicate the gate itself uses,
-  // so what is planned here and what Play accepts cannot drift apart. A goal
-  // the brief DOES declare (a progression system) is still planned above and
-  // still validated in every mode: the builder honours a declaration rather
-  // than second-guessing it. In a sandbox or endless brief that pairing is a
-  // contradiction for the brief's AUTHOR to resolve — `validateBrief` reports
-  // it to the editor as COMPLETION_MODE_CONFLICT (#10174) and the decomposer
-  // accepts it — so a brief can reach here carrying it, and what is built is
-  // what was declared.
+  // so what is planned here and what Play accepts cannot drift apart. A
+  // progression system the brief declares is planned above in every mode, but
+  // without its win condition in a sandbox or endless game (#10366);
+  // `validateBrief` reports that pairing as COMPLETION_MODE_CONFLICT (#10174).
   if (requiresWinCondition(gdd.completionMode) && !plansAWinCondition(steps)) {
     // The condition is a rule about the game rather than about a particular
     // prop, so it rides on the player where there is one — that is where a user

@@ -25,6 +25,7 @@ import {
 } from './collectibles';
 import { readNameList, readPositiveNumber, resolveNames } from './configRead';
 import { progressionPlansWinCondition } from './progressionPrecondition';
+import { rulesOutWinCondition } from '@/lib/playMode/completionMode';
 
 /** Config keys an LLM plausibly uses for "the places progress is saved". */
 const CHECKPOINT_NAME_KEYS = ['checkpoints', 'savePoints', 'respawnPoints', 'flags'];
@@ -169,8 +170,8 @@ registerSystem({
   ): SystemStepInput[] {
     // The SAME predicate `checkBriefInvariants` asks before it reports a
     // goal-free brief's progression system as a conflict (`briefSchema.ts`,
-    // COMPLETION_MODE_CONFLICT): a win condition is planned exactly when this
-    // says so, and the editor's warning cannot fire for a brief this drops.
+    // COMPLETION_MODE_CONFLICT), so the editor's warning cannot fire for a
+    // brief this drops.
     if (!progressionPlansWinCondition(ctx.entities)) {
       ctx.warn(
         'The design asked for a progression system but placed no objects in the world, so there was nothing to win with.',
@@ -222,6 +223,15 @@ registerSystem({
       for (const collectible of collectibles) {
         steps.push(collectibleStep(collectible, collectibleValue));
       }
+    }
+
+    // A sandbox or endless game keeps its score and its checkpoints, and
+    // nothing ends it (#10366).
+    if (rulesOutWinCondition(gdd.completionMode)) {
+      ctx.warn(
+        `The design is a game without a final goal ("${gdd.completionMode}"), so its progression system got no win condition.`,
+      );
+      return steps;
     }
 
     if (wanted === 'collectAll') {

@@ -8,9 +8,7 @@
 export const MILESTONE_STORAGE_KEY = 'spawnforge-celebrated-milestones';
 
 export type MilestoneId =
-  | 'FIRST_ENTITY'
   | 'FIRST_SCENE'
-  | 'FIRST_PLAY'
   | 'FIRST_PUBLISH'
   | 'FIRST_AI_GENERATION'
   | 'ENTITY_COUNT_50'
@@ -22,17 +20,9 @@ export interface CelebrationData {
 }
 
 const MILESTONE_DATA: Record<MilestoneId, CelebrationData> = {
-  FIRST_ENTITY: {
-    title: 'First entity created!',
-    message: "You've placed your first object in the scene. Your game world is taking shape.",
-  },
   FIRST_SCENE: {
     title: 'First scene saved!',
     message: "Your scene is saved and ready. You're building something real.",
-  },
-  FIRST_PLAY: {
-    title: 'First playtest!',
-    message: "You pressed Play — and your game ran. That feeling never gets old.",
   },
   FIRST_PUBLISH: {
     title: 'Game published!',

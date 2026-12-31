@@ -87,9 +87,7 @@ vi.mock('../WorkspaceProvider', () => ({ WorkspaceProvider: () => null }));
 vi.mock('../SceneTransitionOverlay', () => ({ SceneTransitionOverlay: () => null }));
 vi.mock('../../game/DialogueOverlay', () => ({ DialogueOverlay: () => null }));
 vi.mock('../TutorialOverlay', () => ({ TutorialOverlay: () => null }));
-vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => null }));
 vi.mock('../../onboarding/FirstChanges', () => ({ FirstChanges: () => null }));
-vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
 vi.mock('@/hooks/useCelebrations', () => ({
   useCelebrations: () => ({ activeCelebration: null, dismissCelebration: vi.fn(), triggerMilestone: vi.fn() }),
 }));
