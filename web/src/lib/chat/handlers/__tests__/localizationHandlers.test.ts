@@ -1,10 +1,11 @@
 /**
  * Tests for localizationHandlers.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { localizationHandlers } from '../localizationHandlers';
 import { createMockStore } from './handlerTestUtils';
 import { useDialogueStore } from '@/stores/dialogueStore';
+import { useEditorStore } from '@/stores/editorStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import type { ToolCallContext } from '../types';
 import type { LocaleBundle } from '@/lib/i18n/gameLocalization';
@@ -15,6 +16,7 @@ import type { LocaleBundle } from '@/lib/i18n/gameLocalization';
 
 function buildCtx(storeOverrides: Record<string, unknown> = {}): ToolCallContext {
   const store = createMockStore({
+    projectRevision: 0,
     // Localization slice fields
     locales: {} as Record<string, LocaleBundle>,
     sourceLocale: 'en',
@@ -185,6 +187,44 @@ describe('localizationHandlers — translate_scene', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/network error/i);
+  });
+});
+
+describe('translations belong to the open project', () => {
+  const editor = () => useEditorStore.getState();
+  const frBundle: LocaleBundle = { locale: 'fr', translations: { 'entity.e1.name': 'Dragon de feu' } };
+  const translate = () => localizationHandlers['translate_scene'](
+    { targetLocales: ['fr'] },
+    { store: editor(), dispatchCommand: vi.fn() },
+  );
+
+  beforeEach(() => {
+    editor().setProjectId('A');
+    useEditorStore.setState({
+      sceneGraph: { nodes: { e1: { entityId: 'e1', name: 'Fire Dragon', parentId: null, children: [], components: [], visible: true } }, rootIds: ['e1'] },
+    });
+    global.fetch = vi.fn(async () => Response.json({ locales: { fr: frBundle } }));
+  });
+
+  afterEach(() => useEditorStore.setState(useEditorStore.getInitialState(), true));
+
+  it('drops them, and the preview, when another project is opened', async () => {
+    expect((await translate()).success).toBe(true);
+    editor().setPreviewLocale('fr');
+
+    editor().setProjectId('A');
+    expect(editor()).toMatchObject({ locales: { fr: frBundle }, previewLocale: 'fr' });
+
+    editor().setProjectId('B');
+    expect(editor()).toMatchObject({ locales: {}, previewLocale: null });
+    expect(editor().getAvailableLocales()).toEqual([]);
+  });
+
+  it('does not store those that arrive after another project was opened', async () => {
+    const answer = translate();
+    editor().setProjectId('B');
+    expect(await answer).toEqual({ success: false, error: expect.stringContaining('not stored') });
+    expect(editor().locales).toEqual({});
   });
 });
 

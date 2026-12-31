@@ -180,6 +180,12 @@ export const localizationHandlers: Record<string, ToolHandler> = {
       return { success: false, error: 'Failed to parse localization API response' };
     }
 
+    // `store` is from before the request, which can outlast the project it was made for.
+    const { useEditorStore } = await import('@/stores/editorStore');
+    if (useEditorStore.getState().projectRevision !== store.projectRevision) {
+      return { success: false, error: 'Another project was opened meanwhile, so the translations were not stored.' };
+    }
+
     // Store each bundle in the slice
     for (const bundle of Object.values(data.locales)) {
       store.setLocaleBundle(bundle);
