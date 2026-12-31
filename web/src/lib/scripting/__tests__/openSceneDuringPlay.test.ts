@@ -79,17 +79,118 @@ describe('a scene opened during Play', () => {
     expect(updateAmbientLight).not.toHaveBeenCalled();
     // The two confirmations may arrive in either order.
     if (mode === 'play') {
-      act(() => useEditorStore.setState({ sceneLoadCount: loadsBefore + 1 }));
+      await act(async () => { useEditorStore.setState({ sceneLoadCount: loadsBefore + 1 }); });
       expect(spawnEntity).not.toHaveBeenCalled();
+      expect(updateAmbientLight).not.toHaveBeenCalled();
       act(() => useEditorStore.setState({ engineMode: 'edit' }));
     } else {
-      act(() => useEditorStore.setState({ engineMode: 'edit' }));
+      await act(async () => { useEditorStore.setState({ engineMode: 'edit' }); });
       expect(spawnEntity).not.toHaveBeenCalled();
+      expect(updateAmbientLight).not.toHaveBeenCalled();
       act(() => useEditorStore.setState({ sceneLoadCount: loadsBefore + 1 }));
     }
     expect((await pending).success).toBe(true);
     expect(spawnEntity).toHaveBeenCalledWith('cube', 'Table');
     expect(updateAmbientLight).toHaveBeenCalledWith({ brightness: 0.5 });
+  });
+
+  it.each(['play', 'paused'] as const)('refuses assistant replacement while a %s editor tab is hidden before clearing anything', async (mode) => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const spawnEntity = vi.fn(() => 'table-1');
+    const updateAmbientLight = vi.fn();
+    try {
+      act(() => useEditorStore.setState({ engineMode: 'play', spawnEntity, updateAmbientLight }));
+      act(() => useEditorStore.setState({ engineMode: mode }));
+      vi.useFakeTimers();
+      const pending = compoundHandlers.create_scene_from_description({
+        clearExisting: true, entities: [{ type: 'cube', name: 'Table' }],
+        environment: { ambientBrightness: 0.5 },
+      }, { store: useEditorStore.getState(), dispatchCommand: vi.fn() });
+      await act(async () => { await vi.advanceTimersByTimeAsync(PLAY_SCENE_LOAD_TIMEOUT_MS); });
+      const result = await pending;
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('visible');
+      expect(sent).not.toContain('new_scene');
+      expect(sent).not.toContain('stop');
+      expect(spawnEntity).not.toHaveBeenCalled();
+      expect(updateAmbientLight).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().engineMode).toBe(mode);
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps accepted replacement pending while hidden, then authors only after both confirmations', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const spawnEntity = vi.fn(() => 'table-1');
+    const updateAmbientLight = vi.fn();
+    vi.useFakeTimers();
+    try {
+      act(() => useEditorStore.setState({ engineMode: 'play', spawnEntity, updateAmbientLight }));
+      const loadsBefore = useEditorStore.getState().sceneLoadCount;
+      let pending!: ReturnType<typeof compoundHandlers.create_scene_from_description>;
+      let finished = false;
+      act(() => {
+        pending = compoundHandlers.create_scene_from_description({
+          clearExisting: true, entities: [{ type: 'cube', name: 'Table' }],
+          environment: { ambientBrightness: 0.5 },
+        }, { store: useEditorStore.getState(), dispatchCommand: vi.fn() });
+        void pending.then(() => { finished = true; });
+        hidden.mockReturnValue(true);
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(sent).toContain('new_scene');
+      await act(async () => { await vi.advanceTimersByTimeAsync(2 * PLAY_SCENE_LOAD_TIMEOUT_MS); });
+      expect(finished).toBe(false);
+      expect(spawnEntity).not.toHaveBeenCalled();
+      expect(updateAmbientLight).not.toHaveBeenCalled();
+      await act(async () => {
+        hidden.mockReturnValue(false);
+        document.dispatchEvent(new Event('visibilitychange'));
+        useEditorStore.setState({ engineMode: 'edit' });
+      });
+      expect(finished).toBe(false);
+      expect(spawnEntity).not.toHaveBeenCalled();
+      act(() => useEditorStore.setState({ sceneLoadCount: loadsBefore + 1 }));
+      expect((await pending).success).toBe(true);
+      expect(spawnEntity).toHaveBeenCalledOnce();
+      expect(updateAmbientLight).toHaveBeenCalledOnce();
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('times out after returning to the visible editor without confirmation', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const spawnEntity = vi.fn(() => 'table-1');
+    vi.useFakeTimers();
+    try {
+      act(() => useEditorStore.setState({ engineMode: 'play', spawnEntity }));
+      let pending!: ReturnType<typeof compoundHandlers.create_scene_from_description>;
+      let finished = false;
+      act(() => {
+        pending = compoundHandlers.create_scene_from_description({
+          clearExisting: true, entities: [{ type: 'cube', name: 'Table' }],
+        }, { store: useEditorStore.getState(), dispatchCommand: vi.fn() });
+        void pending.then(() => { finished = true; });
+        hidden.mockReturnValue(true);
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2 * PLAY_SCENE_LOAD_TIMEOUT_MS); });
+      expect(finished).toBe(false);
+      act(() => {
+        hidden.mockReturnValue(false);
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(PLAY_SCENE_LOAD_TIMEOUT_MS); });
+      expect((await pending).success).toBe(false);
+      expect(spawnEntity).not.toHaveBeenCalled();
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('does not author onto a scene that supersedes the accepted assistant replacement', async () => {

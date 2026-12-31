@@ -25,6 +25,7 @@ import { getCapabilityUnavailability } from '@/lib/config/providers';
 import { EngineDispatchThrewError } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { useEditorStore } from '@/stores/editorStore';
+import { isTabHidden } from '@/lib/engine/engineAnswers';
 import { PLAY_SCENE_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { buildEntityIndex, findEntityByName } from '@/lib/engine/entityIndex';
 import { buildStoreComponent, buildStoreComponentWithReport } from '@/lib/engine/gameComponentWire';
@@ -55,17 +56,30 @@ async function waitForReplacementInEdit(before: ToolCallContext['store']): Promi
     isCurrent(state) && state.sceneLoadCount > before.sceneLoadCount && state.engineMode === 'edit';
 
   const applied = await new Promise<boolean>((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (value: boolean) => {
       clearTimeout(timer);
       unsubscribe();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', waitWhileVisible);
       resolve(value);
     };
     const check = (state: ToolCallContext['store']) => {
       if (!isCurrent(state)) finish(false);
       else if (isReady(state)) finish(true);
     };
-    const timer = setTimeout(() => finish(false), PLAY_SCENE_LOAD_TIMEOUT_MS);
+    // A queued clear cannot be cancelled just because the tab stopped rendering.
+    // Give the engine its confirmation window on return to the visible tab.
+    const waitWhileVisible = () => {
+      clearTimeout(timer);
+      if (!isTabHidden()) {
+        timer = setTimeout(() => {
+          if (!isTabHidden()) finish(false);
+        }, PLAY_SCENE_LOAD_TIMEOUT_MS);
+      }
+    };
     const unsubscribe = useEditorStore.subscribe(check);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', waitWhileVisible);
+    waitWhileVisible();
     // Also handles a synchronous engine response received inside newScene().
     check(useEditorStore.getState());
   });
@@ -528,6 +542,12 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     // `newScene` was made boolean to close (#10056). Stop before spawning.
     if (clearExisting) {
       const beforeReplacement = useEditorStore.getState();
+      if (beforeReplacement.engineMode !== 'edit' && isTabHidden()) {
+        return {
+          success: false,
+          error: 'The existing scene was not cleared. Make the editor tab visible before replacing a running or paused scene, then try again.',
+        };
+      }
       let cleared: boolean;
       try {
         cleared = ctx.store.newScene();
