@@ -4,6 +4,7 @@
 //! including bones, slots, skins, and IK constraints.
 
 use bevy::prelude::*;
+use bevy::sprite_render::{ColorMaterial, MeshMaterial2d};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -141,6 +142,69 @@ pub struct BoneWorldTransforms2d {
     /// Per-bone: (world_position, world_rotation_deg, world_scale).
     /// Indexed by bone order in SkeletonData2d.bones.
     pub transforms: Vec<(Vec2, f32, Vec2)>,
+}
+
+/// Stop drawing the mesh of a skeleton that is gone, whoever took it: the command, undo,
+/// redo, or Stop. `H` is the bridge's component with the handles of what was drawn.
+pub fn remove_meshes_without_skeleton<H: Component>(
+    mut commands: Commands,
+    orphans: Query<Entity, (With<SkinnedMesh2d>, Without<SkeletonData2d>)>,
+) {
+    for entity in &orphans {
+        // `SkinnedMeshInitialized` too, or a skeleton that comes back is never drawn.
+        commands.entity(entity).try_remove::<(
+            SkinnedMesh2d,
+            SkinnedMeshInitialized,
+            BoneWorldTransforms2d,
+            Mesh2d,
+            MeshMaterial2d<ColorMaterial>,
+            H,
+        )>();
+    }
+}
+
+#[cfg(test)]
+mod orphan_mesh_tests {
+    use super::*;
+
+    #[derive(Component)]
+    struct Handles;
+
+    #[test]
+    fn a_mesh_goes_with_its_skeleton_and_not_before() {
+        let mut app = App::new();
+        app.add_systems(Update, remove_meshes_without_skeleton::<Handles>);
+        let rig = app.world_mut().spawn((
+            SkeletonData2d::default(),
+            SkeletonEnabled2d,
+            SkinnedMeshInitialized,
+            SkinnedMesh2d {
+                bind_positions: vec![],
+                bind_uvs: vec![],
+                triangles: vec![],
+                vertex_bone_indices: vec![],
+                vertex_bone_weights: vec![],
+                bind_pose_transforms: vec![],
+                source_attachment: "cloak".into(),
+            },
+            Mesh2d(Handle::default()),
+            MeshMaterial2d::<ColorMaterial>(Handle::default()),
+            Handles,
+        )).id();
+        // A 2D mesh of its own, such as that of a sprite, is no business of this system.
+        let other = app.world_mut().spawn(Mesh2d(Handle::default())).id();
+
+        app.update();
+        assert!(app.world().entity(rig).contains::<Mesh2d>());
+
+        app.world_mut().entity_mut(rig).remove::<SkeletonData2d>();
+        app.update();
+        let gone = app.world().entity(rig);
+        assert!(!gone.contains::<Mesh2d>() && !gone.contains::<MeshMaterial2d<ColorMaterial>>());
+        assert!(!gone.contains::<SkinnedMesh2d>() && !gone.contains::<Handles>());
+        assert!(!gone.contains::<SkinnedMeshInitialized>(), "a skeleton that comes back is drawn again");
+        assert!(app.world().entity(other).contains::<Mesh2d>());
+    }
 }
 
 impl Default for SkeletonData2d {

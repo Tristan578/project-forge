@@ -911,6 +911,13 @@ pub(super) fn init_skinned_meshes_2d(
     }
 }
 
+pub(super) fn remove_meshes_without_skeleton(
+    commands: Commands,
+    orphans: Query<Entity, (With<SkinnedMesh2d>, Without<SkeletonData2d>)>,
+) {
+    crate::core::skeleton2d::remove_meshes_without_skeleton::<SkinnedMeshHandles>(commands, orphans);
+}
+
 // ========== Cached World Transforms System ==========
 
 /// Compute and cache bone world transforms for all enabled skeletons.
