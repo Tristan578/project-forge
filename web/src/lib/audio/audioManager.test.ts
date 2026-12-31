@@ -882,6 +882,96 @@ describe('audioManager', () => {
     });
   });
 
+  describe('music under a voice', () => {
+    const VOICE = {
+      volume: 1, pitch: 1, loopAudio: false, spatial: false, maxDistance: 50, refDistance: 1, rolloffFactor: 1, bus: 'voice',
+    };
+    /** Every source that was made. Like in a browser, a stopped one reports its end later, here with `onended()`. */
+    let sources: MockAudioBufferSourceNode[];
+
+    beforeEach(async () => {
+      const ctx = audioManager.ensureContext();
+      await audioManager.loadBuffer('line', new ArrayBuffer(8));
+      sources = [];
+      vi.mocked(ctx.createBufferSource).mockImplementation(() => {
+        const source = new MockAudioBufferSourceNode();
+        source.stop = vi.fn();
+        sources.push(source);
+        return source as unknown as AudioBufferSourceNode;
+      });
+    });
+
+    /** The level that the music was last sent to. */
+    const musicLevel = () => {
+      const { gain } = (getInternal().buses.get('music') as { duckGainNode: MockGainNode }).duckGainNode;
+      return gain.linearRampToValueAtTime.mock.lastCall?.[0];
+    };
+
+    it('comes back when the voice of an object ends by itself', () => {
+      audioManager.createInstance('npc', 'line', VOICE);
+      audioManager.play('npc');
+      expect(musicLevel()).toBe(0.3);
+
+      sources[0].onended!();
+      expect(musicLevel()).toBe(1);
+
+      audioManager.play('npc');
+      expect(musicLevel()).toBe(0.3);
+    });
+
+    it.each(['ends by itself', 'is cancelled'])('comes back when a voice played once %s', (how) => {
+      const id = audioManager.playOneShot('line', { bus: 'voice' });
+      expect(musicLevel()).toBe(0.3);
+
+      if (how === 'is cancelled') audioManager.cancelOneShot(id);
+      sources[0].onended!();
+      expect(musicLevel()).toBe(1);
+      expect(getInternal().activeDuckTriggers.get('voice')).toBe(0);
+    });
+
+    it('stays low until the last voice has ended, also when one that has ended is stopped', () => {
+      audioManager.createInstance('npc', 'line', VOICE);
+      audioManager.play('npc');
+      audioManager.playOneShot('line', { bus: 'voice' });
+
+      sources[0].onended!();
+      audioManager.stop('npc');
+      expect(musicLevel()).toBe(0.3);
+
+      sources[1].onended!();
+      expect(musicLevel()).toBe(1);
+    });
+
+    it('comes back while the voice is paused, and is low again after that', () => {
+      audioManager.createInstance('npc', 'line', VOICE);
+      audioManager.play('npc');
+      audioManager.pause('npc');
+      expect(musicLevel()).toBe(1);
+
+      audioManager.resume('npc');
+      // The paused source reports its end now. The voice goes on.
+      sources[0].onended!();
+      expect(musicLevel()).toBe(0.3);
+      expect(audioManager.isPlaying('npc')).toBe(true);
+
+      audioManager.stop('npc');
+      expect(musicLevel()).toBe(1);
+    });
+
+    it('goes on where it was paused, after the paused source has reported its end', () => {
+      audioManager.createInstance('npc', 'line', VOICE);
+      audioManager.play('npc');
+      Object.assign(getInternal().ctx!, { currentTime: 0.4 });
+      audioManager.pause('npc');
+      sources[0].onended!();
+
+      const start = vi.spyOn(MockAudioBufferSourceNode.prototype, 'start');
+      audioManager.resume('npc');
+      expect(start).toHaveBeenCalledWith(0, 0.4);
+      start.mockRestore();
+    });
+  });
+
   describe('occlusion', () => {
     beforeEach(async () => {
       const data = new ArrayBuffer(100);
