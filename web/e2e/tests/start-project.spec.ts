@@ -10,6 +10,10 @@ import crystalRun3dGdd from '../fixtures/gdd/crystal-run-3d.json';
  * the WASM engine, which this job does not build.
  */
 
+// In WebKit, requests of a page that the app's service worker controls do not reach `page.route`.
+// They went to the server of the test run, which has no account and answers 401.
+test.use({ serviceWorkers: 'block' });
+
 const PROJECT_ID = 'e2e-start-project';
 const IDEA = 'a space platformer with lasers';
 

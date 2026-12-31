@@ -97,6 +97,7 @@ pub(super) fn apply_csg_requests(
         Option<&SkeletalAnimation2d>,
     )>,
     csg_data_query: Query<(&EntityId, Option<&core::csg::CsgMeshData>)>,
+    hierarchy: core::entity_tree::SourceHierarchy,
     mut history: ResMut<HistoryStack>,
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
@@ -110,73 +111,71 @@ pub(super) fn apply_csg_requests(
         let entity_b = mesh_query.iter()
             .find(|(_, eid, ..)| eid.0 == request.entity_id_b);
 
+        let refuse = |reason: &str| {
+            tracing::warn!("CSG refused: {}", reason);
+            events::emit_csg_error(reason, request.request_id.as_deref());
+        };
+
         let (Some(a_data), Some(b_data)) = (entity_a, entity_b) else {
-            tracing::warn!("CSG: one or both entities not found");
-            events::emit_csg_error("One or both entities not found");
+            refuse("One of the two objects is not in the scene any more.");
             continue;
         };
+        let (a_entity, a_id, a_name, _, _, _, a_mat, a_mesh3d, _) = a_data;
+        let (b_entity, b_id, b_name, _, _, _, _, b_mesh3d, _) = b_data;
+        if a_id.0 == b_id.0 {
+            refuse("Choose two different objects.");
+            continue;
+        }
 
-        // 2. Get Mesh handles
-        let (entity_a_ent, a_eid, a_name, a_transform, a_visible, a_etype,
-             a_mat, a_mesh3d, a_asset_ref) = a_data;
-        let (entity_b_ent, _b_eid, _b_name, b_transform, _b_visible, _b_etype,
-             _b_mat, b_mesh3d, _b_asset_ref) = b_data;
+        // 2. Get the meshes. Lights and imported models have none of their own.
+        let shape = |mesh: Option<&Mesh3d>| {
+            mesh.and_then(|handle| meshes.get(&handle.0))
+                .filter(|mesh| core::procedural_mesh::mesh_geometry(mesh).is_some())
+        };
+        let (a_shape, b_shape) = (shape(a_mesh3d), shape(b_mesh3d));
+        let without_shape: Vec<String> = [(a_shape, a_name), (b_shape, b_name)]
+            .into_iter()
+            .filter(|(shape, _)| shape.is_none())
+            .map(|(_, name)| name.0.clone())
+            .collect();
+        if let Some(reason) = core::mesh_refusals::refuse_cut(&without_shape) {
+            refuse(&reason);
+            continue;
+        }
+        let (Some(a_mesh), Some(b_mesh)) = (a_shape, b_shape) else { continue };
 
-        let Some(a_mesh_handle) = a_mesh3d else {
-            tracing::warn!("CSG: entity A has no Mesh3d component");
-            events::emit_csg_error("Entity A has no mesh");
-            continue;
+        // 3. Convert to csgrs format (world space)
+        let convert = |mesh, entity, name: &EntityName| {
+            core::csg::bevy_mesh_to_csg(mesh, &hierarchy.world_transform(entity))
+                .map_err(|e| {
+                    tracing::warn!("CSG: {e}");
+                    core::mesh_refusals::unusable_shape(&name.0)
+                })
         };
-        let Some(b_mesh_handle) = b_mesh3d else {
-            tracing::warn!("CSG: entity B has no Mesh3d component");
-            events::emit_csg_error("Entity B has no mesh");
-            continue;
-        };
-
-        // 3. Get actual Mesh assets
-        let Some(a_mesh) = meshes.get(&a_mesh_handle.0) else {
-            tracing::warn!("CSG: could not load mesh asset for entity A");
-            events::emit_csg_error("Could not load mesh for entity A");
-            continue;
-        };
-        let Some(b_mesh) = meshes.get(&b_mesh_handle.0) else {
-            tracing::warn!("CSG: could not load mesh asset for entity B");
-            events::emit_csg_error("Could not load mesh for entity B");
-            continue;
-        };
-
-        // 4. Convert to csgrs format (world space)
-        let csg_a = match core::csg::bevy_mesh_to_csg(a_mesh, a_transform) {
-            Ok(m) => m,
-            Err(e) => {
-                tracing::warn!("CSG: failed to convert entity A mesh: {}", e);
-                events::emit_csg_error(&format!("Failed to convert mesh A: {}", e));
-                continue;
-            }
-        };
-        let csg_b = match core::csg::bevy_mesh_to_csg(b_mesh, b_transform) {
-            Ok(m) => m,
-            Err(e) => {
-                tracing::warn!("CSG: failed to convert entity B mesh: {}", e);
-                events::emit_csg_error(&format!("Failed to convert mesh B: {}", e));
+        let (csg_a, csg_b) = match (convert(a_mesh, a_entity, a_name), convert(b_mesh, b_entity, b_name)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(reason), _) | (_, Err(reason)) => {
+                refuse(&reason);
                 continue;
             }
         };
 
-        // 5. Perform CSG operation
-        let result_csg = core::csg::perform_csg(&csg_a, &csg_b, operation_name);
-
-        // 6. Convert result back to Bevy Mesh
-        let (result_mesh, mesh_data) = match core::csg::csg_to_bevy_mesh(&result_csg) {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::warn!("CSG: operation produced invalid result: {}", e);
-                events::emit_csg_error(&format!("CSG operation failed: {}", e));
+        // 4. Perform CSG operation
+        let result_csg = match core::csg::perform_csg(&csg_a, &csg_b, operation_name) {
+            Ok(result) => result,
+            Err(reason) => {
+                refuse(&core::mesh_refusals::too_detailed(&a_name.0, &b_name.0, &reason));
                 continue;
             }
         };
 
-        // 7. Create result entity
+        // 5. Convert result back to Bevy Mesh. It fails only when nothing is left.
+        let Ok((result_mesh, mesh_data)) = core::csg::csg_to_bevy_mesh(&result_csg) else {
+            refuse(&core::mesh_refusals::empty_result(operation_name, &a_name.0, &b_name.0));
+            continue;
+        };
+
+        // 6. Create result entity
         let result_material = a_mat.cloned().unwrap_or_default();
         let result_entity_id = EntityId::default();
         let result_entity_id_str = result_entity_id.0.clone();
@@ -192,7 +191,7 @@ pub(super) fn apply_csg_requests(
         // Position at identity transform (mesh is already in world space)
         let result_transform = Transform::IDENTITY;
 
-        commands.spawn((
+        let result_entity = commands.spawn((
             EntityType::CsgResult,
             result_entity_id.clone(),
             EntityName::new(&result_name),
@@ -202,9 +201,9 @@ pub(super) fn apply_csg_requests(
             MeshMaterial3d(materials.add(StandardMaterial::default())),
             result_transform,
             mesh_data.clone(),  // CsgMeshData component
-        ));
+        )).id();
 
-        // 8. Build helper function for snapshots
+        // 7. Build helper function for snapshots
         let build_snapshot = |eid: &EntityId, ename: &EntityName, etransform: &Transform,
                               evisible: &EntityVisible, etype: Option<&EntityType>,
                               emat: Option<&MaterialData>, easset: Option<&AssetRef>| -> core::history::EntitySnapshot {
@@ -335,26 +334,18 @@ pub(super) fn apply_csg_requests(
             snap
         };
 
-        // Build source snapshots if we're deleting them
-        let source_a_snapshot = if request.delete_sources {
-            Some(build_snapshot(a_eid, a_name, a_transform, a_visible, a_etype, a_mat, a_asset_ref))
+        // Record the sources, and what is under them, if they are to be deleted
+        let sources = if request.delete_sources {
+            [a_data, b_data]
+                .into_iter()
+                .map(|(entity, eid, name, transform, visible, etype, mat, _, asset)| {
+                    (entity, build_snapshot(eid, name, transform, visible, etype, mat, asset))
+                })
+                .collect()
         } else {
-            None
+            Vec::new()
         };
-        let source_b_snapshot = if request.delete_sources {
-            // Re-query entity B to obtain the full tuple needed for snapshot.
-            // The entity was already confirmed present above, so this should always succeed.
-            if let Some((_, b_eid, b_name, b_transform, b_visible, b_etype, b_mat, _, b_asset)) =
-                mesh_query.iter().find(|(_, eid, ..)| eid.0 == request.entity_id_b)
-            {
-                Some(build_snapshot(b_eid, b_name, b_transform, b_visible, b_etype, b_mat, b_asset))
-            } else {
-                tracing::warn!("CSG: entity B disappeared before snapshot could be taken");
-                None
-            }
-        } else {
-            None
-        };
+        let replaced = hierarchy.record(sources);
 
         // Build result snapshot
         let result_snapshot = {
@@ -369,21 +360,13 @@ pub(super) fn apply_csg_requests(
             snap
         };
 
+        // 8. Delete the sources, if requested. Their children move to the result.
+        core::entity_tree::replace_sources(&mut commands, &replaced, result_entity);
+
         // 9. Push history action
-        history.push(core::history::UndoableAction::CsgOperation {
-            source_a_snapshot,
-            source_b_snapshot,
-            result_snapshot,
-            sources_deleted: request.delete_sources,
-        });
+        history.push(core::history::UndoableAction::CsgOperation { replaced, result_snapshot });
 
-        // 10. Delete source entities if requested
-        if request.delete_sources {
-            commands.entity(entity_a_ent).despawn();
-            commands.entity(entity_b_ent).despawn();
-        }
-
-        // 11. Select the result entity (entity not yet spawned, clear and add ID only)
+        // 10. Select the result entity (entity not yet spawned, clear and add ID only)
         selection.clear();
         selection.entity_ids.insert(result_entity_id_str.clone());
         selection_events.write(SelectionChangedEvent {
@@ -392,8 +375,8 @@ pub(super) fn apply_csg_requests(
             primary_name: Some(result_name.clone()),
         });
 
-        // 12. Emit completion event
-        events::emit_csg_completed(&result_entity_id_str, &result_name, operation_name);
+        // 11. Emit completion event
+        events::emit_csg_completed(&result_entity_id_str, &result_name, operation_name, request.request_id.as_deref());
 
         tracing::info!("CSG operation completed: {}", result_name);
     }

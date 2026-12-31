@@ -238,6 +238,18 @@ describe('startScriptRunner', () => {
     expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'timeout' }));
   });
 
+  // A script that eases towards a place goes past it in a long frame, further each time (#10781).
+  it('tells scripts of a long frame as a short one, and keeps the real time of the game', async () => {
+    const { runner, of, output } = setUp();
+    for (let i = 0; i < 3; i += 1) {
+      vi.advanceTimersByTime(1000);
+      runner.tick(frame());
+    }
+    expect(of('tick').map(({ dt }) => dt)).toEqual([0.1, 0.1, 0.1]);
+    expect(of('tick')[2].elapsed).toBeCloseTo(3, 2);
+    expect(output.frame.mock.calls[2][1]).toBeCloseTo(3000, 0);
+  });
+
   it('answers a call on a channel that the host does not have with a reason', async () => {
     const { say, runner, of } = setUp();
     await say({ type: 'async_request', requestId: 'r1', channel: 'ai', method: 'generateTexture', args: {} });

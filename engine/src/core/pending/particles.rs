@@ -1,14 +1,14 @@
 //! Particle system pending commands.
 
 use super::PendingCommands;
-use crate::core::particles::ParticleData;
+use crate::core::particles::ParticleChange;
 
 // === Request Structs ===
 
 #[derive(Debug, Clone)]
 pub struct ParticleUpdate {
     pub entity_id: String,
-    pub particle_data: ParticleData,
+    pub change: ParticleChange,
 }
 
 #[derive(Debug, Clone)]
@@ -20,12 +20,6 @@ pub struct ParticleToggle {
 #[derive(Debug, Clone)]
 pub struct ParticleRemoval {
     pub entity_id: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct ParticlePresetRequest {
-    pub entity_id: String,
-    pub preset: String,
 }
 
 #[derive(Debug, Clone)]
@@ -50,10 +44,6 @@ impl PendingCommands {
         self.particle_removals.push(removal);
     }
 
-    pub fn queue_particle_preset(&mut self, request: ParticlePresetRequest) {
-        self.particle_preset_requests.push(request);
-    }
-
     pub fn queue_particle_playback(&mut self, playback: ParticlePlayback) {
         self.particle_playback.push(playback);
     }
@@ -71,10 +61,6 @@ pub fn queue_particle_toggle_from_bridge(toggle: ParticleToggle) -> bool {
 
 pub fn queue_particle_removal_from_bridge(removal: ParticleRemoval) -> bool {
     super::with_pending(|pc| pc.queue_particle_removal(removal)).is_some()
-}
-
-pub fn queue_particle_preset_from_bridge(request: ParticlePresetRequest) -> bool {
-    super::with_pending(|pc| pc.queue_particle_preset(request)).is_some()
 }
 
 pub fn queue_particle_playback_from_bridge(playback: ParticlePlayback) -> bool {

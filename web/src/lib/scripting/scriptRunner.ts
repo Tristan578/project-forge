@@ -24,7 +24,7 @@ import type {
 import type { DialogueConnection, DialogueMessage } from './dialogueBridge';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
-  MANY_MESSAGES, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_WAITING_TICKS_OF_WORK,
+  MANY_MESSAGES, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_SCRIPT_FRAME_SECONDS, MAX_WAITING_TICKS_OF_WORK,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 
@@ -670,7 +670,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     if (dialogue) allowances.dialogueWork.take(dialogue.takeWork());
     post({
       type: 'tick',
-      dt,
+      dt: Math.min(dt, MAX_SCRIPT_FRAME_SECONDS),
       elapsed,
       // Send deltas when available, fall back to full state
       entities: entitiesDelta ? undefined : tickData.entities,

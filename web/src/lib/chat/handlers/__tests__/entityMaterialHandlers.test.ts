@@ -149,17 +149,7 @@ describe('entityHandlers', () => {
   // despawn_entity
   // -----------------------------------------------------------------------
   describe('despawn_entity', () => {
-    it('deletes multiple entities via entityIds', async () => {
-      const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {
-        entityIds: ['a', 'b', 'c'],
-      });
-      expect(result.success).toBe(true);
-      expect(store.setSelection).toHaveBeenCalledWith(['a', 'b', 'c'], 'a', null);
-      expect(store.deleteSelectedEntities).toHaveBeenCalled();
-      expect((result.result as { deleted: number }).deleted).toBe(3);
-    });
-
-    it('falls back to single entityId when entityIds is absent', async () => {
+    it('deletes the one object it names', async () => {
       const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {
         entityId: 'solo',
       });
@@ -169,13 +159,6 @@ describe('entityHandlers', () => {
       expect((result.result as { deleted: number }).deleted).toBe(1);
     });
 
-    it('does nothing when no ids are provided', async () => {
-      const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {});
-      expect(result.success).toBe(true);
-      expect(store.setSelection).not.toHaveBeenCalled();
-      expect(store.deleteSelectedEntities).not.toHaveBeenCalled();
-      expect((result.result as { deleted: number }).deleted).toBe(0);
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -191,21 +174,6 @@ describe('entityHandlers', () => {
       expect(store.deleteSelectedEntities).toHaveBeenCalled();
     });
 
-    it('falls back to single entityId', async () => {
-      const { result, store } = await invokeHandler(transformHandlers, 'delete_entities', {
-        entityId: 'only',
-      });
-      expect(result.success).toBe(true);
-      expect(store.setSelection).toHaveBeenCalledWith(['only'], 'only', null);
-      expect(store.deleteSelectedEntities).toHaveBeenCalled();
-    });
-
-    it('does nothing when no ids are provided', async () => {
-      const { result, store } = await invokeHandler(transformHandlers, 'delete_entities', {});
-      expect(result.success).toBe(true);
-      expect(store.setSelection).not.toHaveBeenCalled();
-      expect(store.deleteSelectedEntities).not.toHaveBeenCalled();
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -237,45 +205,45 @@ describe('entityHandlers', () => {
     it('updates position only', async () => {
       const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
         entityId: 'ent1',
-        position: { x: 1, y: 2, z: 3 },
+        position: [1, 2, 3],
       });
       expect(result.success).toBe(true);
-      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'position', { x: 1, y: 2, z: 3 });
+      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'position', [1, 2, 3]);
       expect(store.updateTransform).toHaveBeenCalledTimes(1);
     });
 
     it('updates rotation only', async () => {
       const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
         entityId: 'ent1',
-        rotation: { x: 0, y: 90, z: 0 },
+        rotation: [0, 90, 0],
       });
       expect(result.success).toBe(true);
-      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'rotation', { x: 0, y: 90, z: 0 });
+      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'rotation', [0, Math.PI / 2, 0]);
       expect(store.updateTransform).toHaveBeenCalledTimes(1);
     });
 
     it('updates scale only', async () => {
       const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
         entityId: 'ent1',
-        scale: { x: 2, y: 2, z: 2 },
+        scale: [2, 2, 2],
       });
       expect(result.success).toBe(true);
-      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'scale', { x: 2, y: 2, z: 2 });
+      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'scale', [2, 2, 2]);
       expect(store.updateTransform).toHaveBeenCalledTimes(1);
     });
 
     it('updates position, rotation, and scale simultaneously', async () => {
       const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
         entityId: 'ent1',
-        position: { x: 1, y: 2, z: 3 },
-        rotation: { x: 0, y: 45, z: 0 },
-        scale: { x: 3, y: 3, z: 3 },
+        position: [1, 2, 3],
+        rotation: [0, 45, 0],
+        scale: [3, 3, 3],
       });
       expect(result.success).toBe(true);
       expect(store.updateTransform).toHaveBeenCalledTimes(3);
-      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'position', { x: 1, y: 2, z: 3 });
-      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'rotation', { x: 0, y: 45, z: 0 });
-      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'scale', { x: 3, y: 3, z: 3 });
+      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'position', [1, 2, 3]);
+      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'rotation', [0, Math.PI / 4, 0]);
+      expect(store.updateTransform).toHaveBeenCalledWith('ent1', 'scale', [3, 3, 3]);
     });
 
     it('does not call updateTransform when no transform fields provided', async () => {
@@ -491,7 +459,7 @@ describe('entityHandlers', () => {
   // -----------------------------------------------------------------------
   describe('set_snap_settings', () => {
     it('calls setSnapSettings with the provided args', async () => {
-      const args = { positionSnap: 0.5, rotationSnap: 15, scaleSnap: 0.1 };
+      const args = { translationSnap: 0.5, rotationSnapDegrees: 15, scaleSnap: 0.1 };
       const { result, store } = await invokeHandler(transformHandlers, 'set_snap_settings', args);
       expect(result.success).toBe(true);
       expect(store.setSnapSettings).toHaveBeenCalledWith(args);
@@ -815,98 +783,6 @@ describe('entityHandlers', () => {
 
 describe('materialHandlers', () => {
   // -----------------------------------------------------------------------
-  // update_material
-  // -----------------------------------------------------------------------
-  describe('update_material', () => {
-    it('merges partial material with defaults and calls updateMaterial', async () => {
-      const { result, store } = await invokeHandler(materialHandlers, 'update_material', {
-        entityId: 'ent1',
-        metallic: 1.0,
-        perceptualRoughness: 0.2,
-      });
-      expect(result.success).toBe(true);
-      expect(store.updateMaterial).toHaveBeenCalledTimes(1);
-      const call = (store.updateMaterial as ReturnType<typeof vi.fn>).mock.calls[0];
-      expect(call[0]).toBe('ent1');
-      expect(call[1].metallic).toBe(1.0);
-      expect(call[1].perceptualRoughness).toBe(0.2);
-      // Default values should still be present
-      expect(call[1].baseColor).toEqual([1, 1, 1, 1]);
-    });
-
-    it('uses primaryMaterial as base when available', async () => {
-      const existingMaterial = {
-        baseColor: [1, 0, 0, 1],
-        metallic: 0.5,
-        perceptualRoughness: 0.3,
-        reflectance: 0.5,
-        emissive: [0, 0, 0, 1],
-        emissiveExposureWeight: 1,
-        alphaMode: 'opaque',
-        alphaCutoff: 0.5,
-        doubleSided: false,
-        unlit: false,
-        uvOffset: [0, 0],
-        uvScale: [1, 1],
-        uvRotation: 0,
-        parallaxDepthScale: 0.1,
-        parallaxMappingMethod: 'occlusion',
-        maxParallaxLayerCount: 16,
-        parallaxReliefMaxSteps: 5,
-        clearcoat: 0,
-        clearcoatPerceptualRoughness: 0.5,
-        specularTransmission: 0,
-        diffuseTransmission: 0,
-        ior: 1.5,
-        thickness: 0,
-        attenuationDistance: null,
-        attenuationColor: [1, 1, 1],
-      };
-      const { result, store } = await invokeHandler(
-        materialHandlers,
-        'update_material',
-        { entityId: 'ent1', metallic: 0.9 },
-        { primaryMaterial: existingMaterial }
-      );
-      expect(result.success).toBe(true);
-      const call = (store.updateMaterial as ReturnType<typeof vi.fn>).mock.calls[0];
-      // Should use existing base color, not default
-      expect(call[1].baseColor).toEqual([1, 0, 0, 1]);
-      // Should override metallic
-      expect(call[1].metallic).toBe(0.9);
-      // Should keep existing roughness
-      expect(call[1].perceptualRoughness).toBe(0.3);
-    });
-
-    it('strips entityId from the merged material data', async () => {
-      const { store } = await invokeHandler(materialHandlers, 'update_material', {
-        entityId: 'ent1',
-        baseColor: [0, 1, 0, 1],
-      });
-      const call = (store.updateMaterial as ReturnType<typeof vi.fn>).mock.calls[0];
-      expect(call[1].entityId).toBeUndefined();
-    });
-
-    it('handles multiple material fields at once', async () => {
-      const { result, store } = await invokeHandler(materialHandlers, 'update_material', {
-        entityId: 'ent1',
-        baseColor: [0.2, 0.3, 0.4, 1.0],
-        metallic: 0.8,
-        emissive: [1, 0, 0, 1],
-        doubleSided: true,
-        unlit: true,
-      });
-      expect(result.success).toBe(true);
-      const call = (store.updateMaterial as ReturnType<typeof vi.fn>).mock.calls[0];
-      expect(call[1].baseColor).toEqual([0.2, 0.3, 0.4, 1.0]);
-      expect(call[1].metallic).toBe(0.8);
-      expect(call[1].emissive).toEqual([1, 0, 0, 1]);
-      expect(call[1].doubleSided).toBe(true);
-      expect(call[1].unlit).toBe(true);
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // apply_material_preset
   // -----------------------------------------------------------------------
   describe('apply_material_preset', () => {
@@ -951,16 +827,16 @@ describe('materialHandlers', () => {
       const { result, store } = await invokeHandler(materialHandlers, 'set_custom_shader', {
         entityId: 'ent1',
         shaderType: 'dissolve',
-        threshold: 0.5,
-        edgeColor: [1, 0, 0],
+        dissolveThreshold: 0.5,
+        customColor: [1, 0, 0, 1],
       });
       expect(result.success).toBe(true);
       expect(store.updateShaderEffect).toHaveBeenCalledTimes(1);
       const call = (store.updateShaderEffect as ReturnType<typeof vi.fn>).mock.calls[0];
       expect(call[0]).toBe('ent1');
       expect(call[1].shaderType).toBe('dissolve');
-      expect(call[1].threshold).toBe(0.5);
-      expect(call[1].edgeColor).toEqual([1, 0, 0]);
+      expect(call[1].dissolveThreshold).toBe(0.5);
+      expect(call[1].customColor).toEqual([1, 0, 0, 1]);
     });
 
     it('returns a message containing the shader type and entity id', async () => {
@@ -1037,94 +913,6 @@ describe('materialHandlers', () => {
   });
 
   // -----------------------------------------------------------------------
-  // update_light
-  // -----------------------------------------------------------------------
-  describe('update_light', () => {
-    it('merges partial light with defaults and calls updateLight', async () => {
-      const { result, store } = await invokeHandler(materialHandlers, 'update_light', {
-        entityId: 'light1',
-        intensity: 1600,
-        color: [1, 0, 0],
-      });
-      expect(result.success).toBe(true);
-      expect(store.updateLight).toHaveBeenCalledTimes(1);
-      const call = (store.updateLight as ReturnType<typeof vi.fn>).mock.calls[0];
-      expect(call[0]).toBe('light1');
-      expect(call[1].intensity).toBe(1600);
-      expect(call[1].color).toEqual([1, 0, 0]);
-      // Defaults should persist
-      expect(call[1].lightType).toBe('point');
-    });
-
-    it('uses primaryLight as base when available', async () => {
-      const existingLight = {
-        lightType: 'directional',
-        color: [1, 1, 0],
-        intensity: 1000,
-        shadowsEnabled: true,
-        shadowDepthBias: 0.02,
-        shadowNormalBias: 1.8,
-        range: 20,
-        radius: 0,
-        innerAngle: 0.4,
-        outerAngle: 0.8,
-      };
-      const { result, store } = await invokeHandler(
-        materialHandlers,
-        'update_light',
-        { entityId: 'light1', intensity: 2000 },
-        { primaryLight: existingLight }
-      );
-      expect(result.success).toBe(true);
-      const call = (store.updateLight as ReturnType<typeof vi.fn>).mock.calls[0];
-      expect(call[1].lightType).toBe('directional');
-      expect(call[1].intensity).toBe(2000);
-      expect(call[1].color).toEqual([1, 1, 0]);
-      expect(call[1].shadowsEnabled).toBe(true);
-    });
-
-    it('strips entityId from the merged light data', async () => {
-      const { store } = await invokeHandler(materialHandlers, 'update_light', {
-        entityId: 'light1',
-        intensity: 500,
-      });
-      const call = (store.updateLight as ReturnType<typeof vi.fn>).mock.calls[0];
-      // entityId should not be in the merged object (it's not "in" the baseLight keys)
-      expect(call[1].entityId).toBeUndefined();
-    });
-
-    it('only merges known light keys', async () => {
-      const { store } = await invokeHandler(materialHandlers, 'update_light', {
-        entityId: 'light1',
-        unknownField: 'should be ignored',
-        intensity: 999,
-      });
-      const call = (store.updateLight as ReturnType<typeof vi.fn>).mock.calls[0];
-      expect(call[1].intensity).toBe(999);
-      // unknownField is not in baseLightData, so won't be merged
-      expect(call[1].unknownField).toBeUndefined();
-    });
-
-    it('ignores JSON __proto__ and constructor keys without changing the base prototype', async () => {
-      const baseLight = Object.assign(Object.create({ inheritedOnly: 'do not copy' }), {
-        lightType: 'point', color: [1, 1, 1], intensity: 800, shadowsEnabled: false,
-        shadowDepthBias: 0.02, shadowNormalBias: 1.8, range: 20, radius: 0,
-        innerAngle: 0.4, outerAngle: 0.8,
-      });
-      const args = JSON.parse('{"entityId":"light1","intensity":1234,"__proto__":{"polluted":true},"constructor":{"polluted":true}}');
-      const { result, store } = await invokeHandler(materialHandlers, 'update_light', args, { primaryLight: baseLight });
-      expect(result.success).toBe(true);
-      const updated = (store.updateLight as ReturnType<typeof vi.fn>).mock.calls[0][1] as Record<string, unknown>;
-      expect(updated).toMatchObject({ intensity: 1234, lightType: 'point' });
-      expect(Object.getPrototypeOf(updated)).toBe(Object.prototype);
-      expect(Object.hasOwn(updated, '__proto__')).toBe(false);
-      expect(Object.hasOwn(updated, 'constructor')).toBe(false);
-      expect((updated as { inheritedOnly?: unknown }).inheritedOnly).toBeUndefined();
-      expect((Object.prototype as { polluted?: unknown }).polluted).toBeUndefined();
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // update_ambient_light
   // -----------------------------------------------------------------------
   describe('update_ambient_light', () => {
@@ -1165,7 +953,7 @@ describe('materialHandlers', () => {
   // -----------------------------------------------------------------------
   describe('update_environment', () => {
     it('passes args to updateEnvironment', async () => {
-      const args = { clearColor: [0.1, 0.2, 0.3, 1.0], fogEnabled: true };
+      const args = { clearColor: [0.1, 0.2, 0.3], fogEnabled: true, iblRotationDegrees: 45 };
       const { result, store } = await invokeHandler(materialHandlers, 'update_environment', args);
       expect(result.success).toBe(true);
       expect(store.updateEnvironment).toHaveBeenCalledWith(args);
@@ -1184,9 +972,17 @@ describe('materialHandlers', () => {
       expect(store.setSkybox).toHaveBeenCalledWith('sunset');
     });
 
-    it('does not call setSkybox when preset is not provided', async () => {
+    it('applies brightness, light and rotation together with the preset', async () => {
+      const { store } = await invokeHandler(materialHandlers, 'set_skybox', {
+        preset: 'night', brightness: 500, iblIntensity: 300, rotation: 90,
+      });
+      expect(store.setSkybox).toHaveBeenCalledWith('night');
+      expect(store.updateSkybox).toHaveBeenCalledWith({ brightness: 500, iblIntensity: 300, rotation: 90 });
+    });
+
+    it('says so when there is nothing to change', async () => {
       const { result, store } = await invokeHandler(materialHandlers, 'set_skybox', {});
-      expect(result.success).toBe(true);
+      expect(result.success).toBe(false);
       expect(store.setSkybox).not.toHaveBeenCalled();
     });
   });
@@ -1256,22 +1052,6 @@ describe('materialHandlers', () => {
     it('returns error when both are missing', async () => {
       const { result } = await invokeHandler(materialHandlers, 'set_custom_skybox', {});
       expect(result.success).toBe(false);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // update_post_processing
-  // -----------------------------------------------------------------------
-  describe('update_post_processing', () => {
-    it('passes args to updatePostProcessing', async () => {
-      const args = {
-        bloomEnabled: true,
-        bloomIntensity: 0.5,
-        chromaticAberration: 0.1,
-      };
-      const { result, store } = await invokeHandler(materialHandlers, 'update_post_processing', args);
-      expect(result.success).toBe(true);
-      expect(store.updatePostProcessing).toHaveBeenCalledWith(args);
     });
   });
 

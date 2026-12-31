@@ -35,9 +35,10 @@ describe('particleSlice', () => {
   });
 
   describe('particle commands', () => {
-    it('setParticle should dispatch', () => {
-      store.getState().setParticle('ent-1', { maxParticles: 1000 } as never);
-      expect(mockDispatch).toHaveBeenCalledWith('set_particle', { entityId: 'ent-1', maxParticles: 1000 });
+    // The engine keeps the other values of that effect.
+    it('setParticle sends the changed values and no others', () => {
+      store.getState().setParticle('ent-1', { maxParticles: 10 });
+      expect(mockDispatch).toHaveBeenCalledWith('set_particle', { entityId: 'ent-1', maxParticles: 10 });
     });
 
     it('removeParticle should dispatch', () => {

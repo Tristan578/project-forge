@@ -17,7 +17,7 @@ namespace set).
 | Function | Called When | Parameter |
 |----------|-----------|-----------|
 | `onStart()` | Play mode starts | — |
-| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame |
+| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame, at most 0.1. On a slow device the game runs slower instead of making large steps |
 | `onDestroy()` | Play mode stops | — |
 
 ## forge (Core)
@@ -312,7 +312,7 @@ function onUpdate() {
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `forge.time.delta` | `number` | Seconds since last frame |
+| `forge.time.delta` | `number` | Seconds since last frame, at most 0.1 |
 | `forge.time.elapsed` | `number` | Seconds since Play started |
 
 ## forge.state

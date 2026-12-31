@@ -7,8 +7,9 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_PIPELINE_LIVE_MS } from '../constants';
+import { E2E_TIMEOUT_PER_TEMPLATE_MS } from '../constants';
 import { TEMPLATE_REGISTRY } from '../../src/data/templates';
+import { buildTemplateGameComponents } from '../../src/lib/templates/templateSceneFile';
 import { SCENE_EXPORTED_EVENT } from '../../src/lib/engine/sceneExportWire';
 
 type Store = typeof useEditorStore;
@@ -34,17 +35,14 @@ const engineMode = (page: Page) => page.evaluate(() => (window.__EDITOR_STORE as
 
 // One start of the engine for each group. All in one takes two and a half minutes of software rendering.
 for (const dimension of ['2d', '3d']) test(`every ${dimension} template opens with its scripts, and plays @engine @engine-smoke`, async ({ page, editor }) => {
-  test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
   const entries = TEMPLATE_REGISTRY.filter(({ tags }) => tags.includes(dimension));
   expect(entries.length).toBeGreaterThan(1);
+  test.setTimeout(entries.length * E2E_TIMEOUT_PER_TEMPLATE_MS);
   await editor.load();
 
   for (const entry of entries) {
     await test.step(entry.name, async () => {
       const template = await entry.load();
-      // As if it were the first in this tab. What the last one left in the editor's stores (#10563)
-      // can make a game playable that is not.
-      await page.evaluate(() => { (window.__EDITOR_STORE as Store).setState({ allScripts: {}, allGameComponents: {} }); });
       const result = await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().loadTemplate(id), entry.id);
       if (!result.success) throw new Error(`${entry.name}: ${result.error}`);
       const skipped = new Set(result.skippedEntityIds);
@@ -58,14 +56,27 @@ for (const dimension of ['2d', '3d']) test(`every ${dimension} template opens wi
       }).toEqual(scripts);
       expect((await savedObjects(page)).map(({ entityId }) => entityId).sort()).toEqual(ids.sort());
       expect(await page.evaluate(() => Object.keys((window.__EDITOR_STORE as Store).getState().allScripts).sort())).toEqual(Object.keys(scripts).sort());
+      // And nothing of the template before (#10795), whose goal Play would look for in this one.
+      const components = Object.fromEntries(template.sceneData.entities
+        .filter(({ entityId }) => !skipped.has(entityId))
+        .map((entity) => [entity.entityId, buildTemplateGameComponents(entity).map(({ type }) => type)] as const)
+        .filter(([, types]) => types.length > 0));
+      expect(await page.evaluate(() => Object.fromEntries(Object.entries((window.__EDITOR_STORE as Store).getState().allGameComponents)
+        .map(([id, list]) => [id, list.map(({ type }) => type)])))).toEqual(components);
 
       await page.evaluate(() => { (window.__EDITOR_STORE as Store).setState({ scriptLogs: [] }); });
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => engineMode(page), { message: `${entry.name} plays` }).toBe('play');
-      // Long enough for each script to start and run for some frames.
+      // Long enough for each script to start and run for some frames: ten, which take ten
+      // seconds on a slow machine, and a second on a fast one, where the scripts start later.
       await page.evaluate(() => new Promise<void>((resolve) => {
-        let frames = 60;
-        requestAnimationFrame(function next() { if ((frames -= 1) > 0) requestAnimationFrame(next); else resolve(); });
+        const start = performance.now();
+        let frames = 0;
+        requestAnimationFrame(function next() {
+          frames += 1;
+          if (frames >= 10 && performance.now() - start >= 1000) resolve();
+          else requestAnimationFrame(next);
+        });
       }));
       const errors = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().scriptLogs
         .filter(({ level }) => level === 'error').map(({ message }) => message));
