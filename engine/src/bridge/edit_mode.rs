@@ -4,21 +4,38 @@ use bevy::prelude::*;
 use bevy::mesh::{Indices, VertexAttributeValues};
 use crate::core::entity_id::EntityId;
 use crate::core::edit_mode::{EditModeData, SelectionMode};
+use crate::core::mesh_selection::{self, MeshElements};
 use crate::core::pending_commands::PendingCommands;
 use super::events::emit_event;
 
-/// System to apply edit mode requests from pending commands.
+/// System to open objects for editing.
 #[cfg(not(feature = "runtime"))]
-pub fn apply_edit_mode_requests(
+pub fn enter_edit_mode(
     mut commands: Commands,
     mut pending: ResMut<PendingCommands>,
     mut edit_mode_query: Query<(Entity, &EntityId, Option<&mut EditModeData>)>,
     mesh_query: Query<&Mesh3d>,
-    mut meshes: ResMut<Assets<Mesh>>,
+    meshes: Res<Assets<Mesh>>,
 ) {
-    // Enter edit mode
     for request in pending.enter_edit_mode_requests.drain(..) {
+        // One object at a time: the editor shows one, and would take the selection of another
+        // for that of the one it shows.
+        for (_, id, other) in edit_mode_query.iter_mut() {
+            if let Some(mut other) = other.filter(|other| other.active && id.0 != request.entity_id) {
+                other.active = false;
+                other.selected_indices.clear();
+            }
+        }
         if let Some((entity, _eid, edit_mode_opt)) = edit_mode_query.iter_mut().find(|(_e, id, _)| id.0 == request.entity_id) {
+            let mesh = mesh_query.get(entity).ok().and_then(|handle| meshes.get(&handle.0));
+            let elements = match mesh_selection::editable(mesh) {
+                Ok(elements) => elements,
+                Err(message) => {
+                    emit_refused(&request.entity_id, &message);
+                    emit_event("edit_mode_exited", &serde_json::json!({ "entityId": request.entity_id }));
+                    continue;
+                }
+            };
             if let Some(mut edit_mode) = edit_mode_opt {
                 edit_mode.active = true;
                 edit_mode.selected_indices.clear();
@@ -32,21 +49,20 @@ pub fn apply_edit_mode_requests(
             // Emit event
             emit_event("edit_mode_entered", &serde_json::json!({ "entityId": request.entity_id }));
 
-            // Get mesh stats and emit
-            if let Ok(mesh_handle) = mesh_query.get(entity) {
-                if let Some(mesh) = meshes.get(&mesh_handle.0) {
-                    let (vertex_count, edge_count, face_count) = get_mesh_stats(mesh);
-                    emit_event("edit_mode_mesh_stats", &serde_json::json!({
-                        "entityId": request.entity_id,
-                        "vertexCount": vertex_count,
-                        "edgeCount": edge_count,
-                        "faceCount": face_count,
-                    }));
-                }
-            }
+            emit_mesh_stats(&request.entity_id, &elements);
         }
     }
+}
 
+/// System to apply the other edit mode requests. It runs after `enter_edit_mode`, so that an
+/// object can be opened and something in it selected in the same frame.
+#[cfg(not(feature = "runtime"))]
+pub fn apply_edit_mode_requests(
+    mut pending: ResMut<PendingCommands>,
+    mut edit_mode_query: Query<(Entity, &EntityId, Option<&mut EditModeData>)>,
+    mesh_query: Query<&Mesh3d>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
     // Exit edit mode
     for request in pending.exit_edit_mode_requests.drain(..) {
         if let Some((_entity, _eid, Some(mut edit_mode))) = edit_mode_query.iter_mut().find(|(_e, id, _)| id.0 == request.entity_id) {
@@ -72,19 +88,29 @@ pub fn apply_edit_mode_requests(
 
     // Select elements
     for request in pending.select_elements_requests.drain(..) {
-        if let Some((_entity, _eid, Some(mut edit_mode))) = edit_mode_query.iter_mut().find(|(_e, id, _)| id.0 == request.entity_id) {
-            edit_mode.selected_indices = request.indices;
+        let (entity, edit_mode) = edit_mode_query.iter_mut()
+            .find(|(_e, id, _)| id.0 == request.entity_id)
+            .map_or((None, None), |(entity, _, edit_mode)| (Some(entity), edit_mode));
+        let mesh = entity.and_then(|entity| mesh_query.get(entity).ok()).and_then(|handle| meshes.get(&handle.0));
+        let is_open = edit_mode.as_ref().is_some_and(|edit_mode| edit_mode.active);
+        // `into_inner` counts as a change, so a refusal also sends the selection as it still is.
+        if let Err(message) = mesh_selection::select(edit_mode.map(Mut::into_inner), mesh, &request.indices) {
+            emit_refused(&request.entity_id, &message);
+            if !is_open {
+                emit_event("edit_mode_exited", &serde_json::json!({ "entityId": request.entity_id }));
+            }
         }
     }
 
     // Mesh operations
     for request in pending.mesh_operation_requests.drain(..) {
-        let entity_data = edit_mode_query.iter().find(|(_e, id, _)| id.0 == request.entity_id);
-        if let Some((entity, _eid, _)) = entity_data {
+        let entity_data = edit_mode_query.iter_mut().find(|(_e, id, _)| id.0 == request.entity_id);
+        if let Some((entity, _eid, edit_mode)) = entity_data {
             if let Ok(mesh_handle) = mesh_query.get(entity) {
                 if let Some(mut mesh) = meshes.get_mut(&mesh_handle.0) {
                     let params: serde_json::Value = serde_json::from_str(&request.params).unwrap_or_default();
 
+                    let corners = MeshElements::of(&mesh).map(|elements| elements.count(SelectionMode::Vertex));
                     match request.operation.as_str() {
                         "extrude" => {
                             let indices: Vec<u32> = params.get("indices")
@@ -107,7 +133,10 @@ pub fn apply_edit_mode_requests(
                                 })
                                 .unwrap_or([0.0, 1.0, 0.0]);
 
-                            perform_extrude(&mut mesh, &indices, distance, direction);
+                            match mesh_selection::mesh_vertices(edit_mode.as_deref(), Some(&*mesh), &indices) {
+                                Ok(vertices) => perform_extrude(&mut mesh, &vertices, distance, direction),
+                                Err(message) => emit_refused(&request.entity_id, &message),
+                            }
                         }
                         "subdivide" => {
                             let level = params.get("level").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
@@ -116,6 +145,13 @@ pub fn apply_edit_mode_requests(
                         _ => {
                             tracing::warn!("Unknown mesh operation: {}", request.operation);
                         }
+                    }
+                    // With other corners, a number means another part of the mesh.
+                    if let Some(elements) = MeshElements::of(&mesh).filter(|elements| Some(elements.count(SelectionMode::Vertex)) != corners) {
+                        if let Some(mut edit_mode) = edit_mode {
+                            edit_mode.selected_indices.clear();
+                        }
+                        emit_mesh_stats(&request.entity_id, &elements);
                     }
                 }
             }
@@ -161,20 +197,19 @@ pub fn emit_edit_mode_selection(
 
 // === Helper Functions ===
 
-fn get_mesh_stats(mesh: &Mesh) -> (usize, usize, usize) {
-    let vertex_count = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-        .map(|attr| attr.len())
-        .unwrap_or(0);
+/// The numbers of the elements go up to these counts.
+fn emit_mesh_stats(entity_id: &str, elements: &MeshElements) {
+    emit_event("edit_mode_mesh_stats", &serde_json::json!({
+        "entityId": entity_id,
+        "vertexCount": elements.count(SelectionMode::Vertex),
+        "edgeCount": elements.count(SelectionMode::Edge),
+        "faceCount": elements.count(SelectionMode::Face),
+    }));
+}
 
-    let face_count = match mesh.indices() {
-        Some(Indices::U32(indices)) => indices.len() / 3,
-        Some(Indices::U16(indices)) => indices.len() / 3,
-        None => 0,
-    };
-
-    let edge_count = face_count * 3;
-
-    (vertex_count, edge_count, face_count)
+/// Tell the author why nothing was selected or changed.
+fn emit_refused(entity_id: &str, message: &str) {
+    emit_event("edit_mode_refused", &serde_json::json!({ "entityId": entity_id, "message": message }));
 }
 
 fn perform_extrude(mesh: &mut Mesh, indices: &[u32], distance: f32, direction: [f32; 3]) {

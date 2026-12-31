@@ -1238,6 +1238,17 @@ fn no_play_system_changes_the_scene_after_the_restore() {
     }
 }
 
+/// Opening an object inserts a component through `Commands`. Without an order, a selection
+/// that is sent right after it finds an object that is not open yet, and is refused.
+#[test]
+fn an_object_is_open_before_something_in_it_is_selected() {
+    let systems = ["enter_edit_mode", "apply_edit_mode_requests", "emit_edit_mode_selection"].map(String::from);
+    let code = bridge_code_without_comments();
+    let group = add_systems_group_containing(&code, &systems, "edit mode systems");
+    let places = systems.map(|system| group.find(&format!("edit_mode::{system},")).unwrap());
+    assert!(places.is_sorted() && group.contains(").chain()"), "{group}");
+}
+
 /// Systems of the bridge without a place around the change of mode, by the reason why
 /// they need none.
 const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
@@ -1308,7 +1319,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
         "works on the parts and players of an imported model, which are not saved",
         &["scene_io::apply_gltf_scene_spawn", "animation::register_gltf_animations", "animation::apply_animation_requests"],
     ),
-    ("works on the vertex editor, which is closed during Play", &["edit_mode::apply_edit_mode_requests"]),
+    ("works on the vertex editor, which is closed during Play", &["edit_mode::enter_edit_mode", "edit_mode::apply_edit_mode_requests"]),
 ];
 
 /// The modifiers (`.in_set(..)`, `.before(..)`) on the system that ends at `at`, and on

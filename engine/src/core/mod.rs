@@ -48,6 +48,7 @@ pub mod lighting;
 pub mod lod;
 pub mod material;
 pub mod mesh_refusals;
+pub mod mesh_selection;
 pub mod mesh_simplify;
 pub mod observability;
 pub mod object_state;
