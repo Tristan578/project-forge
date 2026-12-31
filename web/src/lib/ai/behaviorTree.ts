@@ -363,6 +363,16 @@ function indent(code: string, level: number): string {
     .join('\n');
 }
 
+/** True for a condition, and for a node that holds nothing but conditions. */
+function isCheck(node: BehaviorNode): boolean {
+  return node.type === 'condition' || (!!node.children?.length && node.children.every(isCheck));
+}
+
+/** A composite in a function of its own, so that its `return` ends this node and not the whole tree. */
+function wrapComposite(node: BehaviorNode, label: string, body: string, level: number): string {
+  return `${indent(`// ${label}: ${node.name}\nconst status_${node.id} = (() => {`, level)}\n${body}\n${indent('})();', level)}`;
+}
+
 /** Generate the runtime tick function for a single node */
 function generateNodeCode(node: BehaviorNode, level: number = 1): string {
   const varName = `status_${node.id}`;
@@ -371,42 +381,38 @@ function generateNodeCode(node: BehaviorNode, level: number = 1): string {
     case 'action': {
       const paramsStr = node.params ? JSON.stringify(node.params) : '{}';
       return indent(
-        `// Action: ${node.name}\nconst ${varName} = actions["${node.name}"]?.(${paramsStr}) ?? "success";`,
+        `// Action: ${node.name}\nconst ${varName} = actions["${node.name}"] ? actions["${node.name}"](${paramsStr}) ?? "success" : failUnknown("action", "${node.name}");`,
         level
       );
     }
     case 'condition': {
       const paramsStr = node.params ? JSON.stringify(node.params) : '{}';
       return indent(
-        `// Condition: ${node.name}\nconst ${varName} = conditions["${node.name}"]?.(${paramsStr}) ? "success" : "failure";`,
+        `// Condition: ${node.name}\nconst ${varName} = conditions["${node.name}"] ? (conditions["${node.name}"](${paramsStr}) ? "success" : "failure") : failUnknown("condition", "${node.name}");`,
         level
       );
     }
     case 'sequence': {
-      const childCode = (node.children ?? [])
-        .map((child, i) => {
-          const childGen = generateNodeCode(child, level + 1);
-          const childVar = `status_${child.id}`;
-          const bailLine = indent(`if (${childVar} !== "success") return ${childVar};`, level + 1);
-          return i < (node.children?.length ?? 0) - 1 ? `${childGen}\n${bailLine}` : childGen;
-        })
-        .join('\n');
-      const lastChild = node.children?.[node.children.length - 1];
-      const lastVar = lastChild ? `status_${lastChild.id}` : '"success"';
-      return indent(`// Sequence: ${node.name}\n`, level) + childCode + '\n' + indent(`const ${varName} = ${lastVar};`, level);
+      // Conditions are looked at every tick. A step that is done is not done
+      // again until the sequence starts anew, so the next step gets its turn.
+      const steps = (node.children ?? []).filter((child) => !isCheck(child)).map((child) => child.id);
+      const body = (node.children ?? []).map((child) => {
+        const remembered = steps.includes(child.id);
+        const code = `${generateNodeCode(child, 0)}\nif (status_${child.id} !== "success") return status_${child.id};`;
+        return indent(
+          remembered ? `if (!stepsDone.has("${child.id}")) {\n${indent(code, 1)}\n  stepsDone.add("${child.id}");\n}` : code,
+          level + 1
+        );
+      });
+      const reset = indent(`if (${varName} !== "running") ${JSON.stringify(steps)}.forEach((step) => stepsDone.delete(step));`, level);
+      return wrapComposite(node, 'Sequence', [...body, indent('return "success";', level + 1)].join('\n'), level) + '\n' + reset;
     }
     case 'selector': {
-      const childCode = (node.children ?? [])
-        .map((child, i) => {
-          const childGen = generateNodeCode(child, level + 1);
-          const childVar = `status_${child.id}`;
-          const bailLine = indent(`if (${childVar} === "success") return "success";`, level + 1);
-          return i < (node.children?.length ?? 0) - 1 ? `${childGen}\n${bailLine}` : childGen;
-        })
-        .join('\n');
-      const lastChild = node.children?.[node.children.length - 1];
-      const lastVar = lastChild ? `status_${lastChild.id}` : '"failure"';
-      return indent(`// Selector: ${node.name}\n`, level) + childCode + '\n' + indent(`const ${varName} = ${lastVar};`, level);
+      const body = (node.children ?? []).map((child) =>
+        `${generateNodeCode(child, level + 1)}\n` +
+        indent(`if (status_${child.id} === "success") return "success";\nif (status_${child.id} === "running") return "running";`, level + 1)
+      );
+      return wrapComposite(node, 'Selector', [...body, indent('return "failure";', level + 1)].join('\n'), level);
     }
     case 'inverter': {
       const child = node.children?.[0];
@@ -591,6 +597,15 @@ const conditions = {
     return false;
   },
 };
+
+// Steps of the running sequences that are done
+const stepsDone = new Set();
+const namesReported = new Set();
+function failUnknown(kind, name) {
+  if (!namesReported.has(name)) forge.warn(\`Behavior tree: there is no \${kind} "\${name}", so it fails.\`);
+  namesReported.add(name);
+  return "failure";
+}
 
 function tickBehaviorTree() {
 ${treeCode}
