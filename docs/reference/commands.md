@@ -8895,7 +8895,7 @@ Scope: `scene:read` | Token cost: 0
 
 ### `translate_scene`
 
-Batch-translate all extractable strings in the current scene into one or more target locales using AI. Strings are sent in chunks of 200. Translated bundles are stored and available for export. Variable placeholders (e.g. {playerName}) are preserved.
+Batch-translate all extractable strings in the current scene into one or more target locales using AI. Strings are sent in chunks of 200. Translations are kept until the editor's page is closed or loaded again. They are not saved with the project, and published and exported games do not have them. Variable placeholders (e.g. {playerName}) are preserved.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -8920,7 +8920,7 @@ Scope: `ai:generate` | Token cost: 5
 
 ### `set_preview_locale`
 
-Switch the editor preview to display strings in a translated locale so you can review the translation in context. Pass null to return to the source locale. Only locales with stored translations can be previewed.
+Show the menus and conversations of the game in a translated locale during Play in the editor, and give it to scripts that use forge.i18n. The editor itself goes on showing the source text. Pass null to return to the source locale. Only locales with stored translations can be previewed.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

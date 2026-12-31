@@ -2,6 +2,7 @@
  * Tests for localizationHandlers.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { formatToolResultOutput } from '../../toolResultOutput';
 import { localizationHandlers } from '../localizationHandlers';
 import { createMockStore } from './handlerTestUtils';
 import { useDialogueStore } from '@/stores/dialogueStore';
@@ -143,6 +144,8 @@ describe('localizationHandlers — translate_scene', () => {
     expect(result.success).toBe(true);
     expect(setLocaleBundleMock).toHaveBeenCalledWith(frBundle);
     expect(result.message).toContain('French');
+    // In the result, because that is all that the model gets.
+    expect(formatToolResultOutput(result.result)).toContain('not saved with the project');
   });
 
   it('handles API error response', async () => {
@@ -232,6 +235,8 @@ describe('localizationHandlers — set_preview_locale', () => {
     expect(result.success).toBe(true);
     expect(setPreviewLocaleMock).toHaveBeenCalledWith('fr');
     expect(result.message).toContain('French');
+    // The editor's own panels and view do not change.
+    expect(formatToolResultOutput(result.result)).toMatch(/Play in the editor shows menus and conversations in French.*The editor itself goes on showing the source text\./);
   });
 
   it('clears preview when locale is null', async () => {
