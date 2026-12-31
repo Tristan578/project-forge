@@ -940,13 +940,16 @@ describe('handlers2d sprite animation edge cases', () => {
       expect(store.setSpriteSheet).toHaveBeenCalled();
     });
 
-    it('creates sprite sheet without slice mode (defaults to manual)', async () => {
-      const { result, store } = await invoke('slice_sprite_sheet', {
-        entityId: 'e1',
-        assetId: 'tex-1',
-      });
-      expect(result.success).toBe(true);
-      expect(store.setSpriteSheet).toHaveBeenCalled();
+    it.each([
+      [undefined, 'sliceMode'],
+      [{ type: 'manual' }, 'regions'],
+      [{ type: 'manual', regions: [] }, 'regions'],
+      [{ type: 'manual', regions: [{ x: 0, y: 0, width: 0, height: 8 }] }, 'width'],
+    ])('does not store a sheet without frames for %j, and says what is missing', async (sliceMode, missing) => {
+      const { result, store } = await invoke('slice_sprite_sheet', { entityId: 'e1', assetId: 'tex-1', sliceMode });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(missing);
+      expect(store.setSpriteSheet).not.toHaveBeenCalled();
     });
 
     it('creates with clips', async () => {
@@ -964,7 +967,7 @@ describe('handlers2d sprite animation edge cases', () => {
 
     it('preserves an own __proto__ clip name through storage and JSON serialization', async () => {
       const { result, store } = await invoke('slice_sprite_sheet', {
-        entityId: 'e1', assetId: 'tex-1', clips: [{ name: '__proto__', frames: [0], fps: 12 }],
+        entityId: 'e1', assetId: 'tex-1', sliceMode: { type: 'grid' }, clips: [{ name: '__proto__', frames: [0], fps: 12 }],
       });
       const sheet = vi.mocked(store.setSpriteSheet).mock.calls[0][1];
 

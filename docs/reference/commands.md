@@ -7395,7 +7395,7 @@ Define how to slice a sprite sheet into animation frames
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Target entity ID |
 | `assetId` | string | Yes | Asset ID of the sprite sheet image |
-| `sliceMode` | object | No | Slicing mode (grid or manual); omit to slice as a single manual region |
+| `sliceMode` | object | Yes | How to slice: grid cuts even tiles, manual takes one frame from each of its regions |
 | `clips` | object[] | No | Animation clips to create from the sliced frames |
 
 **Example:**
@@ -7404,7 +7404,8 @@ Define how to slice a sprite sheet into animation frames
   "command": "slice_sprite_sheet",
   "params": {
     "entityId": "entity_1",
-    "assetId": "my_assetId"
+    "assetId": "my_assetId",
+    "sliceMode": {}
   }
 }
 ```

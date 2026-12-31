@@ -1118,16 +1118,19 @@ describe('handlers2d sprite animation commands', () => {
       expect(result.result).toMatchObject({ frameCount: 8 });
     });
 
-    it('slices with manual mode producing no frames', async () => {
+    it('makes one frame of each region in manual mode', async () => {
+      const head = { x: 0, y: 0, width: 24, height: 32 };
+      const tail = { x: 40, y: 6, width: 10, height: 12 };
       const { result, store } = await invoke2d(
         'slice_sprite_sheet',
-        { entityId: 'ent-1', assetId: 'sheet-1', sliceMode: { type: 'manual' } },
+        { entityId: 'ent-1', assetId: 'sheet-1', sliceMode: { type: 'manual', regions: [head, tail] } },
         { setSpriteSheet: vi.fn() },
       );
+      const frames = [{ index: 0, ...head }, { index: 1, ...tail }];
       expect(result.success).toBe(true);
-      expect(result.result).toMatchObject({ frameCount: 0 });
+      expect(result.result).toMatchObject({ frameCount: 2 });
       expect(store.setSpriteSheet).toHaveBeenCalledWith('ent-1', expect.objectContaining({
-        sliceMode: { type: 'manual', regions: [] },
+        sliceMode: { type: 'manual', regions: frames }, frames,
       }));
     });
 
