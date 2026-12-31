@@ -311,4 +311,27 @@ describe('ScriptEditorPanel', () => {
     rerender(<ScriptEditorPanel />);
     expect(screen.getByText('no blocks')).toBeInTheDocument();
   });
+
+  it('should keep the script and say why when the blocks cannot be compiled', async () => {
+    const node = (id: string) => ({ id, type: 'Delay', position: { x: 0, y: 0 }, data: {} });
+    const source = withBlocks('old()', { nodes: [node('first')], edges: [] });
+    setupStore({ allScripts: { 'ent-1': { source, enabled: true } } });
+    const { rerender } = render(<ScriptEditorPanel />);
+    fireEvent.click(screen.getByText('Graph'));
+
+    const error = { nodeId: 'first', message: 'No code can be made for the block "Delay" here.' };
+    vi.mocked(compileGraph).mockReturnValueOnce({ success: false, code: '', errors: [error, error], warnings: [] });
+    fireEvent.click(await screen.findByText('first'));
+    expect(mockSetScript).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('The script was not changed. No code can be made for the block "Delay" here.');
+
+    // It belongs to this object, and is gone after a compile that works.
+    setupStore({ primaryId: 'ent-2', allScripts: { 'ent-1': { source, enabled: true } } });
+    rerender(<ScriptEditorPanel />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    setupStore({ allScripts: { 'ent-1': { source, enabled: true } } });
+    rerender(<ScriptEditorPanel />);
+    fireEvent.click(await screen.findByText('first'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

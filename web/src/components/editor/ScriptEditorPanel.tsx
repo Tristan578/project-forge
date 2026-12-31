@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { InlineAlert } from '@spawnforge/ui';
 import { Trash2, Save, FileCode } from 'lucide-react';
 import { CodeEditor } from './CodeEditor';
 import { lazyPart } from './PartBoundary';
@@ -41,6 +42,7 @@ export function ScriptEditorPanel() {
 
   const [viewMode, setViewMode] = useState<'code' | 'graph'>('code');
   const [showConsole, setShowConsole] = useState(true);
+  const [refused, setRefused] = useState<{ entityId: string | null; reasons: string[] } | null>(null);
   const consoleRef = useRef<HTMLDivElement>(null);
   const monacoSetup = useRef(false);
 
@@ -299,6 +301,12 @@ export function ScriptEditorPanel() {
         </button>
       </div>
 
+      {viewMode === 'graph' && refused && refused.entityId === primaryId && (
+        <InlineAlert variant="error" className="m-2">
+          The script was not changed. {refused.reasons.join(' ')}
+        </InlineAlert>
+      )}
+
       {/* Editor area */}
       <div className="flex-1 overflow-hidden">
         {viewMode === 'graph' ? (
@@ -313,9 +321,7 @@ export function ScriptEditorPanel() {
                   dropScriptDrafts([primaryId]);
                   setScript(primaryId, withBlocks(result.code, edited), enabled);
                 }
-                if (result.errors.length > 0) {
-                  result.errors.forEach((e) => console.warn('[VisualScript]', e.message));
-                }
+                setRefused(result.success ? null : { entityId: primaryId, reasons: [...new Set(result.errors.map((e) => e.message))] });
               }}
             />
           </Suspense>

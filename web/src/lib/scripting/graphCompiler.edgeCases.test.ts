@@ -49,7 +49,7 @@ describe('graphCompiler - Edge Cases', () => {
       };
       const result = compileGraph(graph);
       expect(result.success).toBe(true);
-      expect(result.code).toContain('function onUpdate(dt: number)');
+      expect(result.code).toContain('function onUpdate(dt)');
     });
   });
 
@@ -114,7 +114,7 @@ describe('graphCompiler - Edge Cases', () => {
       expect(result.warnings.some(w => w.message.includes('No event nodes'))).toBe(true);
     });
 
-    it('warns on unknown exec node type in chain', () => {
+    it('refuses an unknown exec node type in a chain', () => {
       const graph: VisualScriptGraph = {
         nodes: [
           node('1', 'OnStart'),
@@ -123,11 +123,11 @@ describe('graphCompiler - Edge Cases', () => {
         edges: [execEdge('e1', '1', '2')],
       };
       const result = compileGraph(graph);
-      expect(result.success).toBe(true);
-      expect(result.warnings.some(w => w.message.includes('Unknown exec node type'))).toBe(true);
+      expect(result.success).toBe(false);
+      expect(result.errors.map(e => e.message)).toEqual(['No code can be made for the block "UnknownNode" here.']);
     });
 
-    it('warns on unknown data node type', () => {
+    it('refuses an unknown data node type', () => {
       const graph: VisualScriptGraph = {
         nodes: [
           node('1', 'OnStart'),
@@ -140,8 +140,8 @@ describe('graphCompiler - Edge Cases', () => {
         ],
       };
       const result = compileGraph(graph);
-      expect(result.success).toBe(true);
-      expect(result.warnings.some(w => w.message.includes('Unknown data node type'))).toBe(true);
+      expect(result.success).toBe(false);
+      expect(result.errors.map(e => e.message)).toEqual(['No code can be made for the block "CustomDataNode" here.']);
       // Should use fallback value '0'
       expect(result.code).toContain('forge.state.set');
     });
@@ -537,7 +537,7 @@ describe('graphCompiler - Edge Cases', () => {
       const result = compileGraph(graph);
       expect(result.success).toBe(true);
       expect(result.code).toContain('function onStart()');
-      expect(result.code).toContain('function onUpdate(dt: number)');
+      expect(result.code).toContain('function onUpdate(dt)');
       expect(result.code).toContain('onCollisionEnter');
       expect(result.code).toContain('_timer_4_elapsed');
       expect(result.code).toContain('justPressed');
@@ -764,7 +764,7 @@ describe('graphCompiler - Edge Cases', () => {
       expect(result.code).toContain('forge.ui.showText("msg-1", "Hello!", 50, 30)');
     });
 
-    it('compiles ShowText with missing values using fallback 0', () => {
+    it('compiles ShowText with the values of the palette for the missing ones', () => {
       const graph: VisualScriptGraph = {
         nodes: [
           node('1', 'OnStart'),
@@ -774,12 +774,12 @@ describe('graphCompiler - Edge Cases', () => {
       };
       const result = compileGraph(graph);
       expect(result.success).toBe(true);
-      expect(result.code).toContain('forge.ui.showText("msg-1", "Hello", 0, 0)');
+      expect(result.code).toContain('forge.ui.showText("msg-1", "Hello", 50, 10)');
     });
   });
 
   describe('Unimplemented Exec Node Types', () => {
-    it('warns for WhileLoop (not compiled)', () => {
+    it('refuses WhileLoop, which has no code', () => {
       const graph: VisualScriptGraph = {
         nodes: [
           node('1', 'OnStart'),
@@ -788,11 +788,11 @@ describe('graphCompiler - Edge Cases', () => {
         edges: [execEdge('e1', '1', '2')],
       };
       const result = compileGraph(graph);
-      expect(result.success).toBe(true);
-      expect(result.warnings.some(w => w.message.includes('Unknown exec node type: WhileLoop'))).toBe(true);
+      expect(result.success).toBe(false);
+      expect(result.errors.map(e => e.message)).toEqual(['No code can be made for the block "While Loop" here.']);
     });
 
-    it('warns for Sequence (not compiled)', () => {
+    it('refuses Sequence, which has no code', () => {
       const graph: VisualScriptGraph = {
         nodes: [
           node('1', 'OnStart'),
@@ -801,11 +801,11 @@ describe('graphCompiler - Edge Cases', () => {
         edges: [execEdge('e1', '1', '2')],
       };
       const result = compileGraph(graph);
-      expect(result.success).toBe(true);
-      expect(result.warnings.some(w => w.message.includes('Unknown exec node type: Sequence'))).toBe(true);
+      expect(result.success).toBe(false);
+      expect(result.errors.map(e => e.message)).toEqual(['No code can be made for the block "Sequence" here.']);
     });
 
-    it('warns for Delay (not compiled)', () => {
+    it('refuses Delay, which has no code', () => {
       const graph: VisualScriptGraph = {
         nodes: [
           node('1', 'OnStart'),
@@ -814,11 +814,11 @@ describe('graphCompiler - Edge Cases', () => {
         edges: [execEdge('e1', '1', '2')],
       };
       const result = compileGraph(graph);
-      expect(result.success).toBe(true);
-      expect(result.warnings.some(w => w.message.includes('Unknown exec node type: Delay'))).toBe(true);
+      expect(result.success).toBe(false);
+      expect(result.errors.map(e => e.message)).toEqual(['No code can be made for the block "Delay" here.']);
     });
 
-    it('warns for DoOnce (not compiled)', () => {
+    it('refuses DoOnce, which has no code', () => {
       const graph: VisualScriptGraph = {
         nodes: [
           node('1', 'OnUpdate'),
@@ -827,8 +827,8 @@ describe('graphCompiler - Edge Cases', () => {
         edges: [execEdge('e1', '1', '2')],
       };
       const result = compileGraph(graph);
-      expect(result.success).toBe(true);
-      expect(result.warnings.some(w => w.message.includes('Unknown exec node type: DoOnce'))).toBe(true);
+      expect(result.success).toBe(false);
+      expect(result.errors.map(e => e.message)).toEqual(['No code can be made for the block "Do Once" here.']);
     });
   });
 
@@ -850,7 +850,7 @@ describe('graphCompiler - Edge Cases', () => {
       expect(result.success).toBe(true);
       expect(result.code).toContain('function onStart()');
       expect(result.code).toContain('forge.state.set("initialized", true)');
-      expect(result.code).toContain('function onUpdate(dt: number)');
+      expect(result.code).toContain('function onUpdate(dt)');
       expect(result.code).toContain('forge.translate("player"');
     });
   });
@@ -1244,7 +1244,7 @@ describe('graphCompiler - Edge Cases', () => {
   });
 
   describe('Type Mismatch on Connections', () => {
-    it('compiles when exec node is wired as data source (treated as data node)', () => {
+    it('refuses an exec node that is wired as a data source', () => {
       // Wire a SetVariable exec node's output as data input to another node
       // The compiler will try to compile it as a data node and hit the default case
       const graph: VisualScriptGraph = {
@@ -1260,12 +1260,12 @@ describe('graphCompiler - Edge Cases', () => {
         ],
       };
       const result = compileGraph(graph);
-      expect(result.success).toBe(true);
-      // SetVariable is not a known data node type, so it produces a warning and returns '0'
-      expect(result.warnings.some(w => w.message.includes('Unknown data node type: SetVariable'))).toBe(true);
+      expect(result.success).toBe(false);
+      // SetVariable is not a known data node type, so there is no code for it
+      expect(result.errors.map(e => e.message)).toEqual(['No code can be made for the block "Set Variable" here.']);
     });
 
-    it('compiles when data node is wired into exec chain', () => {
+    it('refuses a data node that is wired into an exec chain', () => {
       // Wire an Add (data node) into exec chain — it'll be treated as unknown exec node
       const graph: VisualScriptGraph = {
         nodes: [
@@ -1275,9 +1275,9 @@ describe('graphCompiler - Edge Cases', () => {
         edges: [execEdge('e1', '1', '2')],
       };
       const result = compileGraph(graph);
-      expect(result.success).toBe(true);
+      expect(result.success).toBe(false);
       // Add is not a known exec node type
-      expect(result.warnings.some(w => w.message.includes('Unknown exec node type: Add'))).toBe(true);
+      expect(result.errors.map(e => e.message)).toEqual(['No code can be made for the block "Add" here.']);
     });
   });
 

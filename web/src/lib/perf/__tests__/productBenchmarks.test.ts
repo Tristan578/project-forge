@@ -337,7 +337,7 @@ describe('product benchmarks (real code paths)', () => {
     expect(result!.success).toBe(true);
     expect(result!.errors).toHaveLength(0);
     expect(result!.code).toContain('function onStart()');
-    expect(result!.code).toContain('function onUpdate(dt: number)');
+    expect(result!.code).toContain('function onUpdate(dt)');
     expect(result!.code).toContain('forge.translate');
   });
 
