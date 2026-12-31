@@ -1111,16 +1111,23 @@ describe('buildPlan — the win-condition guarantee', () => {
     expect(winConditionSteps(explicit)).toHaveLength(1);
   });
 
-  it('keeps a win condition the brief declares, in every mode', () => {
-    // The mode only removes the REQUIREMENT. A goal the design asked for is
-    // still built — and still validated by verify and the Play gate.
+  it.each([
+    ['win', 1],
+    // It ends through authored progression, so a declared goal stays.
+    ['narrative', 1],
+    // These modes have no final goal, so a declared one is left out (#10366).
+    ['sandbox', 0],
+    ['endless', 0],
+  ] as const)('a declared progression system in a %s brief plans %i win conditions', (completionMode, count) => {
     const gdd = makeGdd({
-      completionMode: 'sandbox',
+      completionMode,
       systems: [makeSystem('movement', 'platformer'), makeSystem('progression', 'score-attack')],
     });
     const plan = buildPlan(gdd, 'proj-1', 'creator', 10000);
 
-    expect(winConditionSteps(plan)).toHaveLength(1);
+    expect(winConditionSteps(plan)).toHaveLength(count);
+    // What was declared and left out is said, never dropped in silence.
+    expect(warningsOf(plan).some(w => w.includes('no win condition'))).toBe(count === 0);
   });
 });
 
