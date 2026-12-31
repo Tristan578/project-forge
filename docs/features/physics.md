@@ -48,7 +48,7 @@ SpawnForge uses the Rapier physics engine for real-time 3D physics. Physics runs
 | Cylinder | Cylindrical collider |
 | Hull | The smallest shape without hollows around the object |
 | Exact | Every triangle of the object, so a player can walk into a house. For ground and buildings: an object with body type Dynamic gets its hull instead |
-| Auto | The shape of the object itself: ball, cylinder, capsule or cone, the hull of an imported model or a built mesh, and a box for everything else |
+| Auto | The shape of the object itself: ball, cylinder, capsule or cone, the hull of an imported model or a built mesh, the surface of a terrain, and a box for everything else |
 
 Every shape is as large as the object, imported models included.
 
