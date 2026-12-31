@@ -42,6 +42,24 @@ export function validateCssColor(color: string): string {
 /** The words for the part of an export that takes long. */
 export const engineStep = (index: number, count: number): string => `Adding the engine, part ${index + 1} of ${count}`;
 
+export const NO_ENGINE = 'Failed to fetch WASM engine files, so nothing was exported. Check your connection and try again.';
+
+/**
+ * The two files of one engine build: the small runtime build, or else the editor's. Never one
+ * file of each, because the JS of a build cannot load the WASM of another.
+ * @returns `null` when neither build is complete.
+ */
+export async function fetchEnginePair(variant: string, signal?: AbortSignal): Promise<{ js: Response; wasm: Response } | null> {
+  const init: RequestInit = { ...(signal !== undefined ? { signal } : {}) };
+  for (const build of [`/engine-pkg-${variant}-runtime/`, `/engine-pkg-${variant}/`]) {
+    const js = await fetch(build + 'forge_engine.js', init);
+    if (!js.ok) continue;
+    const wasm = await fetch(build + 'forge_engine_bg.wasm', init);
+    if (wasm.ok) return { js, wasm };
+  }
+  return null;
+}
+
 /** Pack bytes with the browser's own compression. The engine becomes about a seventh of its size (#10676). */
 export async function pack(bytes: BodyInit, format: 'gzip' | 'deflate-raw'): Promise<ArrayBuffer> {
   return new Response(new Response(bytes).body!.pipeThrough(new CompressionStream(format))).arrayBuffer();

@@ -95,6 +95,16 @@ describe('exportGame carries the project dimension into a single-HTML game', () 
     expect(html.split(SWITCH_TO_2D)).toHaveLength(2);
   });
 
+  it('takes both files of the editor build when the runtime build lacks one', async () => {
+    editorWithProjectType('3d');
+    vi.mocked(fetch).mockImplementation(async (url) => (String(url).endsWith('-runtime/forge_engine_bg.wasm')
+      ? new Response(null, { status: 404 })
+      : new Response(String(url).includes('-runtime/') ? '// runtime glue' : '// editor glue')));
+    const html = await singleHtml();
+    expect(html).toContain(btoa('// editor glue'));
+    expect(html).not.toContain(btoa('// runtime glue'));
+  });
+
   // #10676: the engine was in the page as it is, and a small game had 259 MB.
   it('packs the engine, says so while it does, and the page unpacks the same engine', async () => {
     editorWithProjectType('3d');
