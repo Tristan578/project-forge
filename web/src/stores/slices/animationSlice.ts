@@ -47,6 +47,8 @@ export interface AnimationSlice {
   applySkeleton2dRemovedFromEngine: (entityId: string) => void;
   removeSkeleton2d: (entityId: string) => void;
   setSkeletalAnimations2d: (entityId: string, animations: SkeletalAnimation2d[]) => void;
+  /** Play a bone clip of a 2D skeleton. `playAnimation` is for the clips of a 3D model. */
+  playSkeletalAnimation2d: (entityId: string, animationName: string) => void;
   /**
    * State-only mirror of the clip the engine reports (`SKELETAL_ANIMATION2D_UPDATED`).
    * The engine keeps one clip per entity, so this replaces the entity's list.
@@ -161,6 +163,9 @@ export const createAnimationSlice: StateCreator<AnimationSlice, [], [], Animatio
   },
   setSkeletalAnimations2d: (entityId, animations) => {
     set(state => ({ skeletalAnimations2d: { ...state.skeletalAnimations2d, [entityId]: animations } }));
+  },
+  playSkeletalAnimation2d: (entityId, animationName) => {
+    if (dispatchCommand) dispatchCommand('play_skeletal_animation2d', { entityId, animationName });
   },
   applySkeletalAnimation2dFromEngine: (entityId, animation) => {
     set(state => ({ skeletalAnimations2d: { ...state.skeletalAnimations2d, [entityId]: [animation] } }));
