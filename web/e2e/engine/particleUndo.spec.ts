@@ -79,6 +79,25 @@ test('particle and audio markers survive undo and redo in the live editor @engin
   await particle('remove_particle', false, false, { entityId });
   await particle('undo', true, false); // removal of a stopped effect must not restart it
 
+  // Repeated removals in one deferred frame record an empty second transition,
+  // not a second copy of the originally playing effect.
+  await particle('play_particle', true, true, { entityId });
+  await page.evaluate(() => { window.__PARTICLE_UNDO_EVENTS_FOR_TEST = []; });
+  expect(await page.evaluate((id) => [
+    window.__FORGE_DISPATCH?.('remove_particle', { entityId: id }),
+    window.__FORGE_DISPATCH?.('remove_particle', { entityId: id }),
+  ], entityId)).toEqual([true, true]);
+  await expect.poll(() => page.evaluate((id) =>
+    window.__PARTICLE_UNDO_EVENTS_FOR_TEST?.filter((event) => event.entityId === id).length,
+  entityId), soon).toBe(2);
+  const removed = await savedEntity(page, entityId);
+  expect(removed.particleData == null).toBe(true);
+  expect(removed.particleEnabled).toBe(false);
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().canRedo), soon).toBe(false);
+  await particle('undo', false, false);
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().canRedo), soon).toBe(true);
+  await particle('undo', true, true);
+
   // Audio configuration only: no media asset, autoplay or audible playback.
   async function confirmAudio(configured: boolean, enabled: boolean, volume?: number) {
     await expect.poll(() => page.evaluate((id) =>

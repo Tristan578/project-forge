@@ -100,10 +100,17 @@ pub(super) fn apply_particle_removals(
     query: Query<(Entity, &EntityId, Option<&ParticleData>, Has<ParticleEnabled>)>,
     mut history: ResMut<HistoryStack>,
 ) {
+    let mut removed: std::collections::HashSet<Entity> = Default::default();
     for removal in pending.particle_removals.drain(..) {
         for (entity, entity_id, current_particle, played) in query.iter() {
             if entity_id.0 == removal.entity_id {
-                let old_particle = current_particle.cloned();
+                // Deferred commands still expose the original ECS state during
+                // this batch; another removal actually follows an empty state.
+                let (old_particle, old_enabled) = if removed.insert(entity) {
+                    (current_particle.cloned(), played)
+                } else {
+                    (None, false)
+                };
 
                 // Remove particle components
                 commands.entity(entity)
@@ -115,7 +122,7 @@ pub(super) fn apply_particle_removals(
                     entity_id: removal.entity_id.clone(),
                     old_particle,
                     new_particle: None,
-                    old_enabled: played,
+                    old_enabled,
                     new_enabled: false,
                 });
 
