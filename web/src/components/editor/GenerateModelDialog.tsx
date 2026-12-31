@@ -8,6 +8,7 @@ import { GenerationProgress } from '@/components/ui/GenerationProgress';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useAIGeneration } from '@/hooks/useAIGeneration';
 import { useGenerationGate } from '@/hooks/useGenerationGate';
+import { makeJobId, trackJob } from '@/lib/chat/handlers/generationHandlers';
 import { GenerationUnavailableNotice } from './GenerationUnavailableNotice';
 
 interface GenerateModelDialogProps {
@@ -86,6 +87,18 @@ export function GenerateModelDialog({ isOpen, onClose }: GenerateModelDialogProp
         throw new Error(err.error ?? 'Generation failed');
       }
 
+      // The model arrives later: without a job, nothing asks for it and nothing puts it in the scene.
+      const data = await response.json();
+      trackJob({
+        jobId: makeJobId(),
+        providerJobId: data.jobId,
+        type: 'model',
+        prompt: prompt.trim(),
+        provider: data.provider,
+        usageId: data.usageId,
+        durable: data.durable === true,
+        autoPlace: true,
+      });
       return true;
     });
 

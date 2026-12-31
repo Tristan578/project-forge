@@ -7,6 +7,7 @@ import { useUserStore } from '@/stores/userStore';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useAIGeneration } from '@/hooks/useAIGeneration';
 import { useGenerationGate } from '@/hooks/useGenerationGate';
+import { makeJobId, trackJob } from '@/lib/chat/handlers/generationHandlers';
 import { GenerationUnavailableNotice } from './GenerationUnavailableNotice';
 
 interface GenerateSkyboxDialogProps {
@@ -69,6 +70,18 @@ export function GenerateSkyboxDialog({ isOpen, onClose }: GenerateSkyboxDialogPr
         throw new Error(err.error ?? 'Generation failed');
       }
 
+      // The skybox arrives later: without a job, nothing asks for it and nothing puts it in the scene.
+      const data = await response.json();
+      trackJob({
+        jobId: makeJobId(),
+        providerJobId: data.jobId,
+        type: 'skybox',
+        prompt: prompt.trim(),
+        provider: data.provider,
+        usageId: data.usageId,
+        durable: data.durable === true,
+        autoPlace: true,
+      });
       return true;
     });
 
