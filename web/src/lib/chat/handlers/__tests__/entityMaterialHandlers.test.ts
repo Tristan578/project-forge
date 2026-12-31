@@ -980,6 +980,14 @@ describe('materialHandlers', () => {
       expect(store.updateSkybox).toHaveBeenCalledWith({ brightness: 500, iblIntensity: 300, rotation: 90 });
     });
 
+    it('tells the assistant that the strength of the sky light does not show', async () => {
+      for (const tool of ['set_skybox', 'update_skybox', 'update_environment']) {
+        const { result } = await invokeHandler(materialHandlers, tool, { iblIntensity: 300 });
+        expect(result.result).toEqual({ message: expect.stringContaining('does not light the scene yet') });
+        expect((await invokeHandler(materialHandlers, tool, { [tool === 'update_environment' ? 'iblRotationDegrees' : 'rotation']: 90 })).result).toEqual({ success: true });
+      }
+    });
+
     it('says so when there is nothing to change', async () => {
       const { result, store } = await invokeHandler(materialHandlers, 'set_skybox', {});
       expect(result.success).toBe(false);

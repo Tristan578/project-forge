@@ -105,6 +105,12 @@ function attenuationDistanceError(value: unknown): string | null {
   return `attenuationDistance must be a finite number >= 0, got ${shown}; send null for infinity`;
 }
 
+/** The engine keeps the strength of the light from the sky and does not draw it yet (#9835). */
+function skyLightAnswer(iblIntensity: number | undefined) {
+  if (iblIntensity === undefined) return { success: true };
+  return { success: true, result: { message: 'iblIntensity is saved, but does not light the scene yet.' } };
+}
+
 export const materialHandlers: Record<string, ToolHandler> = {
   update_material: async (args, ctx) => {
     const p = parseArgs(z.object({
@@ -246,7 +252,7 @@ export const materialHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     store.updateEnvironment(omitUndefinedValues(p.data));
-    return { success: true };
+    return skyLightAnswer(p.data.iblIntensity);
   },
 
   set_skybox: async (args, { store }) => {
@@ -265,7 +271,7 @@ export const materialHandlers: Record<string, ToolHandler> = {
     }
     if (preset) store.setSkybox(preset);
     if (hasChanges) store.updateSkybox(changes);
-    return { success: true };
+    return skyLightAnswer(iblIntensity);
   },
 
   remove_skybox: async (_args, { store }) => {
@@ -277,7 +283,7 @@ export const materialHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(z.object({ brightness: zF32.optional(), iblIntensity: zF32.optional(), rotation: zF32.optional() }), args);
     if (p.error) return p.error;
     store.updateSkybox(p.data);
-    return { success: true };
+    return skyLightAnswer(p.data.iblIntensity);
   },
 
   set_custom_skybox: async (args, { store }) => {
