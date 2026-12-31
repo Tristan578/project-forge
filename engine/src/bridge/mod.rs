@@ -1023,7 +1023,7 @@ impl Plugin for SelectionPlugin {
                 .add_systems(Update, skeleton2d::apply_skeleton2d_removes.in_set(ResyncDrainSet).in_set(PlayCommandSet))
                 .add_systems(Update, skeleton2d::render_skeleton_bones)
                 .add_systems(Update, (
-                    performance::apply_lod_commands,
+                    (performance::apply_lod_settings, performance::apply_lod_commands).chain(),
                     performance::apply_performance_budget_commands,
                 ).in_set(PlayCommandSet))
                 .add_systems(Update, sprite::render_2d_grid)

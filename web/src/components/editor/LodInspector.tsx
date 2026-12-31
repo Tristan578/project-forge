@@ -1,12 +1,20 @@
-import React, { useState, useCallback, useId } from 'react';
+import React, { useState, useCallback, useEffect, useId } from 'react';
 import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
 import { usePerformanceStore } from '@/stores/performanceStore';
+import { readObject } from '@/lib/engine/objectState';
 
 interface LodConfig {
   lodDistances: [number, number, number];
   autoGenerate: boolean;
   lodRatios: [number, number, number];
 }
+
+/** What the engine takes for an object without settings (`LodData::default`). */
+const DEFAULT_LOD_CONFIG: LodConfig = {
+  lodDistances: [20, 50, 100],
+  autoGenerate: false,
+  lodRatios: [0.5, 0.25, 0.1],
+};
 
 export function LodInspector() {
   // useId, not literal ids: the panel can mount more than once, and a
@@ -19,13 +27,25 @@ export function LodInspector() {
   const primaryId = Array.from(selectedIds)[0];
   const currentLod = usePerformanceStore((state) => primaryId ? (state.lodLevels[primaryId] ?? 0) : 0);
 
-  const [lodConfig, setLodConfig] = useState<LodConfig>({
-    lodDistances: [20, 50, 100],
-    autoGenerate: false,
-    lodRatios: [0.5, 0.25, 0.1],
-  });
+  const [lodConfig, setLodConfig] = useState<LodConfig>(DEFAULT_LOD_CONFIG);
   const [backend, setBackend] = useState<'qem' | 'fast'>('qem');
   const [generateStatus, setGenerateStatus] = useState<string | null>(null);
+
+  // The object's own settings, which the engine keeps.
+  useEffect(() => {
+    const dispatch = getCommandDispatcher();
+    if (!primaryId || !dispatch) return;
+    let selected = true;
+    void readObject(dispatch, primaryId).then((object) => {
+      if (!selected) return;
+      const lod = object?.found ? object.lod : null;
+      setLodConfig(lod
+        ? { lodDistances: lod.lod_distances, autoGenerate: lod.auto_generate, lodRatios: lod.lod_ratios }
+        : DEFAULT_LOD_CONFIG);
+      setGenerateStatus(null);
+    });
+    return () => { selected = false; };
+  }, [primaryId]);
 
   const entity = primaryId ? sceneGraph.nodes[primaryId] : null;
 
