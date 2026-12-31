@@ -11,6 +11,7 @@ interface AudioInstance {
   source: AudioBufferSourceNode | null;
   gainNode: GainNode;
   pannerNode: PannerNode | null;
+  rangeNode?: GainNode;
   isPlaying: boolean;
   isPaused: boolean;
   startTime: number;
@@ -667,6 +668,24 @@ describe('audioManager', () => {
       expect(audioManager.getSourcePosition('radio')).toEqual([21, 0, 3]);
       expect(audioManager.getSourcePosition('radio:static')).toEqual([21, 0, 3]);
       expect(audioManager.getSourcePosition('music')).toBeNull();
+    });
+
+    it('ends a sound at its Max Distance, which the panner does not do', () => {
+      const connect = vi.spyOn(MockGainNode.prototype, 'connect');
+      const connectSource = vi.spyOn(MockAudioBufferSourceNode.prototype, 'connect');
+      audioManager.createInstance('radio', 'hum', SPATIAL);
+      audioManager.play('radio');
+      const { rangeNode, gainNode, pannerNode } = getInternal().instances.get('radio')!;
+      expect(connectSource).toHaveBeenCalledExactlyOnceWith(rangeNode);
+      expect(connect.mock.calls).toEqual([[gainNode], [pannerNode]]);
+
+      const loudnessAt = (x: number) => {
+        audioManager.placeSounds({ listener: { position: [0, 2, 10], forward: [1, 0, 0] }, sources: { radio: [x, 2, 10] } });
+        return rangeNode!.gain.value;
+      };
+      expect([0, 40, 47.5, 50, 5000].map(loudnessAt)).toEqual([1, 1, expect.closeTo(0.5), 0, 0]);
+      audioManager.placeSounds({ listener: null, sources: {} });
+      expect(rangeNode!.gain.value).toBe(1);
     });
 
     it('brings all of them to one place when the game has ended', () => {
