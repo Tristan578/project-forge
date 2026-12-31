@@ -42,7 +42,7 @@ describe('graphCompiler', () => {
     };
     const result = compileGraph(graph);
     expect(result.success).toBe(true);
-    expect(result.code).toContain('function onUpdate(dt: number)');
+    expect(result.code).toContain('function onUpdate(dt)');
     expect(result.code).toContain('forge.translate');
     expect(result.code).toContain('entityId');
     expect(result.code).toContain('0, 0, 1');
@@ -282,7 +282,7 @@ describe('graphCompiler', () => {
     const result = compileGraph(graph);
     expect(result.success).toBe(true);
     expect(result.code).toContain('function onStart()');
-    expect(result.code).toContain('function onUpdate(dt: number)');
+    expect(result.code).toContain('function onUpdate(dt)');
     expect(result.code).toContain('forge.state.set');
     expect(result.code).toContain('forge.translate');
     expect(result.errors.length).toBe(0);

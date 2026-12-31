@@ -6,6 +6,7 @@ import type {
   CompileError,
   CompileWarning,
 } from './visualScriptTypes';
+import { NODE_DEFINITION_MAP } from './nodeDefinitions';
 
 interface EdgeMap {
   byTarget: Map<string, VisualScriptEdge[]>;
@@ -62,12 +63,19 @@ export function compileGraph(graph: VisualScriptGraph): CompileResult {
   const compiler = new GraphCompiler(nodeMap, edgeMap, errors, warnings);
 
   try {
+    // A script has one `onStart` and one `onUpdate`, however many events of a kind there are.
+    const hooks: Record<'onStart' | 'onUpdate', string[]> = { onStart: [], onUpdate: [] };
     for (const eventNode of eventNodes) {
       const handler = compiler.compileEventHandler(eventNode);
-      if (handler) {
+      if (typeof handler === 'string') {
         lines.push('', handler);
+      } else if (handler) {
+        hooks[handler.hook].push(handler.body);
       }
     }
+    compiler.refuseUnknownNodes();
+    if (hooks.onStart.length > 0) lines.push('', `function onStart() {\n${hooks.onStart.join('\n')}\n}`);
+    if (hooks.onUpdate.length > 0) lines.push('', `function onUpdate(dt) {\n${hooks.onUpdate.join('\n')}\n}`);
     if (lines.reduce((length, line) => length + line.length + 1, 0) > MAX_CODE_LENGTH) throw new GraphTooLarge();
   } catch (error) {
     // A RangeError is a chain so long that the calls overflow the stack.
@@ -125,14 +133,25 @@ function generateStateVariables(nodes: VisualScriptNode[]): string[] {
   const timerNodes = nodes.filter(n => n.type === 'OnTimer');
 
   for (const node of timerNodes) {
-    vars.push(`let _timer_${node.id}_elapsed = 0;`);
+    vars.push(`let ${timerVariable(node)} = 0;`);
   }
 
   return vars;
 }
 
+/** An id can hold characters that a name in JavaScript cannot. */
+const timerVariable = (node: VisualScriptNode) => `_timer_${node.id.replace(/\W/g, '_')}_elapsed`;
+
+/** Code that goes into one of the two functions that the engine calls. */
+interface HookCode {
+  hook: 'onStart' | 'onUpdate';
+  body: string;
+}
+
 class GraphCompiler {
   private work = 0;
+  /** The event whose actions are being compiled. Its outputs exist only there. */
+  private event: VisualScriptNode | null = null;
 
   constructor(
     private nodeMap: Map<string, VisualScriptNode>,
@@ -146,7 +165,8 @@ class GraphCompiler {
     if (this.work > MAX_WORK) throw new GraphTooLarge();
   }
 
-  compileEventHandler(eventNode: VisualScriptNode): string | null {
+  compileEventHandler(eventNode: VisualScriptNode): string | HookCode | null {
+    this.event = eventNode;
     switch (eventNode.type) {
       case 'OnStart':
         return this.compileOnStart(eventNode);
@@ -170,14 +190,24 @@ class GraphCompiler {
     }
   }
 
-  private compileOnStart(eventNode: VisualScriptNode): string {
-    const body = this.compileExecChain(eventNode.id, 'exec_out', '  ', new Set());
-    return `function onStart() {\n${body}\n}`;
+  private noCode(node: VisualScriptNode): void {
+    this.errors.push({ nodeId: node.id, message: `No code can be made for the block "${NODE_DEFINITION_MAP[node.type]?.label ?? node.type}" here.` });
   }
 
-  private compileOnUpdate(eventNode: VisualScriptNode): string {
-    const body = this.compileExecChain(eventNode.id, 'exec_out', '  ', new Set());
-    return `function onUpdate(dt: number) {\n${body}\n}`;
+  /** An event with a wrong name starts nothing, so nothing else would report it. */
+  refuseUnknownNodes(): void {
+    const sources = new Set([...this.edgeMap.bySource.values()].flat().map((edge) => edge.source));
+    for (const node of this.nodeMap.values()) {
+      if (!NODE_DEFINITION_MAP[node.type] && sources.has(node.id) && !this.errors.some((error) => error.nodeId === node.id)) this.noCode(node);
+    }
+  }
+
+  private compileOnStart(eventNode: VisualScriptNode): HookCode {
+    return { hook: 'onStart', body: this.compileExecChain(eventNode.id, 'exec_out', '  ', new Set()) };
+  }
+
+  private compileOnUpdate(eventNode: VisualScriptNode): HookCode {
+    return { hook: 'onUpdate', body: this.compileExecChain(eventNode.id, 'exec_out', '  ', new Set()) };
   }
 
   private compileCollisionEvent(eventNode: VisualScriptNode, eventName: string): string {
@@ -186,16 +216,20 @@ class GraphCompiler {
     return `forge.physics.${eventName}(${entityId}, (otherEntityId) => {\n${body}\n});`;
   }
 
-  private compileKeyPress(eventNode: VisualScriptNode): string {
+  private compileKeyPress(eventNode: VisualScriptNode): HookCode {
     const key = this.resolveInput(eventNode.id, 'key', eventNode);
     const body = this.compileExecChain(eventNode.id, 'exec_out', '    ', new Set());
-    return `// In onUpdate:\n  if (forge.input.justPressed(${key})) {\n${body}\n  }`;
+    return { hook: 'onUpdate', body: `  if (forge.input.justPressed(${key})) {\n${body}\n  }` };
   }
 
-  private compileTimer(eventNode: VisualScriptNode): string {
-    const interval = this.resolveInput(eventNode.id, 'interval', eventNode);
+  private compileTimer(eventNode: VisualScriptNode): HookCode {
+    // `interval` is the name that graphs of the assistant and older ones use for `delay`.
+    const delay = this.resolveInput(eventNode.id, 'interval' in eventNode.data ? 'interval' : 'delay', eventNode);
+    const repeat = this.resolveInput(eventNode.id, 'repeat', eventNode);
+    const again = repeat === 'true' ? '0' : `${repeat} ? 0 : -Infinity`;
+    const elapsed = timerVariable(eventNode);
     const body = this.compileExecChain(eventNode.id, 'exec_out', '    ', new Set());
-    return `// In onUpdate:\n  _timer_${eventNode.id}_elapsed += dt;\n  if (_timer_${eventNode.id}_elapsed >= ${interval}) {\n    _timer_${eventNode.id}_elapsed = 0;\n${body}\n  }`;
+    return { hook: 'onUpdate', body: `  ${elapsed} += dt;\n  if (${elapsed} >= ${delay}) {\n    ${elapsed} = ${again};\n${body}\n  }` };
   }
 
   private compileExecChain(startNodeId: string, startHandle: string, indent: string, visited: Set<string>): string {
@@ -287,7 +321,10 @@ class GraphCompiler {
         const start = this.resolveInput(node.id, 'start', node);
         const end = this.resolveInput(node.id, 'end', node);
         const body = this.compileExecChain(node.id, 'exec_body', indent + '  ', visited);
-        const next = this.compileExecChain(node.id, 'exec_out', indent, visited);
+        const next = [
+          this.compileExecChain(node.id, 'exec_done', indent, visited),
+          this.compileExecChain(node.id, 'exec_out', indent, visited),
+        ].filter(Boolean).join('\n');
         let code = `${indent}for (let i = ${start}; i < ${end}; i++) {\n`;
         if (body) code += body + '\n';
         code += `${indent}}`;
@@ -333,7 +370,7 @@ class GraphCompiler {
       }
 
       default:
-        this.warnings.push({ nodeId: node.id, message: `Unknown exec node type: ${node.type}` });
+        this.noCode(node);
         result = null;
         break;
     }
@@ -343,7 +380,7 @@ class GraphCompiler {
     return result;
   }
 
-  private compileDataNode(node: VisualScriptNode, _outputPort: string, dataAncestors?: Set<string>): string {
+  private compileDataNode(node: VisualScriptNode, outputPort: string, dataAncestors?: Set<string>): string {
     const ancestors = dataAncestors ?? new Set<string>();
 
     if (ancestors.has(node.id)) {
@@ -425,8 +462,14 @@ class GraphCompiler {
       }
 
       default:
-        this.warnings.push({ nodeId: node.id, message: `Unknown data node type: ${node.type}` });
-        result = '0';
+        if (outputPort === 'dt' && ['OnUpdate', 'OnTimer', 'OnKeyPress'].includes(this.event?.type ?? '')) {
+          result = 'dt';
+        } else if (outputPort === 'otherEntity' && node === this.event) {
+          result = 'otherEntityId';
+        } else {
+          this.noCode(node);
+          result = '0';
+        }
         break;
     }
 
@@ -456,7 +499,12 @@ class GraphCompiler {
     const val = node.data[portId];
     if (val !== undefined) return this.formatValue(val);
 
-    return '0'; // fallback
+    const port = NODE_DEFINITION_MAP[node.type]?.inputs.find((input) => input.id === portId);
+    if (port?.defaultValue !== undefined) return this.formatValue(port.defaultValue);
+    if (port?.type === 'vec3') return '[0, 0, 0]';
+
+    // Without a connection it is about the object that has the script.
+    return portId === 'entity' ? 'entityId' : '0';
   }
 
   private formatValue(val: unknown): string {
