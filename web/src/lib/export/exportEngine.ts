@@ -3,7 +3,7 @@ import { GAME_UI_SCENE_KEY } from '@/lib/scenes/sceneSetKeys';
 import { toPlayerScene } from '@/lib/security/sceneForOthers';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { loadExportedPlayer } from './playFragment';
-import { engineStep, pack } from './exportUtils';
+import { engineStep, fetchEnginePair, NO_ENGINE, pack } from './exportUtils';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
 import { useEditorStore } from '@/stores/editorStore';
 import {
@@ -84,10 +84,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
   const embeddedWasm = await fetchWasmForInlining(signal, options.onProgress);
 
   if (Object.keys(embeddedWasm).length === 0) {
-    throw new Error(
-      'Failed to fetch WASM engine files for single-HTML export. ' +
-      'Ensure the engine has been built and deployed to the CDN, or use ZIP export instead.',
-    );
+    throw new Error(NO_ENGINE);
   }
 
   // 7. Generate HTML with embedded WASM
@@ -212,22 +209,11 @@ async function fetchWasmForInlining(signal?: AbortSignal, onProgress?: ExportOpt
   for (const [index, variant] of variants.entries()) {
     throwIfAborted(signal);
     onProgress?.(engineStep(index, variants.length));
-    const runtimeBase = `/engine-pkg-${variant}-runtime/`;
-    const editorBase = `/engine-pkg-${variant}/`;
-
-    // DOM's RequestInit.signal is `AbortSignal | null` (no `| undefined`);
-    // conditional spread omits the key when this function received none.
-    const fetchInit: RequestInit = { ...(signal !== undefined ? { signal } : {}) };
     try {
-      let jsResponse = await fetch(runtimeBase + 'forge_engine.js', fetchInit);
-      if (!jsResponse.ok) jsResponse = await fetch(editorBase + 'forge_engine.js', fetchInit);
-
-      let wasmResponse = await fetch(runtimeBase + 'forge_engine_bg.wasm', fetchInit);
-      if (!wasmResponse.ok) wasmResponse = await fetch(editorBase + 'forge_engine_bg.wasm', fetchInit);
-
-      if (jsResponse.ok && wasmResponse.ok) {
-        const jsText = await jsResponse.text();
-        const wasmBuffer = await wasmResponse.arrayBuffer();
+      const engine = await fetchEnginePair(variant, signal);
+      if (engine) {
+        const jsText = await engine.js.text();
+        const wasmBuffer = await engine.wasm.arrayBuffer();
         result[variant] = {
           jsBase64: arrayBufferToBase64(new TextEncoder().encode(jsText).buffer as ArrayBuffer),
           wasmBase64: arrayBufferToBase64(await pack(wasmBuffer, 'gzip')),

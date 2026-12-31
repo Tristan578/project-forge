@@ -45,8 +45,7 @@ describe('zipExporter', () => {
   describe('exportAsZip', () => {
     beforeEach(() => {
       vi.clearAllMocks();
-      // Mock fetch for WASM files - return 404 by default (no WASM available in test)
-      mockFetch.mockResolvedValue({ ok: false, status: 404 });
+      mockFetch.mockImplementation(async () => new Response('engine'));
       global.fetch = mockFetch as unknown as typeof fetch;
     });
 
@@ -286,7 +285,7 @@ describe('zipExporter', () => {
 
     it('fetches WASM engine files during export', async () => {
       await exportAsZip(mockSceneData, defaultOptions);
-      // Should attempt runtime variants first, then fall back to editor variants
+      // The runtime builds, which are smaller than the editor's
       expect(mockFetch).toHaveBeenCalledWith('/engine-pkg-webgl2-runtime/forge_engine.js', { signal: undefined });
       expect(mockFetch).toHaveBeenCalledWith('/engine-pkg-webgl2-runtime/forge_engine_bg.wasm', { signal: undefined });
       expect(mockFetch).toHaveBeenCalledWith('/engine-pkg-webgpu-runtime/forge_engine.js', { signal: undefined });
@@ -313,6 +312,27 @@ describe('zipExporter', () => {
       expect(text).toContain('engine-pkg-webgl2/forge_engine_bg.wasm');
       expect(text).toContain('engine-pkg-webgpu/forge_engine.js');
       expect(text).toContain('engine-pkg-webgpu/forge_engine_bg.wasm');
+    });
+
+    it('takes both files of the editor build when the runtime build lacks one', async () => {
+      mockFetch.mockImplementation(async (url: string) => (url.endsWith('-runtime/forge_engine_bg.wasm')
+        ? new Response(null, { status: 404 })
+        : new Response(url.includes('-runtime/') ? '// runtime glue' : '// editor file')));
+      const text = await (await exportAsZip(mockSceneData, defaultOptions)).text();
+      expect(text).toContain('// editor file');
+      expect(text).not.toContain('// runtime glue');
+    });
+
+    it('leaves out a build that is not complete, and starts the other one', async () => {
+      mockFetch.mockImplementation(async (url: string) => new Response('engine', { status: /webgpu.*\.wasm/.test(url) ? 404 : 200 }));
+      const text = await (await exportAsZip(mockSceneData, defaultOptions)).text();
+      expect(text).toContain("var variant = 'webgl2';");
+      expect(text).not.toContain('engine-pkg-webgpu/');
+    });
+
+    it.each(['zip', 'pwa', 'embed'] as const)('makes no %s file without an engine', async (format) => {
+      mockFetch.mockImplementation(async () => new Response(null, { status: 404 }));
+      await expect(exportAsZip(mockSceneData, { ...defaultOptions, format })).rejects.toThrow('nothing was exported');
     });
 
     it('packs the engine, which unpacks to the same bytes (#10676)', async () => {

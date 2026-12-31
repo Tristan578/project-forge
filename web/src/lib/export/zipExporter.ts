@@ -10,7 +10,7 @@ import { generateLoadingHtml, generateLoadingScript, type LoadingScreenConfig } 
 import { generatePostMessageBridge } from './embedGenerator';
 import type { ExportFormat } from './presets';
 import { compressTexture, COMPRESSION_PRESETS, type CompressionConfig } from './textureCompression';
-import { contentPolicyTag, engineStep, escapeHtml, escapeScriptContent, pack, validateCssColor } from './exportUtils';
+import { contentPolicyTag, engineStep, escapeHtml, escapeScriptContent, fetchEnginePair, NO_ENGINE, pack, validateCssColor } from './exportUtils';
 import { generatePlayFragment, loadExportedPlayer } from './playFragment';
 import { generatePerfHarnessBootstrap } from './perfHarnessFragment';
 
@@ -44,37 +44,22 @@ interface ZipEntry {
 async function fetchWasmEngineFiles(signal?: AbortSignal, onProgress?: ZipExportOptions['onProgress']): Promise<ZipEntry[]> {
   const entries: ZipEntry[] = [];
   const variants = ['webgl2', 'webgpu'];
-  const files = ['forge_engine.js', 'forge_engine_bg.wasm'];
 
   for (const [index, variant] of variants.entries()) {
     onProgress?.(engineStep(index, variants.length));
-    for (const file of files) {
-      // Try runtime variant first (smaller, no editor systems)
-      const runtimeUrl = `/engine-pkg-${variant}-runtime/${file}`;
-      const editorUrl = `/engine-pkg-${variant}/${file}`;
-      // Exported games load from engine-pkg-{variant}/ paths (no -runtime suffix)
-      const exportPath = `engine-pkg-${variant}/${file}`;
-
-      // DOM's RequestInit.signal is `AbortSignal | null` (no `| undefined`);
-      // conditional spread omits the key when this function received none.
-      const fetchInit: RequestInit = { ...(signal !== undefined ? { signal } : {}) };
-      try {
-        let response = await fetch(runtimeUrl, fetchInit);
-        if (!response.ok) {
-          // Fall back to editor variant
-          response = await fetch(editorUrl, fetchInit);
-        }
-        if (response.ok) {
-          const blob = await response.blob();
-          entries.push({
-            path: exportPath,
-            content: blob,
-          });
-        }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        console.warn(`[ZipExporter] Could not fetch WASM for ${variant}/${file}, skipping`);
+    try {
+      const engine = await fetchEnginePair(variant, signal);
+      if (engine) {
+        // Exported games load from engine-pkg-{variant}/ paths (no -runtime suffix)
+        const [js, wasm] = [await engine.js.blob(), await engine.wasm.blob()];
+        entries.push(
+          { path: `engine-pkg-${variant}/forge_engine.js`, content: js },
+          { path: `engine-pkg-${variant}/forge_engine_bg.wasm`, content: wasm },
+        );
       }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      console.warn(`[ZipExporter] Could not fetch WASM for ${variant}, skipping`);
     }
   }
 
@@ -137,6 +122,7 @@ export async function exportAsZip(
   // 4. Fetch and include WASM engine files
   if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
   const wasmEntries = await fetchWasmEngineFiles(signal, options.onProgress);
+  if (wasmEntries.length === 0) throw new Error(NO_ENGINE);
   for (const entry of wasmEntries) {
     entries.push(entry);
   }
