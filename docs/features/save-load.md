@@ -121,7 +121,8 @@ A number too large for the engine is replaced by a usable one when a scene is lo
 The scene names its models and textures by id. The files themselves are stored with the project when you import them, and loaded again when you open it. The Assets panel shows what is being stored or loaded, and what failed, with a button to try again.
 
 - This covers models (`.glb`, or `.gltf` with everything inside it) and textures (PNG, JPEG) imported in the Assets panel, the material inspector or the sprite inspector.
-- Sounds, custom skyboxes, generated files, sprite sheets and tileset images are not stored yet. They are gone after a reload.
+- Sounds, custom skyboxes, generated files and sprite sheets are not stored yet. They are gone after a reload.
+- The image of an imported tileset is stored, and its tiles are drawn again after a reload. The Tileset panel does not show the image until you import it again.
 - Published games, remixes and downloaded `.forge` files do not carry the files yet.
 - A file can be up to 50 MB, and an image up to 8192 pixels on each side. All your files together can take 500 MB on Starter, 5 GB on Hobbyist, 25 GB on Creator and 100 GB on Pro.
 - A file that was imported before files were stored is listed in the Assets panel. Import it again there, and it comes back everywhere it was used.
