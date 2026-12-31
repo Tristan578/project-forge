@@ -10,7 +10,7 @@ interface SavedEntity {
   entityId: string;
   particleData?: unknown;
   particleEnabled: boolean;
-  audioData?: unknown;
+  audioData?: { volume: number };
   audioEnabled: boolean;
 }
 
@@ -80,16 +80,63 @@ test('particle and audio markers survive undo and redo in the live editor @engin
   await particle('undo', true, false); // removal of a stopped effect must not restart it
 
   // Audio configuration only: no media asset, autoplay or audible playback.
-  async function audio(command: string, configured: boolean, payload: Record<string, unknown> = {}) {
-    await dispatch(page, command, payload);
+  async function confirmAudio(configured: boolean, enabled: boolean, volume?: number) {
     await expect.poll(() => page.evaluate((id) =>
       Object.hasOwn((window.__EDITOR_STORE as Store).getState().entityAudio, id), entityId), soon).toBe(configured);
-    const entity = await savedEntity(page, entityId);
-    expect(entity.audioData != null).toBe(configured);
-    expect(entity.audioEnabled).toBe(configured);
+    // Presence in the editor mirror can stay unchanged during an update. The
+    // engine's actual export is the authoritative marker and value check.
+    await expect.poll(async () => {
+      const entity = await savedEntity(page, entityId);
+      return { configured: entity.audioData != null, enabled: entity.audioEnabled, volume: entity.audioData?.volume };
+    }, soon).toEqual({ configured, enabled, volume });
   }
-  await audio('set_audio', true, { entityId, volume: 0, autoplay: false });
-  await audio('remove_audio', false, { entityId });
-  await audio('undo', true);
-  await audio('redo', false);
+  async function audio(command: string, configured: boolean, enabled: boolean, payload: Record<string, unknown> = {}, volume?: number) {
+    await dispatch(page, command, payload);
+    await confirmAudio(configured, enabled, volume);
+  }
+  await audio('set_audio', true, true, { entityId, volume: 0, autoplay: false }, 0);
+  await audio('undo', false, false);
+  await audio('redo', true, true, {}, 0); // redo of an addition must restore the marker
+  await audio('remove_audio', false, false, { entityId });
+  await audio('undo', true, true, {}, 0);
+  await audio('redo', false, false);
+  await audio('undo', true, true, {}, 0);
+
+  // The saved schema supports audio configured independently of its enabled marker.
+  const muted = JSON.parse(await save(page)) as { entities: SavedEntity[] };
+  const mutedEntity = muted.entities.find((entity) => entity.entityId === entityId);
+  if (!mutedEntity) throw new Error('The audio fixture is missing from the saved scene');
+  mutedEntity.audioEnabled = false;
+  expect(await page.evaluate((json) =>
+    (window.__EDITOR_STORE as Store).getState().loadScene(json), JSON.stringify(muted))).toBe(true);
+  await confirmAudio(true, false, 0);
+  await audio('remove_audio', false, false, { entityId });
+  await audio('undo', true, false, {}, 0); // disabled imported audio stays disabled
+  await audio('redo', false, false);
+  await audio('undo', true, false, {}, 0);
+  await audio('set_audio', true, true, { entityId, volume: 0.25 }, 0.25);
+  await audio('undo', true, false, {}, 0);
+  await audio('redo', true, true, {}, 0.25);
+  await audio('undo', true, false, {}, 0);
+
+  // Both writes arrive before the engine applies its deferred commands.
+  expect(await page.evaluate((id) => [
+    window.__FORGE_DISPATCH?.('set_audio', { entityId: id, volume: 0.25 }),
+    window.__FORGE_DISPATCH?.('set_audio', { entityId: id, volume: 0.5 }),
+  ], entityId)).toEqual([true, true]);
+  await confirmAudio(true, true, 0.5);
+  await audio('undo', true, true, {}, 0.25);
+  await audio('undo', true, false, {}, 0);
+
+  // A repeated removal shares the same deferred frame. Undoing the second
+  // no-op must not bring the first removal's data back prematurely.
+  expect(await page.evaluate((id) => [
+    window.__FORGE_DISPATCH?.('remove_audio', { entityId: id }),
+    window.__FORGE_DISPATCH?.('remove_audio', { entityId: id }),
+  ], entityId)).toEqual([true, true]);
+  await confirmAudio(false, false);
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().canRedo), soon).toBe(false);
+  await audio('undo', false, false);
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().canRedo), soon).toBe(true);
+  await audio('undo', true, false, {}, 0);
 });

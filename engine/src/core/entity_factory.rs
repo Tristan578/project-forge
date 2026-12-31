@@ -1978,11 +1978,16 @@ fn execute_undo(
                 }
             }
         }
-        UndoableAction::AudioChange { entity_id, old_audio, .. } => {
+        UndoableAction::AudioChange { entity_id, old_audio, old_enabled, .. } => {
             for (entity, eid, _) in audio_query.iter() {
                 if &eid.0 == entity_id {
                     if let Some(audio) = old_audio {
-                        commands.entity(entity).insert((audio.clone(), AudioEnabled));
+                        commands.entity(entity).insert(audio.clone());
+                        if *old_enabled {
+                            commands.entity(entity).insert_if_new(AudioEnabled);
+                        } else {
+                            commands.entity(entity).remove::<AudioEnabled>();
+                        }
                     } else {
                         commands.entity(entity).remove::<AudioData>().remove::<AudioEnabled>();
                     }
@@ -2559,11 +2564,16 @@ fn execute_redo(
                 }
             }
         }
-        UndoableAction::AudioChange { entity_id, new_audio, .. } => {
+        UndoableAction::AudioChange { entity_id, new_audio, new_enabled, .. } => {
             for (entity, eid, _) in audio_query.iter() {
                 if &eid.0 == entity_id {
                     if let Some(audio) = new_audio {
-                        commands.entity(entity).insert((audio.clone(), AudioEnabled));
+                        commands.entity(entity).insert(audio.clone());
+                        if *new_enabled {
+                            commands.entity(entity).insert_if_new(AudioEnabled);
+                        } else {
+                            commands.entity(entity).remove::<AudioEnabled>();
+                        }
                     } else {
                         commands.entity(entity).remove::<AudioData>().remove::<AudioEnabled>();
                     }

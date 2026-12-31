@@ -232,6 +232,8 @@ fn arm_cases() -> Vec<ArmCase> {
                 entity_id: id(),
                 old_audio: None,
                 new_audio: Some(AudioData::default()),
+                old_enabled: false,
+                new_enabled: true,
             },
             kind: ComponentResyncKind::Audio,
             undo_present: false,
@@ -638,9 +640,59 @@ fn an_effect_and_a_sound_come_back_as_they_were() {
         entity_id: ENTITY.to_string(),
         old_audio: Some(AudioData::default()),
         new_audio: None,
+        old_enabled: true,
+        new_enabled: false,
     });
     resyncs_from(|| undo(&mut world));
     assert!(world.get::<AudioEnabled>(entity).is_some());
+}
+
+/// Authored audio can exist with a disabled marker. Undo/redo must restore
+/// both its data and that independent marker, never guess from data presence.
+#[test]
+fn audio_history_preserves_disabled_configuration_and_redoes_creation() {
+    let mut world = loaded_world();
+    let entity = world.query_filtered::<Entity, With<EntityId>>().iter(&world).next().expect("the fixture entity");
+    let data = |volume| AudioData { volume, ..Default::default() };
+    let change = |old: Option<f32>, old_enabled, new: Option<f32>, new_enabled| UndoableAction::AudioChange {
+        entity_id: ENTITY.to_string(),
+        old_audio: old.map(data),
+        new_audio: new.map(data),
+        old_enabled,
+        new_enabled,
+    };
+    let check = |world: &World, resyncs: Vec<ComponentResync>, volume: Option<f32>, enabled| {
+        assert_eq!(world.get::<AudioData>(entity).map(|audio| audio.volume), volume);
+        assert_eq!(world.get::<AudioEnabled>(entity).is_some(), enabled);
+        assert!(matches!(&resyncs[0], ComponentResync::Audio { data, .. } if data.as_ref().map(|audio| audio.volume) == volume));
+    };
+
+    // Undo and redo the addition itself; redo must restore the enabled marker.
+    world.entity_mut(entity).insert((data(0.25), AudioEnabled));
+    world.resource_mut::<HistoryStack>().push(change(None, false, Some(0.25), true));
+    let undone = resyncs_from(|| undo(&mut world));
+    check(&world, undone, None, false);
+    let redone = resyncs_from(|| redo(&mut world));
+    check(&world, redone, Some(0.25), true);
+
+    // Removal of either an enabled or disabled imported configuration.
+    for enabled in [true, false] {
+        world.entity_mut(entity).remove::<(AudioData, AudioEnabled)>();
+        world.resource_mut::<HistoryStack>().push(change(Some(0.25), enabled, None, false));
+        let undone = resyncs_from(|| undo(&mut world));
+        check(&world, undone, Some(0.25), enabled);
+        let redone = resyncs_from(|| redo(&mut world));
+        check(&world, redone, None, false);
+    }
+
+    // Editing a disabled audio component enables it as before, but undo must
+    // restore the disabled marker and previous values, not silently enable it.
+    world.entity_mut(entity).insert((data(0.5), AudioEnabled));
+    world.resource_mut::<HistoryStack>().push(change(Some(0.25), false, Some(0.5), true));
+    let undone = resyncs_from(|| undo(&mut world));
+    check(&world, undone, Some(0.25), false);
+    let redone = resyncs_from(|| redo(&mut world));
+    check(&world, redone, Some(0.5), true);
 }
 
 // ---------------------------------------------------------------- parity ----

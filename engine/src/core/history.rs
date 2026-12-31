@@ -366,11 +366,14 @@ pub enum UndoableAction {
         new_script: Option<ScriptData>,
     },
 
-    /// Audio configuration changed
+    /// Audio configuration changed. The marker is independent of the data:
+    /// an imported/restored object can have configured audio that is disabled.
     AudioChange {
         entity_id: String,
         old_audio: Option<AudioData>,
         new_audio: Option<AudioData>,
+        old_enabled: bool,
+        new_enabled: bool,
     },
 
     /// Reverb zone configuration changed
