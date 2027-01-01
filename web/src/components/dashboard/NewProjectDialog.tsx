@@ -1,13 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Button, Dialog, InlineAlert, Input, Label, Textarea, cn } from '@spawnforge/ui';
+import { Button, Dialog, InlineAlert, Input, Label, Textarea } from '@spawnforge/ui';
+import { Choice } from '@/components/onboarding/Choice';
+import { GameLook } from '@/components/onboarding/GameLook';
 import { PlanningCost } from '@/components/onboarding/PlanningCost';
 import { useFreshProfile, usePlanningAccess } from '@/hooks/usePlanningAccess';
 import { QUICK_START_PROMPT_MAX } from '@/lib/game-creation/quickStart';
 import { DEFAULT_PROJECT_NAME, nameFromDescription } from '@/lib/onboarding/projectName';
 import { GAME_PLAN_TOKEN_COST } from '@/lib/tokens/pricing';
+import { dimensionFromDescription } from '@/lib/onboarding/gameDimension';
 import type { ProjectStart } from '@/lib/onboarding/projectStart';
+import type { SceneProjectType } from '@/lib/scenes/sceneProjectType';
 import type { TemplateRegistryEntry } from '@/data/templates';
 
 export type StartKind = ProjectStart['kind'];
@@ -40,49 +44,6 @@ const WAYS: ReadonlyArray<{ kind: StartKind; label: string; description: string;
 /** The longest name that the server takes. */
 const NAME_MAX = 200;
 
-interface ChoiceProps {
-  name: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled: boolean;
-  onChoose: () => void;
-  testId: string;
-}
-
-/** One of several ways, as a radio button that can be hit anywhere on its card. */
-function Choice({ name, label, description, checked, disabled, onChoose, testId }: ChoiceProps) {
-  const id = useId();
-  return (
-    <label
-      htmlFor={id}
-      className={cn(
-        'flex cursor-pointer items-start gap-3 rounded-[var(--sf-radius-md)] border bg-[var(--sf-bg-app)] p-3',
-        'focus-within:ring-2 focus-within:ring-[var(--sf-accent)]',
-        checked ? 'border-[var(--sf-accent)]' : 'border-[var(--sf-border)] hover:border-[var(--sf-text-muted)]',
-        disabled && 'cursor-not-allowed opacity-60',
-      )}
-    >
-      <input
-        id={id}
-        type="radio"
-        name={name}
-        checked={checked}
-        disabled={disabled}
-        onChange={onChoose}
-        data-testid={testId}
-        aria-labelledby={`${id}-label`}
-        aria-describedby={`${id}-description`}
-        className="mt-0.5 shrink-0 accent-[var(--sf-accent)] focus-visible:outline-none"
-      />
-      <span className="min-w-0">
-        <span id={`${id}-label`} className="block text-sm font-medium text-[var(--sf-text)]">{label}</span>
-        <span id={`${id}-description`} className="block text-xs text-[var(--sf-text-secondary)]">{description}</span>
-      </span>
-    </label>
-  );
-}
-
 /**
  * Starts a project (#10149, #10150). It stays mounted while it is closed, so that a long
  * description is still there after a click beside the dialog.
@@ -90,6 +51,8 @@ function Choice({ name, label, description, checked, disabled, onChoose, testId 
 export function NewProjectDialog({ isOpen, initialKind = 'description', onClose, onCreate }: NewProjectDialogProps) {
   const [kind, setKind] = useState<StartKind>(initialKind);
   const [description, setDescription] = useState('');
+  /** `null` until the person chooses. Until then the description decides. */
+  const [ownLook, setOwnLook] = useState<SceneProjectType | null>(null);
   /** `null` until the person writes a name of their own. */
   const [ownName, setOwnName] = useState<string | null>(null);
   const [templates, setTemplates] = useState<TemplateRegistryEntry[]>([]);
@@ -148,9 +111,11 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
   };
   const name = ownName ?? suggestedNames[kind];
 
+  const projectType = ownLook ?? dimensionFromDescription(description);
+
   const start: ProjectStart | null =
     kind === 'empty' ? { kind }
-      : kind === 'description' && description.trim() !== '' && access !== 'no' && !isTooShort ? { kind, text: description.trim() }
+      : kind === 'description' && description.trim() !== '' && access !== 'no' && !isTooShort ? { kind, text: description.trim(), projectType }
         : kind === 'template' && template ? { kind, templateId: template.id }
           : null;
   const canCreate = start !== null && name.trim() !== '' && !creating;
@@ -170,6 +135,7 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
         return;
       }
       setDescription('');
+      setOwnLook(null);
       setOwnName(null);
       onClose();
     } catch (err) {
@@ -244,6 +210,7 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
               {description.length} / {QUICK_START_PROMPT_MAX}
             </p>
             <PlanningCost id={`${id}-cost`} />
+            <GameLook value={projectType} disabled={creating} onChoose={setOwnLook} />
           </div>
         )}
 

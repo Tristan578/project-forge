@@ -5,7 +5,7 @@ import {
   _forgetProjectStartsInMemory, clearProjectStart, countProjectStartTry, keepStartOnlyIfUnused, readProjectStart, stashProjectStart,
 } from '../projectStart';
 
-const IDEA = { kind: 'description', text: 'a space platformer with lasers' } as const;
+const IDEA = { kind: 'description', text: 'a space platformer with lasers', projectType: '2d' } as const;
 
 describe('projectStart (#10149, #10150)', () => {
   beforeEach(() => {
@@ -80,7 +80,7 @@ describe('projectStart (#10149, #10150)', () => {
     expect(readProjectStart('p1')).toBeNull();
   });
 
-  it.each(['{', 'null', '[]', '{"start":{"kind":"description"}}', '{"start":{"kind":"other","text":"x"}}'])(
+  it.each(['{', 'null', '[]', '{"start":{"kind":"description"}}', '{"start":{"kind":"description","text":"x","projectType":"4d"}}', '{"start":{"kind":"other","text":"x"}}'])(
     'ignores a damaged entry: %s',
     (json) => {
       sessionStorage.setItem('forge-project-start:p1', json);

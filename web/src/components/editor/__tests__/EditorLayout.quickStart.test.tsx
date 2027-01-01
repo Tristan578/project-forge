@@ -290,7 +290,7 @@ describe('EditorLayout opens a project that was started from a description (#101
 
   it.each([['desktop'], ['compact']] as const)('on %s', async (mode) => {
     setupStores(mode, 'p1');
-    stashProjectStart('p1', { kind: 'description', text: 'a cat cafe' });
+    stashProjectStart('p1', { kind: 'description', text: 'a cat cafe', projectType: '3d' });
     render(<EditorLayout />);
     expect(await screen.findByText('planning: a cat cafe')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Welcome wizard' })).toBeNull();

@@ -77,10 +77,13 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        // The engine's own empty scene, stating its dimension (#10374): a
-        // dashboard project starts in 3D, the type a fresh engine starts in,
-        // so it says so and opens the same way whatever the tab did before.
-        body: JSON.stringify({ name, sceneData: emptySceneFile(name, FRESH_ENGINE_PROJECT_TYPE) }),
+        // The engine's own empty scene, stating its dimension (#10374), so that it
+        // opens the same way whatever the tab did before: the one chosen for a
+        // described game, or else 3D, the type a fresh engine starts in.
+        body: JSON.stringify({
+          name,
+          sceneData: emptySceneFile(name, start.kind === 'description' ? start.projectType : FRESH_ENGINE_PROJECT_TYPE),
+        }),
       });
       if (res.ok) {
         const { id } = await res.json();
