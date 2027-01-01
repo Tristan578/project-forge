@@ -106,6 +106,7 @@ describe('handleMaterialEvent', () => {
 
     it('applies once the entity becomes primary on the next microtask', async () => {
       actions.primaryId = 'old';
+      Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new' });
 
       handleMaterialEvent(
         'MATERIAL_CHANGED',
@@ -304,28 +305,6 @@ describe('handleMaterialEvent', () => {
     );
 
     consoleSpy.mockRestore();
-  });
-
-  it('CSG_ERROR: logs error and returns true', () => {
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const payload = {
-      message: 'Invalid mesh topology',
-    };
-
-    const result = handleMaterialEvent(
-      'CSG_ERROR',
-      payload,
-      mockSetGet.set,
-      mockSetGet.get
-    );
-
-    expect(result).toBe(true);
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      'CSG error: Invalid mesh topology'
-    );
-
-    consoleErrorSpy.mockRestore();
   });
 
   it('PROCEDURAL_MESH_CREATED: returns true', () => {

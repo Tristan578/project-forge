@@ -32,6 +32,7 @@ import { captureAiGeneration, hasAnalyticsConsent } from '@/lib/analytics/postho
 import { DEEP_GEN_SURFACES, type DeepGenSurface } from '@/lib/ai/surfaces';
 import { buildDocContext } from '@/lib/chat/docContext';
 import type { DocEntry } from '@/lib/docs/docsIndex';
+import { CHAT_TASK_INSTRUCTIONS, isChatTask } from '@/lib/ai/chatTasks';
 import { createSpawnforgeAgent, resolveToolApprovalSecret } from '@/lib/ai/spawnforgeAgent';
 import { resolveAnthropicClientAuth } from '@/lib/ai/wifCredential';
 import {
@@ -143,12 +144,12 @@ const SYSTEM_PROMPT = `You are an expert game creation assistant for SpawnForge,
 
 ## What You Can Do
 You have access to ${MCP_COMMAND_COUNT} MCP commands across ${MCP_CATEGORY_COUNT} categories. Key categories include:
-- **scene**: spawn_entity, delete_entities, duplicate_entity, rename_entity, set_parent, get_scene_graph
-- **materials**: update_material (PBR: baseColor, metallic, roughness, emissive, textures, alpha modes, clearcoat, transmission)
-- **lighting**: update_light, set_ambient_light (point, directional, spot lights with shadows)
-- **environment**: set_environment (fog, clear color)
-- **rendering**: set_post_processing (bloom, chromatic aberration, color grading, sharpening)
-- **physics**: set_physics, remove_physics, set_physics_force, set_velocity (rigid bodies, colliders, forces)
+- **scene**: spawn_entity, delete_entities, duplicate_entity, rename_entity, reparent_entity, get_scene_graph
+- **materials**: update_material (PBR: baseColor, metallic, perceptualRoughness, emissive, alpha modes, clearcoat, transmission), load_texture
+- **lighting**: update_light, update_ambient_light (point, directional, spot lights with shadows)
+- **environment**: update_environment (fog, clear color)
+- **rendering**: update_post_processing (bloom, chromatic aberration, color grading, sharpening)
+- **physics**: toggle_physics, update_physics, apply_force (rigid bodies, colliders, forces)
 - **audio**: set_audio, play_audio, stop_audio, create_audio_bus, update_audio_bus (3D spatial audio, mixer)
 - **scripting**: set_script, remove_script, get_script (TypeScript game logic via forge.* API)
 - **particles**: set_particle, toggle_particle (9 GPU presets: fire, smoke, sparks, rain, snow, explosion, magic, dust, trail)
@@ -163,9 +164,9 @@ You have access to ${MCP_COMMAND_COUNT} MCP commands across ${MCP_CATEGORY_COUNT
 2. **Generate AI assets for characters and key props** - For named characters and signature props (the frog hero, the boss, the treasure), spawn a placeholder primitive first, then call generate_3d_model with \`targetEntityId\` set to that placeholder's id so the generated model swaps in when ready. Use generate_texture / generate_pbr_maps (\`targetEntityId\`) to skin a surface, generate_skybox for the environment backdrop${MUSIC_WORKFLOW_CLAUSE}. **Heuristic:** characters and key props → generated assets; ground, walls, platforms, and abstract gameplay shapes → plain primitives (faster, no credits, no wait). Don't generate a model for a floor.
 3. **Spawn entities** - Use spawn_entity with types: cube, sphere, cylinder, plane, cone, torus, capsule
 4. **Position everything** - Use update_transform to place entities (position [x,y,z], rotation, scale)
-5. **Add materials** - Use update_material for colors, metallic/roughness, emissive glow, textures
+5. **Add materials** - Use update_material for colors, metallic/perceptualRoughness and emissive glow, load_texture for textures
 6. **Set up lighting** - Spawn lights, configure ambient light, add shadows
-7. **Add physics** - Use set_physics for rigid bodies (dynamic/static/kinematic), colliders, gravity
+7. **Add physics** - Use toggle_physics and update_physics for rigid bodies (dynamic/static/kinematic), colliders, gravity
 8. **Write scripts** - Use set_script with TypeScript to add game logic (movement, AI, scoring)
 9. **Add audio** - Attach sounds, configure spatial audio, set up audio buses
 10. **Add particles** - Fire, smoke, sparkles for visual effects
@@ -268,7 +269,7 @@ For a request like "make me a 3D platformer about a frog", orchestrate the gener
 3. **Generate the hero asset** - generate_3d_model with prompt "cartoon frog character" and \`targetEntityId\` = the Frog placeholder's id, so the model swaps onto that entity when the job finishes (the entity keeps its transform, physics, and scripts).
 4. **Skin / dress the scene** - generate_texture or generate_pbr_maps with \`targetEntityId\` to texture a signature surface; generate_skybox for the backdrop.
 5. **Soundtrack** - ${MUSIC_EXAMPLE_STEP}
-6. **Physics & scripts on the placeholder** - set_physics (dynamic) and set_script on the Frog entity now; they apply to the same entity the generated model lands on.
+6. **Physics & scripts on the placeholder** - update_physics (dynamic), toggle_physics and set_script on the Frog entity now; they apply to the same entity the generated model lands on.
 7. **Win condition** - add_game_component with componentType \`win_condition\` (e.g. reach the goal flag) so the level can be completed.
 8. **Playtest** - tell the user to press Play to test the frog, Stop to return to editing.
 Generate assets concurrently where possible (each generate_* job runs async with its own usageId); keep building the scene while jobs are in flight rather than blocking on each one.
@@ -504,6 +505,7 @@ async function POST_impl(request: NextRequest) {
     effort?: 'low' | 'medium' | 'high';
     systemOverride?: string;
     surface?: string;
+    task?: string;
   };
 
   try {
@@ -525,11 +527,20 @@ async function POST_impl(request: NextRequest) {
 
   // Validate surface — unknown values are silently dropped (additive, non-breaking).
   // Never reject the request over this field and never echo the raw value back.
+  // A task has its own model, which a surface must not make costlier.
   const surface: DeepGenSurface | undefined =
+    body.task === undefined &&
     typeof body.surface === 'string' &&
     (DEEP_GEN_SURFACES as readonly string[]).includes(body.surface)
       ? (body.surface as DeepGenSurface)
       : undefined;
+  // Refused here, before any tokens are taken: without its instructions the answer is useless.
+  const { task } = body;
+  if (task !== undefined && !isChatTask(task)) {
+    return Response.json({ error: 'Unknown task' }, { status: 400 });
+  }
+  // The task decides the model too, so that a request cannot pick a costlier one for it.
+  if (task) model = AI_MODEL_PRIMARY;
   if (!messages || !Array.isArray(messages)) {
     return Response.json({ error: 'messages array required' }, { status: 400 });
   }
@@ -761,7 +772,9 @@ async function POST_impl(request: NextRequest) {
   // Without this, any authenticated user (including free starter) can replace
   // the system prompt and use the endpoint as an unrestricted AI proxy.
   const canOverrideSystem = auth.ctx.user.tier === 'creator' || auth.ctx.user.tier === 'pro';
-  if (canOverrideSystem && typeof systemOverride === 'string' && systemOverride.length > 0) {
+  if (task) {
+    effectiveSystemPrompt = CHAT_TASK_INSTRUCTIONS[task];
+  } else if (canOverrideSystem && typeof systemOverride === 'string' && systemOverride.length > 0) {
     // Strip control characters and enforce system-prompt length cap.
     // sanitizeSystemPrompt uses MAX_SYSTEM_PROMPT_LENGTH (10,000) — NOT the
     // 4,000-char user-message limit — so valid long system prompts are never
@@ -806,7 +819,7 @@ async function POST_impl(request: NextRequest) {
   const lastUserMessage = [...messages]
     .reverse()
     .find((m) => m.role === 'user' && typeof m.content === 'string');
-  if (lastUserMessage && typeof lastUserMessage.content === 'string') {
+  if (!task && lastUserMessage && typeof lastUserMessage.content === 'string') {
     try {
       const docsEntries = await getDocsEntries();
       const docCtx = buildDocContext(lastUserMessage.content, docsEntries);
@@ -850,6 +863,8 @@ async function POST_impl(request: NextRequest) {
     ...(anthropicAuth ? { anthropicAuthOverride: anthropicAuth } : {}),
     model: resolvedModelId,
     instructions: instructionBlocks,
+    // A task answers with text. Its caller runs no tools, so a call to one would end nowhere.
+    ...(task ? { withTools: false } : {}),
     thinking: canUseThinking && thinking === true,
     ...(resolvedEffort ? { effort: resolvedEffort } : {}),
     // AI Gateway request tagging (PF-969 / #8954) — dashboard-only cost

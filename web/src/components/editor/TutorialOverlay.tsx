@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, useId, useSyncExternalStore } from 'react';
 import { X, ChevronRight, Trophy } from 'lucide-react';
+import { useDialogPresence } from '@spawnforge/ui';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { TUTORIALS, type TutorialStep } from '@/data/tutorials';
@@ -32,6 +33,9 @@ export function TutorialOverlay() {
     () => (tutorial ? tutorial.steps[tutorialStep] : null),
     [tutorial, tutorialStep]
   );
+
+  // The bubble owns its own navigation keys, but celebrations must wait for it.
+  useDialogPresence(Boolean(activeTutorialId && tutorial && currentStep));
 
   const isLastStep = useMemo(
     () => (tutorial ? tutorialStep === tutorial.steps.length - 1 : false),
@@ -205,7 +209,7 @@ export function TutorialOverlay() {
           break;
 
         case 'edit-mode':
-          if (state.engineMode === 'edit' && prevState.engineMode === 'play') {
+          if (state.engineMode === 'edit' && prevState.engineMode !== 'edit') {
             setActionCompleted(true);
             if (currentStep.autoAdvance) {
               setTimeout(() => advanceTutorial(), 500);

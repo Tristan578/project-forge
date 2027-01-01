@@ -54,7 +54,7 @@ Optional feature flags (defaults noted below):
 - `NEXT_PUBLIC_MCP_RELAY_URL` — overrides the relay the editor dials (default `ws://127.0.0.1:3001/api/mcp/ws`). Same literal-member-expression rule.
 - `MCP_RELAY_TOKEN` (≥32 chars, required), `MCP_RELAY_PORT`, `MCP_RELAY_EDITOR_ORIGINS` — server-side, read by `npm run relay` in `mcp-server/`. Never set in Vercel: the relay is loopback-only. Setup: `docs/guides/mcp-server-setup.md`.
 - `E2E_NEON_HTTP_ENDPOINT` — CI-only (#10161): points `@neondatabase/serverless` at a local Neon-protocol proxy (`http://localhost:4444/sql`) so `test-e2e-engine-journeys` can run the real driver, `db:migrate` and `db:drift` against a Postgres created for that run. Honoured ONLY while `e2eHooksEnabled()` is true — a build with `NEXT_PUBLIC_E2E_HOOKS=true` inlined, or a non-production process such as a `tsx` script; a production build with the flag unset ignores it at runtime, and even with the gate open a non-loopback or non-`/sql` value throws rather than falling back to Neon cloud. Gate: `web/src/lib/db/e2eNeonEndpoint.ts`, pinned by `e2eNeonEndpoint.test.ts` (behaviour through the installed driver's `neonConfig`, plus source shape: every `neon(` site under `web/src` and `web/scripts` must call `applyE2eNeonEndpointOverride()`). The driver never connects to `DATABASE_URL`'s host — it POSTs each query to this endpoint with the URL in a header — so the proxy, not the app, decides what `localhost:5432` means. Never set in Vercel. Decision: `docs/decisions/2026-10-05-engine-journeys-database.md`.
-- `NEXT_PUBLIC_SCRIPT_ISOLATION=sandboxed-origin` — opt-in isolation boundary for editor game scripts (#8700); **default off** (`revoke`, today's same-origin worker). **Do not enable it for production users until it works in WebKit/Safari:** CI (run 35997735154; re-measured in run 36007182328, WebKit job 107658645036, head 8b7869d8, after the spec stopped answering the frame's `blob:` worker load with a fake body, which ruled the harness out) shows the sandboxed transport running scripts in Chromium and Firefox and NOT in WebKit, where the worker fails to start with a `worker-error`, so it fails closed — Play stops with the "can't run in this browser" creator message (`SCRIPT_SANDBOX_UNSUPPORTED_MESSAGE`, which offers no retry) and nothing is sent — and a Safari user cannot run game scripts at all. The spec asserts that fail-closed path in WebKit. Only the exact strings `sandboxed-origin` and `ast` are recognised; unset, empty, `true`, `TRUE`, `1` or anything else stays `revoke`. `sandboxed-origin` runs the same `scriptWorker.ts` as a `blob:` worker inside a `sandbox="allow-scripts"` iframe whose own CSP, delivered in the srcdoc, is `connect-src 'none'` with no script host. The frame has an opaque origin, so it cannot read the app's cookies or storage (`document.cookie` and `localStorage` are unavailable to it), and the policy refuses every network request, so no request leaves the frame for any credential to ride on. `ast` is reserved — not implemented — and runs the sandboxed transport with a plain-language notice in the script console (the mode and issue go to the devtools). A sandbox that fails to start stops Play with one creator-facing message chosen by the host's boot reason: a worker the browser refused (`worker-error`, the WebKit shape) gets `SCRIPT_SANDBOX_UNSUPPORTED_MESSAGE`; a build shipped without the bundled worker (`not-bundled`) gets `SCRIPT_SANDBOX_UNAVAILABLE_MESSAGE`, also with no retry; a boot timeout or a failed worker-source load gets `SCRIPT_SANDBOX_START_FAILED_MESSAGE` (press Play again / reload). `SANDBOX_BOOT_TIMEOUT_MS` must stay below the runner's `WATCHDOG_TIMEOUT_MS` (asserted in `useScriptRunner.test.ts`). Read only in `getScriptIsolationMode()` (`web/src/lib/scripting/sandboxConfig.ts`) as a literal member expression, pinned by `sandboxConfig.test.ts`. The worker ships as text: `web/scripts/sandbox-worker-loader.cjs` replaces `scriptWorkerSource.bundle.ts` at build time under both webpack and Turbopack (`next.config.ts`; wiring pinned by `sandboxWorkerLoader.test.ts`).
+- `NEXT_PUBLIC_SCRIPT_ISOLATION=sandboxed-origin` — opt-in isolation boundary for editor game scripts (#8700); **default off** (`revoke`, today's same-origin worker). **Do not enable it for production users until a released Safari has been seen to run it:** the spec shows the sandboxed transport running scripts in Chromium, Firefox and WebKit, but WebKit only since the build of Playwright 1.66 (#10550). Earlier builds refused the worker with a `worker-error`, so it fails closed there — Play stops with the "can't run in this browser" creator message (`SCRIPT_SANDBOX_UNSUPPORTED_MESSAGE`, which offers no retry) and nothing is sent — and a creator on such a Safari cannot run game scripts at all. Only the exact strings `sandboxed-origin` and `ast` are recognised; unset, empty, `true`, `TRUE`, `1` or anything else stays `revoke`. `sandboxed-origin` runs the same `scriptWorker.ts` as a `blob:` worker inside a `sandbox="allow-scripts"` iframe whose own CSP, delivered in the srcdoc, is `connect-src 'none'` with no script host. The frame has an opaque origin, so it cannot read the app's cookies or storage (`document.cookie` and `localStorage` are unavailable to it), and the policy refuses every network request, so no request leaves the frame for any credential to ride on. `ast` is reserved — not implemented — and runs the sandboxed transport with a plain-language notice in the script console (the mode and issue go to the devtools). A sandbox that fails to start stops Play with one creator-facing message chosen by the host's boot reason: a worker the browser refused (`worker-error`, the shape of older WebKit) gets `SCRIPT_SANDBOX_UNSUPPORTED_MESSAGE`; a build shipped without the bundled worker (`not-bundled`) gets `SCRIPT_SANDBOX_UNAVAILABLE_MESSAGE`, also with no retry; a boot timeout or a failed worker-source load gets `SCRIPT_SANDBOX_START_FAILED_MESSAGE` (press Play again / reload). `SANDBOX_BOOT_TIMEOUT_MS` must stay below the runner's `WATCHDOG_TIMEOUT_MS` (asserted in `useScriptRunner.test.ts`). Read only in `getScriptIsolationMode()` (`web/src/lib/scripting/sandboxConfig.ts`) as a literal member expression, pinned by `sandboxConfig.test.ts`. The worker ships as text: `web/scripts/sandbox-worker-loader.cjs` replaces `scriptWorkerSource.bundle.ts` at build time under both webpack and Turbopack (`next.config.ts`; wiring pinned by `sandboxWorkerLoader.test.ts`).
 - `CRON_SECRET` — activates the synthetic health monitor. `isAuthorizedCron()` in `web/src/app/api/cron/health-monitor/route.ts` fails **closed**: with the variable unset every scheduled invocation is answered `401`, which is the state production was in when last checked (2026-09-05, #9118). Earlier 401s have a different cause - see the runbook. Setting it is an owner-only action with an evidence checklist. Runbook: `docs/guides/health-monitor-cron.md`.
 
 Always-on protections & observability (not env-gated):
@@ -87,9 +87,14 @@ correct** — do not annotate it as a false positive.
 which forces every `scriptData.enabled` to `false` — the source text is kept so
 the remixer can read and adapt it, but nothing compiles until they turn it on
 deliberately. **Any new path that moves `sceneData` across a user boundary must
-call that function**; it is the only thing standing between a published game's
-script and a stranger's `Function(...)`. Playing a published game still runs the
-creator's scripts by design — the sandbox below is the only control there.
+go through `web/src/lib/security/sceneForOthers.ts`: `toRemixScene()` for
+anything saved into another person's project, and `toPlayerScene()` only for
+playing, because it leaves scripts on.** Both also leave out the creator's file
+names and prompts. `sceneForOthersCoverage.test.ts` checks the readers of
+published scenes. The quarantine inside `toRemixScene()` is the only thing
+standing between a published game's script and a stranger's `Function(...)`.
+Playing a published game still runs the creator's scripts by design — the
+sandbox below is the only control there.
 
 **Layers that exist today** (defence in depth — NOT a security boundary):
 
@@ -98,12 +103,27 @@ creator's scripts by design — the sandbox below is the only control there.
 | Global shadowing (21 names) | `sandboxGlobals.ts` → `SHADOWED_GLOBALS` | `sandboxGlobals.test.ts`, `scriptSandbox.test.ts` |
 | Capability revocation | `revokeNetworkGlobalsIfWorker()` | `revokeNetworkGlobals.test.ts` |
 | Command allowlist (main thread) | `scriptAllowlist.ts`, `useScriptRunner.ts` | `scriptSandbox.test.ts`, `scriptSecurity.test.ts` |
-| Per-frame command cap | `MAX_COMMANDS_PER_FRAME` | `scriptSecurity.test.ts` |
+| Per-frame command cap, one budget for hooks and callbacks, in the worker and again on the main thread | `MAX_COMMANDS_PER_FRAME` in `scriptLimits.ts`, `useScriptRunner.ts` | `scriptSecurity.test.ts`, `dialogueRuntime.test.ts`, `scriptLimits.test.ts` |
+| Every message from the worker is checked field by field before use (main thread), except the parts named below | `workerMessage.ts` | `workerMessage.test.ts`, `dialogueRuntime.test.ts` |
+| Per-frame limit on `forge.dialogue` calls, and on the work they cause together (main thread) | `scriptLimits.ts`, `useScriptRunner.ts` | `dialogueRuntime.test.ts` |
 | Loop watchdog | `loopGuards.ts` | `loopGuards.test.ts`, `loopWatchdog.test.ts` |
 | Source size cap (512 KiB) | `MAX_SCRIPT_SOURCE_BYTES` | `scriptWorker.ts` |
-| Sandboxed origin — **opt-in, off by default, not for production until WebKit works** (`NEXT_PUBLIC_SCRIPT_ISOLATION=sandboxed-origin`) | `sandboxOrigin.ts`, `buildSandboxFrameContentSecurityPolicy()` in `csp.ts` | `sandboxOrigin.test.ts`, `sandboxConfig.test.ts`, `sandboxWorkerLoader.test.ts`, `e2e/tests/script-sandbox-isolation.spec.ts` |
+| Sandboxed origin — **opt-in, off by default, not for production until a released Safari runs it** (`NEXT_PUBLIC_SCRIPT_ISOLATION=sandboxed-origin`) | `sandboxOrigin.ts`, `buildSandboxFrameContentSecurityPolicy()` in `csp.ts` | `sandboxOrigin.test.ts`, `sandboxConfig.test.ts`, `sandboxWorkerLoader.test.ts`, `e2e/tests/script-sandbox-isolation.spec.ts` |
 
-There is **no rate limiter**. Earlier comments claimed one; it has never existed.
+There is **no general rate limiter**: only engine commands and `forge.dialogue` calls
+are limited. Every other message a worker posts (UI, camera, scene, log) is
+handled however often it comes; async requests have a concurrency limit only.
+
+The main thread keeps the limits of ticks that the worker has not answered yet, so
+that a slow worker loses nothing. A worker that a script has taken over can use that
+for a burst: commands and `forge.dialogue` calls of up to 31 frames at once, and
+the work of up to 5.
+
+Three parts of a message are not checked field by field: the payload of a command
+(the allowlist and `commandPayloadGuard.ts` check its name, depth and size, and the
+engine parses it), the value of a dialogue variable (it must be plain data of at most
+10,000 values, `plainData.ts`), and the arguments of an async request (its
+channel's handler gets them as they are).
 
 **Known escape.** Parameter shadowing does not survive the constructor chain:
 `(0).constructor.constructor('return fetch')()` still resolves. This is stated
@@ -115,15 +135,12 @@ sandboxed-origin` the escape still reaches a live `fetch`, but the frame's CSP
 refuses every request, independent of `revokeNetworkGlobals()`, so no request
 leaves the frame for any credential to ride on; and the frame's origin is opaque
 (`null`), so it cannot read the app's cookies or storage. The refused requests
-and the `null` origin are asserted in Chromium and Firefox by
-`e2e/tests/script-sandbox-isolation.spec.ts` (CI run 35997735154 showed both
-running scripts through the frame). It does **not** run scripts in
-WebKit/Safari: the worker fails to start (re-measured in run 36007182328 with
-the frame's real `blob:` worker load passed through, so the test harness is
-not the cause), so the transport fails closed (Play
-stops with the creator message, nothing is sent), which the same spec asserts
-in WebKit. That makes it a boundary for Chromium and Firefox only, and the flag
-must stay off for production users until WebKit support exists. With the flag
+and the `null` origin are asserted in Chromium, Firefox and WebKit by
+`e2e/tests/script-sandbox-isolation.spec.ts`. WebKit runs scripts through the
+frame only since the build of Playwright 1.66 (#10550); before, the worker failed to
+start and the transport failed closed (Play stops with the creator message,
+nothing is sent). Released versions of Safari have not been measured, so the flag
+must stay off for production users until one has. With the flag
 unset — the default — the table above is still the whole story. The sandbox attribute must stay
 exactly `allow-scripts` (adding `allow-same-origin` hands back the editor's
 origin) and the CSP must stay in the srcdoc (a route header cannot reach it).

@@ -261,6 +261,26 @@ describe('ToolCallCard', () => {
       expect(summary.textContent).not.toContain('entityIds');
     });
 
+    it('shows the code of a library script, which the arguments only name by id', () => {
+      const attach = (libraryScript: { name: string; source: string } | null) =>
+        ({ ...gated, name: 'attach_script_to_entity', input: { scriptId: 'script_1', entityId: 'e-1' }, approvalPin: { libraryScript } });
+      const { rerender } = render(<ToolCallCard toolCall={attach({ name: 'Door opener', source: 'let n = 0;\nforge.log("opened")' })} />);
+      expect(screen.getByTestId('approval-script').textContent).toContain('Door opener');
+      expect(screen.getByTestId('approval-script').textContent).toContain('forge.log("opened")');
+      expect(screen.getByTestId('approval-script').textContent).toContain('2 lines');
+
+      rerender(<ToolCallCard toolCall={attach(null)} />);
+      expect(screen.getByTestId('approval-script').textContent).toContain('not in your library');
+      // Code in the arguments is shown as it is written too, and the object is the one it was asked for.
+      rerender(<ToolCallCard toolCall={{ ...gated, name: 'create_script', input: { source: 'a();\nb();' }, approvalPin: { entityId: 'e-1' } }} />);
+      expect(screen.getByTestId('approval-script').querySelector('pre')!.textContent).toBe('a();\nb();');
+      expect(screen.getByTestId('approval-action').textContent).toContain('"Player"');
+      rerender(<ToolCallCard toolCall={{ ...gated, name: 'create_script', input: {}, approvalPin: { entityId: null } }} />);
+      expect(screen.getByTestId('approval-script').textContent).toContain('No object is selected');
+      rerender(<ToolCallCard toolCall={gated} />);
+      expect(screen.queryByTestId('approval-script')).toBeNull();
+    });
+
     it('falls back to the id when the scene graph does not know the entity', () => {
       render(
         <ToolCallCard

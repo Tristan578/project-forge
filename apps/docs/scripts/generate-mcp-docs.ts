@@ -96,7 +96,7 @@ export function sanitizeAuthor(raw: string): string | null {
   return escaped;
 }
 
-/** Escape a value for safe inclusion in YAML double-quoted strings and MDX body. */
+/** Escape a value for safe inclusion in YAML double-quoted strings. */
 function htmlEscape(value: unknown): string {
   const str = value == null ? '' : String(value);
   return str
@@ -105,6 +105,11 @@ function htmlEscape(value: unknown): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/[\r\n]/g, ' ');
+}
+
+/** MDX prose/table cells must not interpret literal object notation as JS. */
+function mdxTextEscape(value: unknown): string {
+  return htmlEscape(value).replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
 }
 
 /** Validate category format (alphanumeric + hyphens/underscores only). */
@@ -162,8 +167,8 @@ function buildParametersTable(cmd: Command): string {
     const isRequired = required.has(name) ? 'Yes' : 'No';
     const typeStr = param.enum
       ? param.enum.map(v => `\`${htmlEscape(v)}\``).join(', ')
-      : htmlEscape(param.type);
-    const desc = param.description ? htmlEscape(param.description) : '';
+      : mdxTextEscape(param.type);
+    const desc = param.description ? mdxTextEscape(param.description) : '';
     return `| \`${htmlEscape(name)}\` | ${typeStr} | ${isRequired} | ${desc} |`;
   });
 
@@ -228,7 +233,7 @@ function generateCommandMdx(cmd: Command, metadata: { date: string; author: stri
 
   const body = [
     '',
-    `${escapedDesc}`,
+    `${mdxTextEscape(cmd.description)}`,
     '',
     '## Parameters',
     '',

@@ -8,6 +8,8 @@
 
 import type { SceneGraph, SceneNode, TransformData, MaterialData, LightData, PhysicsData, AmbientLightData, EnvironmentData, EngineMode, InputBinding, InputPreset, AssetMetadata, ScriptData, AudioData, ParticleData, PostProcessingData, AudioBusDef, AnimationPlaybackState, AnimationClipData, ShaderEffectData, JointData } from '@/stores/editorStore';
 import type { GenerationJob } from '@/stores/generationStore';
+import { listTrees, useDialogueStore } from '@/stores/dialogueStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { loadScripts as loadLibraryScripts } from '@/stores/scriptLibraryStore';
 import { buildEntityIndex } from '@/lib/engine/entityIndex';
 import { DEFAULT_COMPLETION_MODE, isCompletionMode, requiresWinCondition } from '@/lib/playMode/completionMode';
@@ -33,10 +35,34 @@ function safeEntityLabel(entityId: string): string {
     : flattened || 'unnamed entity';
 }
 
+/**
+ * Render a name an author typed. It can come from someone else's scene, so it gets the
+ * same treatment as an id, but it keeps every script's letters: only control, format
+ * and separator characters go, and the quote that would end the name early. The server
+ * normalizes the whole text later, which would turn a full-width quote into that quote.
+ */
+function safeName(name: unknown): string {
+  const flattened = typeof name === 'string'
+    ? name.normalize('NFKC').replace(/[\p{C}\p{Z}]+/gu, ' ').replaceAll('"', "'").trim()
+    : '';
+  const letters = Array.from(flattened);
+  return letters.length > MAX_ENTITY_LABEL ? `${letters.slice(0, MAX_ENTITY_LABEL).join('')}…` : flattened || 'unnamed';
+}
+
+/** How many dialogue trees, and how many UI screens, are listed. A scene can hold any number. */
+const MAX_LISTED = 50;
+
+/** One line for each of the first items, then a count of the rest. */
+function listSome<T>(items: readonly T[], describe: (item: T) => string): string[] {
+  const lines = items.slice(0, MAX_LISTED).map(describe);
+  return items.length > MAX_LISTED ? [...lines, `- (${items.length - MAX_LISTED} more not listed)`] : lines;
+}
+
 interface EditorSnapshot {
   sceneGraph: SceneGraph;
   selectedIds: Set<string>;
   primaryId: string | null;
+  describedId: string | null;
   primaryTransform: TransformData | null;
   primaryMaterial: MaterialData | null;
   primaryShaderEffect?: ShaderEffectData | null | undefined;
@@ -203,6 +229,7 @@ function describeEntityDetailed(
 
 export function buildSceneContext(state: EditorSnapshot): string {
   const { sceneGraph, selectedIds, primaryId, primaryTransform, primaryMaterial, primaryLight, ambientLight, environment } = state;
+  const ownsDescription = primaryId !== null && primaryId === state.describedId;
   const nodeCount = Object.keys(sceneGraph.nodes).length;
   const sections: string[] = [];
 
@@ -275,8 +302,15 @@ export function buildSceneContext(state: EditorSnapshot): string {
     const isActiveGameCamera = state.activeGameCameraId === primaryId;
     const spriteData = (state as { sprites?: Record<string, import('@/stores/editorStore').SpriteData> }).sprites?.[primaryId] ?? null;
     sections.push('\n## Selected Entity');
-    sections.push(describeEntityDetailed(sceneGraph.nodes[primaryId], sceneGraph, primaryTransform, primaryMaterial, state.primaryShaderEffect, primaryLight, state.primaryPhysics, state.physicsEnabled, terrainData, gameComponents, gameCamera, isActiveGameCamera, spriteData));
-    if (state.primaryJoint) {
+    sections.push(describeEntityDetailed(sceneGraph.nodes[primaryId], sceneGraph,
+      ownsDescription ? primaryTransform : null, ownsDescription ? primaryMaterial : null,
+      ownsDescription ? state.primaryShaderEffect : null, ownsDescription ? primaryLight : null,
+      ownsDescription ? state.primaryPhysics : undefined, ownsDescription ? state.physicsEnabled : undefined,
+      terrainData, gameComponents, gameCamera, isActiveGameCamera, spriteData));
+    if (!ownsDescription || !primaryTransform) {
+      sections.push('  Selected-object engine details are pending; do not assume missing components or reuse the previous selection’s values.');
+    }
+    if (ownsDescription && state.primaryJoint) {
       const j = state.primaryJoint;
       const connectedName = sceneGraph.nodes[j.connectedEntityId]?.name ?? j.connectedEntityId;
       sections.push(`  Joint: ${j.jointType} → "${connectedName}", anchors=self${formatVec3(j.anchorSelf)} other${formatVec3(j.anchorOther)}${j.limits ? `, limits=[${j.limits.min}, ${j.limits.max}]` : ''}${j.motor ? `, motor(vel=${j.motor.targetVelocity}, force=${j.motor.maxForce})` : ''}`);
@@ -478,7 +512,7 @@ export function buildSceneContext(state: EditorSnapshot): string {
   }
 
   // Animation (selected entity)
-  if (state.primaryAnimation && state.primaryAnimation.availableClips.length > 0) {
+  if (ownsDescription && state.primaryAnimation && state.primaryAnimation.availableClips.length > 0) {
     const anim = state.primaryAnimation;
     const clipNames = anim.availableClips.map((c) => `${c.name} (${c.durationSecs.toFixed(1)}s)`).join(', ');
     const statusParts: string[] = [`${anim.availableClips.length} clips: ${clipNames}`];
@@ -489,7 +523,7 @@ export function buildSceneContext(state: EditorSnapshot): string {
   }
 
   // Keyframe animation clip (D-2)
-  if (state.primaryAnimationClip) {
+  if (ownsDescription && state.primaryAnimationClip) {
     const clip = state.primaryAnimationClip;
     sections.push(`\n## Keyframe Animation Clip\n${clip.tracks.length} tracks, duration=${clip.duration}s, mode=${clip.playMode}, speed=${clip.speed}x, autoplay=${clip.autoplay}`);
   }
@@ -541,39 +575,33 @@ export function buildSceneContext(state: EditorSnapshot): string {
 
   // Dialogue Trees
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { useDialogueStore, listTrees } = require('@/stores/dialogueStore');
     const dialogueStore = useDialogueStore.getState();
     // `listTrees`, not `Object.values`: `tree.nodes.length` on an unwalkable entry
     // throws, and the throw lands in the `catch` below — which would silently
     // delete the entire Dialogue Trees section from what the model gets to see.
     // One corrupt tree would make the model believe the game has no dialogue at all.
-    const trees = listTrees(dialogueStore.dialogueTrees) as Array<{ id: string; name: string; nodes: unknown[] }>;
+    const trees = listTrees(dialogueStore.dialogueTrees);
     if (trees.length > 0) {
       sections.push('');
-      sections.push(`## Dialogue Trees (${trees.length})`);
-      for (const tree of trees) {
-        sections.push(`- "${tree.name}" (id: ${tree.id}, ${tree.nodes.length} nodes)`);
-      }
+      sections.push(`## Dialogue Trees (${trees.length}, shared by every scene of the project)`);
+      sections.push(...listSome(trees, (tree) =>
+        `- "${safeName(tree.name)}" (id: ${safeEntityLabel(tree.id)}, ${tree.nodes.length} nodes)`));
     }
   } catch {
-    // dialogueStore not available
+    // A summary the AI can do without.
   }
 
   // UI Screens
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { useUIBuilderStore } = require('@/stores/uiBuilderStore');
     const uiStore = useUIBuilderStore.getState();
     if (uiStore.screens && uiStore.screens.length > 0) {
       sections.push('');
-      sections.push(`## Game UI (${uiStore.screens.length} screens)`);
-      for (const screen of uiStore.screens) {
-        sections.push(`- "${screen.name}" (${screen.widgets.length} widgets${screen.showOnStart ? ', auto-show' : ''}${screen.showOnKey ? `, key: ${screen.showOnKey}` : ''})`);
-      }
+      sections.push(`## Game UI (${uiStore.screens.length} screens, shared by every scene of the project)`);
+      sections.push(...listSome(uiStore.screens, (screen) =>
+        `- "${safeName(screen.name)}" (${screen.widgets.length} widgets${screen.showOnStart ? ', auto-show' : ''}${screen.showOnKey ? `, key: ${safeName(screen.showOnKey)}` : ''}${screen.sceneIds ? `, only in: ${(state.scenes ?? []).filter(({ id }) => screen.sceneIds?.includes(id)).slice(0, 10).map(({ name }) => safeName(name)).join(', ') || 'no scene'}` : ''})`));
     }
   } catch {
-    // uiBuilderStore not available or screens not initialized
+    // A summary the AI can do without.
   }
 
   // AI Memory (project preferences)

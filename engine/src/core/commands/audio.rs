@@ -4,10 +4,9 @@ use serde::Deserialize;
 
 use crate::core::pending_commands::{
     queue_audio_update_from_bridge, queue_audio_removal_from_bridge,
-    queue_audio_playback_from_bridge, queue_audio_bus_update_from_bridge,
-    queue_audio_bus_create_from_bridge, queue_audio_bus_delete_from_bridge,
-    queue_audio_bus_effects_update_from_bridge, queue_reverb_zone_command_from_bridge,
-    AudioUpdate, AudioRemoval, AudioPlayback, AudioBusUpdate, AudioBusCreate,
+    queue_audio_playback_from_bridge, queue_audio_bus_change_from_bridge,
+    queue_reverb_zone_command_from_bridge,
+    AudioUpdate, AudioRemoval, AudioPlayback, AudioBusChange, AudioBusUpdate, AudioBusCreate,
     AudioBusDelete, AudioBusEffectsUpdate, QueryRequest,
 };
 use crate::core::reverb_zone::ReverbZoneCommand;
@@ -193,6 +192,16 @@ fn handle_pause_audio(payload: serde_json::Value) -> super::CommandResult {
 // Audio bus handlers
 // ---------------------------------------------------------------------------
 
+/// The mixer is saved with the scene. JSON has no NaN or infinity, so one of them
+/// would be saved as null, and the scene could not be opened again.
+fn finite(what: &str, values: impl IntoIterator<Item = f32>) -> super::CommandResult {
+    if values.into_iter().all(f32::is_finite) {
+        Ok(())
+    } else {
+        Err(format!("Audio bus {what} must be a number"))
+    }
+}
+
 /// Payload for update_audio_bus command.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -208,6 +217,8 @@ fn handle_update_audio_bus(payload: serde_json::Value) -> super::CommandResult {
     let data: UpdateAudioBusPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid update_audio_bus payload: {}", e))?;
 
+    finite("volume", data.volume)?;
+
     let update = AudioBusUpdate {
         bus_name: data.bus_name.clone(),
         volume: data.volume,
@@ -215,7 +226,7 @@ fn handle_update_audio_bus(payload: serde_json::Value) -> super::CommandResult {
         soloed: data.soloed,
     };
 
-    if queue_audio_bus_update_from_bridge(update) {
+    if queue_audio_bus_change_from_bridge(AudioBusChange::Update(update)) {
         tracing::info!("Queued audio bus update: {}", data.bus_name);
         Ok(())
     } else {
@@ -246,6 +257,8 @@ fn handle_create_audio_bus(payload: serde_json::Value) -> super::CommandResult {
         return Err("Bus name cannot be empty".to_string());
     }
 
+    finite("volume", [data.volume])?;
+
     let create = AudioBusCreate {
         name: data.name.clone(),
         volume: data.volume.clamp(0.0, 1.0),
@@ -253,7 +266,7 @@ fn handle_create_audio_bus(payload: serde_json::Value) -> super::CommandResult {
         soloed: false,
     };
 
-    if queue_audio_bus_create_from_bridge(create) {
+    if queue_audio_bus_change_from_bridge(AudioBusChange::Create(create)) {
         tracing::info!("Queued audio bus creation: {}", data.name);
         Ok(())
     } else {
@@ -273,16 +286,15 @@ fn handle_delete_audio_bus(payload: serde_json::Value) -> super::CommandResult {
     let data: DeleteAudioBusPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid delete_audio_bus payload: {}", e))?;
 
-    // Reject deletion of "master"
-    if data.bus_name == "master" {
-        return Err("Cannot delete the 'master' bus".to_string());
+    if crate::core::audio::PERMANENT_BUSES.contains(&data.bus_name.as_str()) {
+        return Err(format!("Cannot delete the '{}' bus: other sounds need it", data.bus_name));
     }
 
     let delete = AudioBusDelete {
         bus_name: data.bus_name.clone(),
     };
 
-    if queue_audio_bus_delete_from_bridge(delete) {
+    if queue_audio_bus_change_from_bridge(AudioBusChange::Delete(delete)) {
         tracing::info!("Queued audio bus deletion: {}", data.bus_name);
         Ok(())
     } else {
@@ -303,12 +315,14 @@ fn handle_set_bus_effects(payload: serde_json::Value) -> super::CommandResult {
     let data: SetBusEffectsPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid set_bus_effects payload: {}", e))?;
 
+    finite("effect parameter", data.effects.iter().flat_map(|e| e.params.values().copied()))?;
+
     let update = AudioBusEffectsUpdate {
         bus_name: data.bus_name.clone(),
         effects: data.effects,
     };
 
-    if queue_audio_bus_effects_update_from_bridge(update) {
+    if queue_audio_bus_change_from_bridge(AudioBusChange::Effects(update)) {
         tracing::info!("Queued audio bus effects update: {}", data.bus_name);
         Ok(())
     } else {
@@ -412,6 +426,68 @@ mod tests {
         let result = dispatch(command, &payload).expect("known audio command");
         assert!(result.is_ok(), "audio command failed: {:?}", result);
         pending
+    }
+
+    #[test]
+    fn mixer_commands_keep_their_order() {
+        let mut pending = crate::core::pending::PendingCommands::default();
+        crate::core::pending::register_pending_commands(&mut pending as *mut _);
+        let _guard = PendingGuard;
+        let mut mixer = crate::core::audio::AudioBusConfig::default();
+        // The payloads the editor sends (web/src/stores/slices/audioSlice.ts).
+        for (command, payload) in [
+            ("delete_audio_bus", json!({ "busName": "voice" })),
+            ("create_audio_bus", json!({ "name": "voice", "volume": 0.25 })),
+            ("set_bus_effects", json!({ "busName": "voice", "effects": [
+                { "effectType": "reverb", "params": { "wet": 0.5 }, "enabled": true },
+            ] })),
+            ("update_audio_bus", json!({ "busName": "voice", "muted": true })),
+        ] {
+            assert_eq!(dispatch(command, &payload), Some(Ok(())), "{command}");
+        }
+        for change in std::mem::take(&mut pending.audio_bus_changes) {
+            mixer.apply(change);
+        }
+        let voice = mixer.buses.last().unwrap();
+        assert_eq!((voice.name.as_str(), voice.volume, voice.muted), ("voice", 0.25, true));
+        assert_eq!(voice.effects[0].effect_type, "reverb");
+        assert_eq!(mixer.buses.len(), 5);
+    }
+
+    /// The load runs before the mixer changes: see `an_export_runs_before_the_mode_change`
+    /// in `schedule_smoke.rs`. What is still queued then must be for the new scene.
+    #[test]
+    fn a_mixer_change_belongs_to_the_scene_that_was_open_when_it_was_sent() {
+        let scene = crate::core::scene_file::test_scene_json();
+        for (command, payload) in [("load_scene", json!({ "json": scene })), ("new_scene", json!({}))] {
+            let mut pending = crate::core::pending::PendingCommands::default();
+            crate::core::pending::register_pending_commands(&mut pending as *mut _);
+            let _guard = PendingGuard;
+            let send = |command: &str, payload| assert_eq!(super::super::dispatch(command, payload), Ok(()), "{command}");
+            send("update_audio_bus", json!({ "busName": "music", "volume": 0.1 }));
+            send(command, payload);
+            send("update_audio_bus", json!({ "busName": "sfx", "volume": 0.2 }));
+            let changed: Vec<_> = pending.audio_bus_changes.iter().map(|change| match change {
+                AudioBusChange::Update(update) => update.bus_name.as_str(),
+                other => panic!("unexpected {other:?}"),
+            }).collect();
+            assert_eq!(changed, ["sfx"], "{command}");
+        }
+    }
+
+    #[test]
+    fn a_mixer_value_that_json_cannot_hold_is_refused() {
+        // 1e300 is a JSON number, and infinity as an f32.
+        for (command, payload) in [
+            ("update_audio_bus", json!({ "busName": "sfx", "volume": 1e300 })),
+            ("create_audio_bus", json!({ "name": "new", "volume": 1e300 })),
+            ("set_bus_effects", json!({ "busName": "sfx", "effects": [
+                { "effectType": "delay", "params": { "time": 1e300 }, "enabled": true },
+            ] })),
+        ] {
+            let error = dispatch(command, &payload).unwrap().unwrap_err();
+            assert!(error.contains("must be a number"), "{command}: {error}");
+        }
     }
 
     #[test]

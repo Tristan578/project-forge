@@ -38,7 +38,8 @@ function onStart(): void {
 }
 
 function onUpdate(dt: number): void {
-  // Called every frame. dt = seconds since last frame
+  // Called every frame. dt = seconds since last frame, at most 0.1.
+  // For a countdown use forge.time.elapsed, which stays real time on a slow device.
   forge.translate(entityId, 0, 0, -5 * dt);
 }
 
@@ -64,13 +65,15 @@ The global `entityId` variable contains the ID of the entity the script is attac
 ## forge.* API Reference
 
 ### Core
+
+These examples use the editor Play and hosted player Web Worker. The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. Absolute getTransform/setRotation rotations use radians in both. For portable orientations, prefer absolute setRotation with radians.
 ```typescript
-forge.getTransform(entityId)  // Get position, rotation, scale
+forge.getTransform(entityId)  // Get position, rotation (radians), scale
 forge.setPosition(entityId, x, y, z)
-forge.setRotation(entityId, x, y, z)
+forge.setRotation(entityId, x, y, z)  // Radians
 forge.setScale(entityId, x, y, z)
 forge.translate(entityId, dx, dy, dz)
-forge.rotate(entityId, dx, dy, dz)
+forge.rotate(entityId, dx, dy, dz)  // Degrees in the Web Worker
 forge.spawn(type, { name, position })  // Returns new entity ID
 forge.destroy(entityId)
 forge.log(message)
@@ -140,6 +143,7 @@ The Script panel includes a console that shows `forge.log()`, `forge.warn()`, an
 
 ## Tips
 - Scripts only run in **Play mode** — edit in Edit mode, test in Play mode
+- **Stop** puts the scene back as it was: what a script deleted, moved or changed returns to its place, also inside other objects, and what it made is removed. The audio mixer goes back too. Nothing a running game does can be undone or redone, and an undo or redo you ask for during Play or Pause is dropped: press Stop first
 - Each entity has its own script instance — `entityId` is unique per script
 - Use `forge.time.delta` to make movement frame-rate independent
 - `forge.state` lets scripts communicate (e.g., a collectible updates a score that the UI reads)

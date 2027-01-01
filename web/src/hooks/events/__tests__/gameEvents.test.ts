@@ -99,13 +99,13 @@ describe('handleGameEvent', () => {
             { type: 'collectible', collectible: { value: 10, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 } },
           ],
         },
-        primaryGameComponents: [], // stays unchanged since entity-1 is not primary
       });
+      expect(useEditorStore.setState).not.toHaveBeenCalledWith(expect.objectContaining({ primaryGameComponents: expect.anything() }));
     });
 
     it('updates both allGameComponents and primaryGameComponents for selected entity', () => {
       // Entity IS the primary selected entity
-      vi.mocked(useEditorStore.getState).mockReturnValue({ ...actions, primaryId: 'entity-1', primaryGameComponents: [], allGameComponents: {}, gameComponentAdjustments: {} } as unknown as StoreState);
+      vi.mocked(useEditorStore.getState).mockReturnValue({ ...actions, primaryId: 'entity-1', describedId: 'entity-1', primaryGameComponents: [], allGameComponents: {}, gameComponentAdjustments: {} } as unknown as StoreState);
 
       const payload = {
         entityId: 'entity-1',
@@ -130,8 +130,8 @@ describe('handleGameEvent', () => {
         allGameComponents: {
           'entity-1': expected,
         },
-        primaryGameComponents: expected, // updated since entity-1 IS primary
       });
+      expect(useEditorStore.setState).toHaveBeenCalledWith({ primaryGameComponents: expected });
     });
 
     it('drops components the store cannot represent instead of storing them raw', () => {
@@ -163,7 +163,6 @@ describe('handleGameEvent', () => {
             { type: 'collectible', collectible: { value: 3, destroyOnCollect: false, pickupSoundAsset: 'coin.ogg', rotateSpeed: 45 } },
           ],
         },
-        primaryGameComponents: [],
       });
     });
 
@@ -220,7 +219,6 @@ describe('handleGameEvent', () => {
             { type: 'collectible', collectible: { value: 1, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 100 } },
           ],
         },
-        primaryGameComponents: [],
       });
     });
 
@@ -235,7 +233,6 @@ describe('handleGameEvent', () => {
       expect(result).toBe(true);
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         allGameComponents: { 'entity-1': [] },
-        primaryGameComponents: [],
       });
     });
 
@@ -265,13 +262,12 @@ describe('handleGameEvent', () => {
             { type: 'collectible', collectible: { value: 25, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 } },
           ],
         },
-        primaryGameComponents: [],
       });
     });
 
     it('handles empty components array', () => {
       const stale = [{ type: 'health', health: { maxHp: 100, currentHp: 100, invincibilitySecs: 0, respawnOnDeath: false, respawnPoint: [0, 0, 0], despawnOnDeath: false } }];
-      vi.mocked(useEditorStore.getState).mockReturnValue({ ...actions, primaryId: 'entity-1', primaryGameComponents: stale, allGameComponents: {}, gameComponentAdjustments: {} } as unknown as StoreState);
+      vi.mocked(useEditorStore.getState).mockReturnValue({ ...actions, primaryId: 'entity-1', describedId: 'entity-1', primaryGameComponents: stale, allGameComponents: {}, gameComponentAdjustments: {} } as unknown as StoreState);
 
       const payload = {
         entityId: 'entity-1',
@@ -288,8 +284,8 @@ describe('handleGameEvent', () => {
       expect(result).toBe(true);
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         allGameComponents: { 'entity-1': [] },
-        primaryGameComponents: [],
       });
+      expect(useEditorStore.setState).toHaveBeenCalledWith({ primaryGameComponents: [] });
     });
 
     // PF-1148: an adjustment marker is only true while the field still holds the
@@ -315,6 +311,7 @@ describe('handleGameEvent', () => {
         vi.mocked(useEditorStore.getState).mockReturnValue({
           ...actions,
           primaryId: 'entity-1',
+          describedId: 'entity-1',
           primaryGameComponents: [],
           allGameComponents: {},
           gameComponentAdjustments: { 'entity-1': { movingPlatform: { speed: speedClamp, pauseDuration: pauseClamp } } },
@@ -341,9 +338,9 @@ describe('handleGameEvent', () => {
       it('leaves the markers alone when the engine echoes the applied values', () => {
         withMarkers();
         handleGameEvent('GAME_COMPONENT_CHANGED', emitted(1000, 60), mockSetGet.set, mockSetGet.get);
-        const written = vi.mocked(useEditorStore.setState).mock.calls.at(-1)?.[0] as unknown as Record<string, unknown>;
+        const written = vi.mocked(useEditorStore.setState).mock.calls.find(([value]) => typeof value === 'object' && value !== null && 'allGameComponents' in value)?.[0] as unknown as Record<string, unknown>;
         // Not rewritten at all: an unchanged map is not a state change.
-        expect(Object.keys(written).sort()).toEqual(['allGameComponents', 'primaryGameComponents']);
+        expect(Object.keys(written).sort()).toEqual(['allGameComponents']);
       });
 
       describe('a route marker', () => {
@@ -358,6 +355,7 @@ describe('handleGameEvent', () => {
           vi.mocked(useEditorStore.getState).mockReturnValue({
             ...actions,
             primaryId: 'entity-1',
+            describedId: 'entity-1',
             primaryGameComponents: [],
             allGameComponents: {},
             gameComponentAdjustments: { 'entity-1': { movingPlatform: { speed: speedClamp, waypoints: routeCut } } },
@@ -383,8 +381,8 @@ describe('handleGameEvent', () => {
           withRouteMarker();
           const echoed = kept.map((point) => point.map(Math.fround));
           handleGameEvent('GAME_COMPONENT_CHANGED', emittedRoute(echoed), mockSetGet.set, mockSetGet.get);
-          const written = vi.mocked(useEditorStore.setState).mock.calls.at(-1)?.[0] as unknown as Record<string, unknown>;
-          expect(Object.keys(written).sort()).toEqual(['allGameComponents', 'primaryGameComponents']);
+          const written = vi.mocked(useEditorStore.setState).mock.calls.find(([value]) => typeof value === 'object' && value !== null && 'allGameComponents' in value)?.[0] as unknown as Record<string, unknown>;
+          expect(Object.keys(written).sort()).toEqual(['allGameComponents']);
         });
       });
     });
@@ -497,6 +495,18 @@ describe('handleGameEvent', () => {
       // represent must not be cast into the union, and must not be read as a
       // request to delete the entity's camera.
       expect(result).toBe(true);
+      expect(actions.setEntityGameCamera).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GAME_CAMERA_REMOVED', () => {
+    it('clears the camera of that entity', () => {
+      expect(handleGameEvent('GAME_CAMERA_REMOVED', { entityId: 'cam-1' }, mockSetGet.set, mockSetGet.get)).toBe(true);
+      expect(actions.setEntityGameCamera).toHaveBeenCalledWith('cam-1', null);
+    });
+
+    it.each([[{}], [{ entityId: '' }], [{ entityId: 7 }]])('ignores %j', (payload) => {
+      expect(handleGameEvent('GAME_CAMERA_REMOVED', payload, mockSetGet.set, mockSetGet.get)).toBe(true);
       expect(actions.setEntityGameCamera).not.toHaveBeenCalled();
     });
   });

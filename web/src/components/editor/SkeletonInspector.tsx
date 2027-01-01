@@ -33,6 +33,9 @@ interface MeshDraft {
   vertices: MeshVertexDraft[];
 }
 
+/** One list for every read: a new one each time would render without end (#10751). */
+const NO_ANIMATIONS: never[] = [];
+
 export function SkeletonInspector({ entityId }: { entityId: string }) {
   // Drafts belong to one entity; changing selection must discard them before Apply.
   return <EntitySkeletonInspector key={entityId} entityId={entityId} />;
@@ -41,7 +44,7 @@ export function SkeletonInspector({ entityId }: { entityId: string }) {
 function EntitySkeletonInspector({ entityId }: { entityId: string }) {
   const attachmentNameId = useId();
   const skeleton = useEditorStore((s) => s.skeletons2d[entityId]);
-  const animations = useEditorStore((s) => s.skeletalAnimations2d[entityId] ?? []);
+  const animations = useEditorStore((s) => s.skeletalAnimations2d[entityId] ?? NO_ANIMATIONS);
   const selectedBone = useEditorStore((s) => s.selectedBone);
   const setSelectedBone = useEditorStore((s) => s.setSelectedBone);
   const setSkeleton2d = useEditorStore((s) => s.setSkeleton2d);

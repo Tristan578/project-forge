@@ -189,7 +189,7 @@ const NEON_RUNNER: OrchestratorGDD = {
     {
       category: 'camera',
       type: 'sideScroller',
-      config: { followDistance: 10 },
+      config: { sideScrollerDistance: 10 },
       priority: 'secondary',
       dependsOn: ['movement'],
     },

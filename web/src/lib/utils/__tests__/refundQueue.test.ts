@@ -154,6 +154,15 @@ describe('processFailedRefunds', () => {
     expect(getFailedRefunds()).toHaveLength(0);
   });
 
+  it('removes an entry that the server refuses because the generation finished', async () => {
+    enqueueFailedRefund(makeRefund('job-1'));
+    mockFetch.mockResolvedValue({ ok: false, status: 409 });
+
+    await processFailedRefunds();
+
+    expect(getFailedRefunds()).toEqual([]);
+  });
+
   it('keeps failed entries in the queue when the API call fails', async () => {
     enqueueFailedRefund(makeRefund('job-1'));
     enqueueFailedRefund(makeRefund('job-2'));

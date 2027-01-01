@@ -82,6 +82,7 @@ pub(super) fn process_query_requests(
             | QueryRequest::Skeleton2dState { .. }
             | QueryRequest::SpriteState { .. }
             | QueryRequest::Camera2dState
+            | QueryRequest::ObjectState { .. }
             | QueryRequest::PlayState => {
                 remaining.push(request);
             }
@@ -249,7 +250,7 @@ pub(super) fn process_query_requests(
             QueryRequest::AnimationGraph { entity_id } => {
                 if let Some(entry) = animation_registry.entries.get(&entity_id) {
                     if let Ok(player) = animation_player_query.get(entry.player_entity) {
-                        let graph_state = super::animation::build_animation_graph_state(&entity_id, entry, &player);
+                        let graph_state = crate::core::animation::graph_state(&entity_id, entry, &player);
                         events::emit_event("QUERY_ANIMATION_GRAPH", &graph_state);
                     }
                 }
@@ -302,6 +303,9 @@ pub(super) fn process_query_requests(
             QueryRequest::SpriteAnimatorState { .. } => {
                 // Handled by sprite::handle_sprite_animator_state_queries
             }
+            QueryRequest::ObjectState { .. } => {
+                // Handled by process_object_state_queries, after the commands of the frame.
+            }
             QueryRequest::PlayState => {
                 // Handled by process_play_state_queries system to avoid system parameter limit
             }
@@ -326,6 +330,23 @@ pub(super) fn process_query_requests(
                 });
                 events::emit_event("QUERY_GAME_COMPONENT_TYPES", &types_json.to_string());
             }
+        }
+    }
+}
+
+/// Answer `get_object_state`. In `Last`, so that the answer has what the commands sent
+/// before the question did, also those that `Commands` carried out.
+pub(super) fn process_object_state_queries(world: &mut World) {
+    use crate::core::pending_commands::QueryRequest;
+
+    let requests = world
+        .resource_mut::<PendingCommands>()
+        .take_queries(|r| matches!(r, QueryRequest::ObjectState { .. }));
+    for request in requests {
+        if let QueryRequest::ObjectState { entity_id, request_id } = request {
+            let mut state = crate::core::object_state::object_state(world, &entity_id);
+            state["requestId"] = serde_json::Value::String(request_id);
+            events::emit_event("OBJECT_STATE", &state);
         }
     }
 }

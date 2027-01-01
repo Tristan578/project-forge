@@ -19,7 +19,7 @@ use crate::core::{
 };
 use crate::bridge::events;
 #[cfg(not(feature = "runtime"))]
-use crate::bridge::{Selection, SelectionChangedEvent};
+use crate::bridge::{Selection, SelectionReported};
 use std::collections::HashMap;
 
 /// Tracks the Mesh and ColorMaterial handles most recently created for a skinned-mesh entity.
@@ -794,7 +794,7 @@ pub(super) fn init_skinned_meshes_2d(
             let initial = BoneWorldTransforms2d {
                 transforms: compute_bind_pose_transforms(&skeleton.bones),
             };
-            commands.entity(entity).insert(initial);
+            commands.entity(entity).try_insert(initial);
         }
     }
 
@@ -803,7 +803,7 @@ pub(super) fn init_skinned_meshes_2d(
         // Find the first mesh attachment in the active skin
         let Some(skin) = skeleton.skins.get(&skeleton.active_skin) else {
             // No mesh attachment — still mark as initialized so we don't loop.
-            commands.entity(entity).insert(SkinnedMeshInitialized);
+            commands.entity(entity).try_insert(SkinnedMeshInitialized);
             continue;
         };
 
@@ -829,14 +829,14 @@ pub(super) fn init_skinned_meshes_2d(
 
         let Some((vertices, uvs, triangles, weights)) = found_mesh else {
             // No valid mesh attachment — mark as initialized so we don't re-check every frame.
-            commands.entity(entity).insert(SkinnedMeshInitialized);
+            commands.entity(entity).try_insert(SkinnedMeshInitialized);
             continue;
         };
 
         // If already initialized for the same attachment, nothing to do.
         if let Some(existing) = existing_skinned {
             if existing.source_attachment == attachment_name {
-                commands.entity(entity).insert(SkinnedMeshInitialized);
+                commands.entity(entity).try_insert(SkinnedMeshInitialized);
                 continue;
             }
             // Skin changed — remove old mesh components. They will be replaced below.
@@ -900,7 +900,7 @@ pub(super) fn init_skinned_meshes_2d(
             material: material_handle.clone(),
         };
 
-        commands.entity(entity).insert((
+        commands.entity(entity).try_insert((
             Mesh2d(mesh_handle),
             MeshMaterial2d(material_handle),
             skinned,
@@ -1112,7 +1112,7 @@ pub(super) fn emit_skeleton2d_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &SkeletonData2d, Option<&SkeletonEnabled2d>), Changed<SkeletonData2d>>,
     selection_query: Query<(&EntityId, Option<&SkeletonData2d>, Option<&SkeletonEnabled2d>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

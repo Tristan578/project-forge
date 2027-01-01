@@ -223,10 +223,38 @@ describe('audioEntityHandlers', () => {
 
   describe('delete_audio_bus', () => {
     it('deletes bus', async () => {
-      const { result, store } = await invoke('delete_audio_bus', { busName: 'sfx' });
+      const { result, store } = await invoke('delete_audio_bus', { busName: 'voice' });
       expect(result.success).toBe(true);
-      expect(store.deleteAudioBus).toHaveBeenCalledWith('sfx');
+      expect(store.deleteAudioBus).toHaveBeenCalledWith('voice');
     });
+  });
+
+  // The store refuses what the engine would refuse. "Updated" would then be untrue.
+  it.each([
+    ['update_audio_bus', { busName: 'ghost', muted: true }, 'updateAudioBus', /no audio bus/],
+    ['create_audio_bus', { name: 'sfx' }, 'createAudioBus', /already a bus/],
+    ['delete_audio_bus', { busName: 'ghost' }, 'deleteAudioBus', /no audio bus/],
+    ['set_bus_effects', { busName: 'ghost', effects: [] }, 'setBusEffects', /no audio bus/],
+  ])('%s reports a refused change', async (tool, args, action, error) => {
+    const { result } = await invoke(tool, args, { [action]: vi.fn(() => false) });
+    expect(result).toEqual({ success: false, error: expect.stringMatching(error) });
+  });
+
+  it.each(['master', 'sfx'])('says why the %s bus cannot be deleted', async (busName) => {
+    const { result, store } = await invoke('delete_audio_bus', { busName });
+    expect(result).toEqual({ success: false, error: `The "${busName}" bus cannot be deleted: other sounds need it. Mute it instead.` });
+    expect(store.deleteAudioBus).not.toHaveBeenCalled();
+  });
+
+  it('refuses a volume that is no number', async () => {
+    const { result, store } = await invoke('update_audio_bus', { busName: 'sfx', volume: 'loud' });
+    expect(result.success).toBe(false);
+    expect(store.updateAudioBus).not.toHaveBeenCalled();
+  });
+
+  it('says during Play that Stop undoes the change', async () => {
+    const { result } = await invoke('update_audio_bus', { busName: 'sfx', volume: 0.5 }, { engineMode: 'play' });
+    expect(result.result).toMatchObject({ message: expect.stringContaining('Stop undoes this change') });
   });
 
   describe('get_audio_buses', () => {

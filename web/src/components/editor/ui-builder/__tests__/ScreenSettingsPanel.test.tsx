@@ -35,6 +35,7 @@ const makeScreen = (overrides: Record<string, unknown> = {}) => ({
   zIndex: 0,
   backgroundColor: 'transparent',
   blockInput: false,
+  sceneIds: null,
   ...overrides,
 });
 

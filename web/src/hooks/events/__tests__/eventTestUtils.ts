@@ -35,7 +35,6 @@ export function createMockActions() {
     setSceneGraph: vi.fn(),
     setSelection: vi.fn(),
     setPrimaryTransform: vi.fn(),
-    setEngineMode: vi.fn(),
     setHistory: vi.fn(),
     clearSelection: vi.fn(),
     updateSceneGraph: vi.fn(),
@@ -124,6 +123,11 @@ export function createMockActions() {
     updateNode: vi.fn(),
     // State properties used by animation tests
     primaryId: null as string | null,
+    /** The engine has answered the selection, unless a test says otherwise. */
+    get describedId(): string | null {
+      return this.primaryId;
+    },
+    descriptionRevision: 0,
     skeletons2d: {} as Record<string, unknown>,
     // Read back through the getter the audio import handler passes to the graph
     entityAudio: {} as Record<string, unknown>,

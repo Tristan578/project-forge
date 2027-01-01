@@ -18,8 +18,10 @@ import {
   generateCustomProfile,
 } from '@/lib/ai/physicsFeel';
 import type { PhysicsProfile, PhysicsAnalysis, PhysicsSceneContext } from '@/lib/ai/physicsFeel';
+import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '@/stores/editorStore';
 import { getCommandDispatcher } from '@/stores/editorStore';
+import { useComplexityStore } from '@/stores/complexitySlice';
 
 // ---------------------------------------------------------------------------
 // Parameter slider config
@@ -50,12 +52,14 @@ const SLIDER_PARAMS: SliderParam[] = [
 
 export function PhysicsFeelPanel() {
   // --- Store selectors (primitives only) ---
+  const physicsSectionShown = useComplexityStore((s) => s.isInspectorSectionVisible('physics'));
   const sceneGraph = useEditorStore((s) => s.sceneGraph);
   const primaryPhysics = useEditorStore((s) => s.primaryPhysics);
   const physicsEnabled = useEditorStore((s) => s.physicsEnabled);
-  const physics2dEntityIds = useEditorStore((s) =>
+  // Compared by content: a new list on every read made the panel fail to open.
+  const physics2dEntityIds = useEditorStore(useShallow((s) =>
     Object.keys(s.physics2d).filter(id => s.physics2dEnabled[id])
-  );
+  ));
   // `applyPhysicsProfile` merges the profile onto each entity's existing character
   // controller rather than replacing it, so it needs the live component map.
   const allGameComponents = useEditorStore((s) => s.allGameComponents);
@@ -290,9 +294,16 @@ export function PhysicsFeelPanel() {
             <Check aria-hidden="true" className="w-3.5 h-3.5" /> Applied
           </span>
         ) : (
-          `Apply physics profile to ${physicsEntityIds.length} entities`
+          `Apply physics profile to ${physicsEntityIds.length} ${physicsEntityIds.length === 1 ? 'object' : 'objects'}`
         )}
       </button>
+      {physicsEntityIds.length === 0 && (
+        <p className="text-xs text-[var(--sf-text-secondary)]">
+          Turn on physics for an object first.{' '}
+          {!physicsSectionShown && 'Open Complexity Level in the sidebar and choose Intermediate, so that the Inspector shows Physics. '}
+          Select the object, then tick Enabled in the Physics section of the Inspector.
+        </p>
+      )}
 
       {/* Analyze Current Scene */}
       <div className="border-t border-zinc-800 pt-3">
@@ -340,13 +351,13 @@ export function PhysicsFeelPanel() {
             className="flex-1 bg-zinc-800 border border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-300 placeholder-zinc-600 focus:ring-2 focus:ring-blue-500 focus:outline-none"
             aria-label="Describe a custom physics feel"
             onKeyDown={(e) => {
-              if (e.key === 'Enter') handleCustomGenerate();
+              if (e.key === 'Enter' && physicsEntityIds.length > 0) handleCustomGenerate();
             }}
           />
           <button
             type="button"
             onClick={handleCustomGenerate}
-            disabled={!customDescription.trim()}
+            disabled={!customDescription.trim() || physicsEntityIds.length === 0}
             className="px-3 py-1.5 rounded text-xs font-medium bg-yellow-600/30 border border-yellow-500/50 text-yellow-300 hover:bg-yellow-600/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 focus:ring-2 focus:ring-yellow-500 focus:outline-none"
             aria-label="Generate custom physics feel from description"
           >

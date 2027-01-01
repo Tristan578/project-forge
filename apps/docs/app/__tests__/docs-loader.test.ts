@@ -75,4 +75,13 @@ describe('generated command page frontmatter → schema title (AC4)', () => {
     const page = docsSchema.parse({ title: 'API Reference' });
     expect(page.title).toBe('API Reference');
   });
+
+  it.each([{}, { title: '' }, { title: '  ' }, { commandName: '\t' }, { title: '', commandName: '  ' }])('rejects frontmatter with no nonblank title identity: %j', (input) => {
+    expect(docsSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('derives the command title when an explicit title is blank', () => {
+    const page = docsSchema.parse({ title: '  ', commandName: KNOWN_COMMAND, description: 'Actual command' });
+    expect(page).toMatchObject({ title: KNOWN_COMMAND, description: 'Actual command' });
+  });
 });

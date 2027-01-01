@@ -1,118 +1,129 @@
-/**
- * Render and interaction tests for the Celebration component.
- *
- * @vitest-environment jsdom
- */
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, act } from '@/test/utils/componentTestUtils';
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useDialogPresence } from '@spawnforge/ui';
+import { useCelebrations } from '@/hooks/useCelebrations';
+import { resetMilestones } from '@/lib/celebrations/milestones';
+import { useEditorStore } from '@/stores/editorStore';
 import { Celebration } from '../Celebration';
 
-vi.mock('lucide-react', () => ({
-  X: ({ size: _size, ...props }: { size?: number } & Record<string, unknown>) => (
-    <span data-testid="x-icon" {...props} />
-  ),
-}));
-
 describe('Celebration', () => {
+  const onDismiss = vi.fn();
+  const note = (celebration: { id: string; title: string; message: string } | null) => <Celebration celebration={celebration} onDismiss={onDismiss} />;
+  const fifty = { id: 'a', title: '50 objects!', message: 'Keep building.' };
+  const show = () => render(note(fifty));
+
+  beforeEach(() => { vi.useFakeTimers(); onDismiss.mockClear(); });
+  afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+  it('says what was reached in a status element that was there before, without its button', () => {
+    const { rerender } = render(note(null));
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    rerender(note(fifty));
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('50 objects!Keep building.');
+    expect(status).not.toContainElement(screen.getByRole('button', { name: 'Close' }));
+  });
+
+  it('uses the readable primary text token and a 44px keyboard-visible Close target', () => {
+    show();
+    expect(screen.getByText(fifty.message)).toHaveClass('text-[var(--sf-text)]');
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass(
+      'min-h-[44px]', 'min-w-[44px]', 'text-[var(--sf-text)]', 'focus-visible:outline-2',
+    );
+  });
+
+  it('leaves each its own five seconds', () => {
+    const { rerender } = show();
+    vi.advanceTimersByTime(4000);
+    rerender(note({ id: 'b', title: '100 objects!', message: 'A real game.' }));
+    vi.advanceTimersByTime(4000);
+    expect(onDismiss).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes after five seconds, or when it is closed', () => {
+    show();
+    vi.advanceTimersByTime(4999);
+    expect(onDismiss).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+    expect(onDismiss).toHaveBeenNthCalledWith(1, fifty.id);
+    expect(onDismiss).toHaveBeenNthCalledWith(2, fifty.id);
+  });
+
+  it('does not wait any more when it is gone', () => {
+    show().unmount();
+    vi.advanceTimersByTime(5000);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('leaves Escape to the dialog or the game (#10811)', () => {
+    const heard = vi.fn();
+    window.addEventListener('keydown', heard);
+    show();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    window.removeEventListener('keydown', heard);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+});
+
+function QueuedCelebrations({ dialogOpen }: { dialogOpen: boolean }) {
+  useDialogPresence(dialogOpen);
+  const { activeCelebration, dismissCelebration } = useCelebrations();
+  return <Celebration celebration={activeCelebration} onDismiss={dismissCelebration} />;
+}
+
+describe('celebration queue and actual component lifecycle', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    resetMilestones();
+    useEditorStore.setState({ nodeCount: 0, engineMode: 'edit' });
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     cleanup();
+    vi.useRealTimers();
+    resetMilestones();
+    useEditorStore.setState({ nodeCount: 0, engineMode: 'edit' });
   });
 
-  it('renders the title and message', () => {
-    const onDismiss = vi.fn();
-    render(<Celebration title="First entity!" message="You added your first object." onDismiss={onDismiss} />);
+  it('preserves both queued milestones and restarts the full interval after a dialog and Play/Pause', () => {
+    const { rerender } = render(<QueuedCelebrations dialogOpen={false} />);
+    const status = screen.getByRole('status');
+    act(() => { useEditorStore.setState({ nodeCount: 100 }); });
+    expect(status).toHaveTextContent('50 objects!');
+    act(() => { vi.advanceTimersByTime(4000); });
 
-    expect(screen.getByText('First entity!')).toBeDefined();
-    expect(screen.getByText('You added your first object.')).toBeDefined();
-  });
+    rerender(<QueuedCelebrations dialogOpen />);
+    expect(status).toBeEmptyDOMElement();
+    act(() => { vi.advanceTimersByTime(6000); });
+    expect(status).toBeEmptyDOMElement();
+    rerender(<QueuedCelebrations dialogOpen={false} />);
+    expect(status).toHaveTextContent('50 objects!');
+    act(() => { vi.advanceTimersByTime(4999); });
+    expect(status).toHaveTextContent('50 objects!');
 
-  it('renders a dismiss button with accessible label', () => {
-    const onDismiss = vi.fn();
-    render(<Celebration title="Milestone" message="Great work." onDismiss={onDismiss} />);
-
-    const btn = screen.getByRole('button', { name: /dismiss/i });
-    expect(btn).toBeDefined();
-  });
-
-  it('calls onDismiss when dismiss button is clicked', () => {
-    const onDismiss = vi.fn();
-    render(<Celebration title="Milestone" message="Great work." onDismiss={onDismiss} />);
-
-    const btn = screen.getByRole('button', { name: /dismiss/i });
-    fireEvent.click(btn);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it('calls onDismiss on Escape key', () => {
-    const onDismiss = vi.fn();
-    render(<Celebration title="Milestone" message="Great work." onDismiss={onDismiss} />);
-
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not call onDismiss on other keys', () => {
-    const onDismiss = vi.fn();
-    render(<Celebration title="Milestone" message="Great work." onDismiss={onDismiss} />);
-
-    fireEvent.keyDown(document, { key: 'Enter' });
-    expect(onDismiss).not.toHaveBeenCalled();
-  });
-
-  it('auto-dismisses after 5 seconds', () => {
-    const onDismiss = vi.fn();
-    render(<Celebration title="Milestone" message="Great work." onDismiss={onDismiss} />);
-
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not auto-dismiss before 5 seconds', () => {
-    const onDismiss = vi.fn();
-    render(<Celebration title="Milestone" message="Great work." onDismiss={onDismiss} />);
-
-    act(() => {
-      vi.advanceTimersByTime(4999);
-    });
-
-    expect(onDismiss).not.toHaveBeenCalled();
-  });
-
-  it('has role="dialog" and aria-modal="true"', () => {
-    const onDismiss = vi.fn();
-    render(<Celebration title="Milestone" message="Great work." onDismiss={onDismiss} />);
-
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
-  });
-
-  it('has aria-label matching the title', () => {
-    const onDismiss = vi.fn();
-    render(<Celebration title="Unique Title XYZ" message="Some message." onDismiss={onDismiss} />);
-
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.getAttribute('aria-label')).toBe('Unique Title XYZ');
-  });
-
-  it('cleans up the auto-dismiss timer when unmounted', () => {
-    const onDismiss = vi.fn();
-    const { unmount } = render(<Celebration title="Milestone" message="Great work." onDismiss={onDismiss} />);
-
-    unmount();
-
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-
-    // onDismiss should NOT be called after unmount since timer was cleared
-    expect(onDismiss).not.toHaveBeenCalled();
+    act(() => { useEditorStore.setState({ engineMode: 'play' }); });
+    expect(status).toBeEmptyDOMElement();
+    act(() => { vi.advanceTimersByTime(6000); });
+    act(() => { useEditorStore.setState({ engineMode: 'paused' }); });
+    expect(status).toBeEmptyDOMElement();
+    act(() => { vi.advanceTimersByTime(6000); });
+    act(() => { useEditorStore.setState({ engineMode: 'edit' }); });
+    expect(status).toHaveTextContent('50 objects!');
+    act(() => { vi.advanceTimersByTime(4999); });
+    expect(status).toHaveTextContent('50 objects!');
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(status).toHaveTextContent('100 objects!');
+    act(() => { vi.advanceTimersByTime(4999); });
+    expect(status).toHaveTextContent('100 objects!');
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(status).toBeEmptyDOMElement();
   });
 });

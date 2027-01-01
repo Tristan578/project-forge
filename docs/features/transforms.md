@@ -5,7 +5,7 @@ Move, rotate, and scale entities using gizmos, the Inspector, or commands.
 ## Overview
 Every entity has a Transform with three components:
 - **Position** (X, Y, Z) — location in 3D space
-- **Rotation** (X, Y, Z) — orientation in euler degrees
+- **Rotation** (X, Y, Z) — orientation; the Inspector displays Euler degrees
 - **Scale** (X, Y, Z) — size multiplier per axis
 
 ## Gizmo Tools
@@ -35,6 +35,9 @@ The Transform section in the Inspector shows numeric XYZ fields. You can:
 - Copy/paste transforms between entities
 
 ## MCP Commands
+
+The public MCP `update_transform` tool expects Euler degrees. The handler converts them to radians before the store and raw engine command; the raw engine `update_transform` expects radians. This MCP example requests a 45-degree turn about Y.
+
 ```json
 {"command": "update_transform", "params": {
   "entityId": "entity_1",
@@ -44,10 +47,10 @@ The Transform section in the Inspector shows numeric XYZ fields. You can:
 }}
 
 {"command": "set_snap_settings", "params": {
-  "enabled": true,
-  "translateSnap": 0.5,
-  "rotateSnap": 10.0,
-  "scaleSnap": 0.1
+  "translationSnap": 0.5,
+  "rotationSnapDegrees": 10.0,
+  "scaleSnap": 0.1,
+  "gridVisible": true
 }}
 
 {"command": "set_gizmo_mode", "params": {"mode": "rotate"}}
@@ -55,21 +58,24 @@ The Transform section in the Inspector shows numeric XYZ fields. You can:
 ```
 
 ## Script API
+
+Examples below use the editor Play and hosted player Web Worker. The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. Absolute getTransform/setRotation rotations use radians in both; use absolute setRotation with radians for portable orientations.
 ```typescript
 // Get current transform
 const t = forge.getTransform(entityId);
 // t = { position: [0, 1, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }
+// The rotation is in euler radians
 
 // Set absolute position
 forge.setPosition(entityId, 3, 1, 0);
 
-// Set absolute rotation (euler degrees)
-forge.setRotation(entityId, 0, 45, 0);
+// Set absolute rotation (euler radians)
+forge.setRotation(entityId, 0, Math.PI / 4, 0);
 
 // Translate relative to current position
 forge.translate(entityId, 0, 0.1 * forge.time.delta, 0);
 
-// Rotate relative to current rotation
+// Rotate relative to current rotation (Euler degrees in the Web Worker)
 forge.rotate(entityId, 0, 90 * forge.time.delta, 0);
 ```
 

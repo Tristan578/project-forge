@@ -1,6 +1,6 @@
 # Script API Reference
 
-Complete reference for the `forge.*` TypeScript API available in entity scripts.
+Reference for the `forge.*` TypeScript API available in the editor Play and hosted player Web Worker. Standalone exports use a separate, more limited shim.
 The authoritative type definitions live in
 `web/src/lib/scripting/forgeTypes.ts` — this document mirrors them namespace for
 namespace. If you add a method there, add it here (a parity test guards the
@@ -17,19 +17,21 @@ namespace set).
 | Function | Called When | Parameter |
 |----------|-----------|-----------|
 | `onStart()` | Play mode starts | — |
-| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame |
+| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame, at most 0.1. On a slow device the game runs slower instead of making large steps |
 | `onDestroy()` | Play mode stops | — |
 
 ## forge (Core)
 
+The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. In the editor and hosted player Web Worker, the relative call takes degrees. Absolute getTransform/setRotation rotation values use radians in both; prefer absolute setRotation when targeting both runtimes. Export parity remains separate work (#11087).
+
 | Function | Returns | Description |
 |----------|---------|-------------|
-| `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform |
-| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position |
-| `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler degrees) |
+| `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform. The rotation is in euler radians |
+| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. |
+| `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler radians: a quarter turn is `Math.PI / 2`) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
 | `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position |
-| `forge.rotate(entityId, dx, dy, dz)` | `void` | Rotate relative to current rotation |
+| `forge.rotate(entityId, dx, dy, dz)` | `void` | Rotate relative to current rotation (Euler degrees in the Web Worker; radians in the legacy standalone shim) |
 | `forge.spawn(type, options?)` | `string` | Spawn entity, returns its ID. Options: `{name?, position?}` |
 | `forge.destroy(entityId)` | `void` | Remove an entity |
 | `forge.log(message)` | `void` | Log to console |
@@ -38,6 +40,25 @@ namespace set).
 | `forge.setColor(entityId, r, g, b, a?)` | `void` | Set base color (RGBA, 0–1 range) |
 | `forge.setVisibility(entityId, visible)` | `void` | Show or hide an entity |
 | `forge.setEmissive(entityId, r, g, b, intensity?)` | `void` | Set emissive glow (RGB + intensity) |
+
+## In a published game
+
+Published games run the same scripts, on a web domain of their own, once that is switched on. These parts do not work there yet:
+
+| Part | What happens |
+|---|---|
+| `forge.ai`, `forge.asset`, `forge.leaderboard`, `forge.audio.detectLoopPoints` and `getWaveform` | The call fails with a reason |
+| `forge.scene.load` | Nothing. Only the scene that was open when you published is in the game |
+| `forge.ui.showScreen` and other game UI, `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
+| `forge.i18n` | Returns the source text |
+
+`forge.log` writes to the browser's console. These stop the game with a message, and the player can start it again:
+
+- a script that does not answer for 5 seconds
+- scripts that send messages without end, which also ends Play in the editor
+- a script that calls `forge.scene.restart()` within a second of the start, five times in a row
+
+`forge.scene.reset()` ends a published game, with a button to play it again.
 
 ## forge.scene
 
@@ -293,8 +314,8 @@ function onUpdate() {
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `forge.time.delta` | `number` | Seconds since last frame |
-| `forge.time.elapsed` | `number` | Seconds since Play started |
+| `forge.time.delta` | `number` | Seconds since last frame, at most 0.1 |
+| `forge.time.elapsed` | `number` | Seconds since the scripts started, in real time. Use this for a countdown: on a slow device the sum of all `dt` falls behind. Not in exported games yet |
 
 ## forge.state
 
@@ -328,11 +349,13 @@ function onUpdate() {
 | `forge.dialogue.end()` | `void` | End the current dialogue |
 | `forge.dialogue.advance()` | `void` | Advance to the next node (text nodes only) |
 | `forge.dialogue.skip()` | `void` | Skip typewriter animation |
-| `forge.dialogue.setVariable(treeId, key, value)` | `void` | Set a dialogue variable |
-| `forge.dialogue.getVariable(treeId, key)` | `any` | Get a dialogue variable |
+| `forge.dialogue.setVariable(treeId, key, value)` | `void` | Set a dialogue variable: text, a number, true or false, or lists and objects of these |
+| `forge.dialogue.getVariable(treeId, key)` | `any` | Get a dialogue variable. You see your own change at once, and what a dialogue changed from the next frame or dialogue event |
 | `forge.dialogue.onStart(cb)` | `void` | Callback on dialogue start; `cb(treeId)` |
 | `forge.dialogue.onEnd(cb)` | `void` | Callback on dialogue end |
 | `forge.dialogue.onChoice(cb)` | `void` | Callback on choice; `cb(choiceId, choiceText)` |
+
+Each script has one callback of each kind. A second `onStart`, `onEnd` or `onChoice` in the same script replaces the first.
 
 ## forge.sprite
 

@@ -10,6 +10,8 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
 import { InitOverlay } from './InitOverlay';
+import { OnboardingChecklist } from './OnboardingChecklist';
+import { PerformanceProfiler } from './PerformanceProfiler';
 import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
 import { UICanvasOverlay } from './ui-builder/UICanvasOverlay';
@@ -77,7 +79,8 @@ export function CanvasArea() {
     // Play/Paused mode: Bevy handles keyboard natively, except Escape to exit
     if (engineMode === 'play' || engineMode === 'paused') {
       if (e.key === 'Escape') {
-        getWasmModule()?.handle_command('stop', {});
+        // Not for a key that is held since it closed a dialogue.
+        if (!e.repeat) getWasmModule()?.handle_command('stop', {});
         e.preventDefault();
       }
       return;
@@ -162,6 +165,11 @@ export function CanvasArea() {
 
       {/* UI Runtime Renderer - visible in play/paused mode */}
       {engineMode !== 'edit' && <UIRuntimeRenderer />}
+
+      {/* Inside the view, so that they never cover a control of the panels (#10805) */}
+      {/* Hidden, not removed, in Play: it stays open and keeps what is done. */}
+      <div hidden={engineMode !== 'edit'}><OnboardingChecklist /></div>
+      <PerformanceProfiler />
 
       {/* Initialization overlay with progress and error handling */}
       <InitOverlay />

@@ -1,6 +1,6 @@
 import { test, expect } from '../fixtures/editor.fixture';
 import { injectStore, readStore, isStrictMode } from '../helpers/store-injection';
-import { E2E_TIMEOUT_LOAD_MS } from '../constants';
+import { E2E_TIMEOUT_LOAD_MS, E2E_TIMEOUT_SHORT_MS } from '../constants';
 // The SAME GDD the pipeline integration test builds from, so the two gates can
 // never disagree about what a valid design document looks like.
 import crystalRun3dGdd from '../fixtures/gdd/crystal-run-3d.json';
@@ -503,6 +503,20 @@ test.describe('Pipeline Game Creation Journey @journey', () => {
               : Object.hasOwn(nodes, target),
         });
 
+        // The open scene is stored before a new one takes its place (#10746).
+        if (command === 'export_scene') {
+          const scene = {
+            formatVersion: 3,
+            metadata: { name: 'Main', createdAt: '', modifiedAt: '' },
+            environment: {},
+            ambientLight: { color: [1, 1, 1], brightness: 300 },
+            entities: [],
+          };
+          requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('forge:scene-exported', {
+            detail: { json: JSON.stringify(scene), name: 'Main', requestId: p.requestId },
+          })));
+        }
+
         if (command === 'spawn_entity') {
           const id =
             Object.hasOwn(p, 'id') && typeof p.id === 'string' && p.id.length > 0
@@ -699,8 +713,9 @@ test.describe('Pipeline Game Creation Journey @journey', () => {
     // recorded `play` command is the assertion that the generated game is
     // winnable, not merely that a button exists.
     // -----------------------------------------------------------------------
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
-    await page.locator('button[aria-label="Play"]').click();
+    // The button that a first game ends with, at once: cards lay over it for ten seconds (#10811).
+    await page.getByTestId('quick-start-play-now').click({ timeout: E2E_TIMEOUT_SHORT_MS });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     const commands = await page.evaluate(
       () => (window as unknown as { __E2E_COMMANDS?: RecordedCommand[] }).__E2E_COMMANDS ?? [],

@@ -6,7 +6,19 @@ import { InlineAlert } from '@spawnforge/ui';
 import type { ToolCallStatus } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { describeToolAction } from '@/lib/chat/approvalSummary';
+import { scriptsOf } from '@/lib/chat/approvalPin';
 import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentCorrections';
+
+/** Script code as it is written. In the arguments below it, it is one line full of `\\n`. */
+function ScriptCode({ title, source }: { title: string; source: string }) {
+  const lines = source.split('\n').length;
+  return (
+    <div data-testid="approval-script" className="mb-1.5">
+      <p className="mb-1 text-[11px] text-zinc-300">{title} ({lines} {lines === 1 ? 'line' : 'lines'}):</p>
+      <pre tabIndex={0} aria-label={title} className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-zinc-900/60 px-2 py-1.5 text-[11px] text-zinc-300">{source}</pre>
+    </div>
+  );
+}
 
 interface ToolCallCardProps {
   toolCall: ToolCallStatus;
@@ -383,7 +395,12 @@ export function ToolCallCard({
   // graph the editor is already subscribed to, so a renamed entity is
   // described by its current name.
   const lookupEntityName = (entityId: string) => sceneNodes[entityId]?.name;
-  const action = describeToolAction(toolCall.name, toolCall.input, lookupEntityName);
+  const pin = toolCall.approvalPin;
+  const action = describeToolAction(
+    toolCall.name,
+    !pin?.entityId ? toolCall.input : { ...toolCall.input, entityId: pin.entityId },
+    lookupEntityName,
+  );
   const summary = action || summarizeInput(toolCall.name, toolCall.input);
 
   const statusIcon = (() => {
@@ -530,6 +547,16 @@ export function ToolCallCard({
                 {action}
               </p>
             )}
+            {toolCall.name === 'attach_script_to_entity' && !pin?.libraryScript && (
+              <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">This script is not in your library, so nothing will be added.</p>
+            )}
+            {pin?.entityId === null && (
+              <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">No object is selected, so nothing will be added.</p>
+            )}
+            {pin?.visualScript === null && (
+              <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">This visual script does not compile, so nothing will be added.</p>
+            )}
+            {scriptsOf(toolCall.name, toolCall.input, pin).map((script, index) => <ScriptCode key={index} {...script} />)}
             <p className="mb-1 text-[10px] uppercase tracking-wide text-rose-200/80">
               This action will run with these arguments
             </p>

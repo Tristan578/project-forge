@@ -70,6 +70,19 @@ afterEach(() => {
 });
 
 describe('generateMcpDocs', () => {
+  it('escapes literal object braces in MDX prose and parameter cells, not YAML or fenced JSON', () => {
+    const cmd = { ...publicCommand, description: 'Uses { player: id }', parameters: {
+      type: 'object', properties: { trace: { type: 'object', description: 'Array of { bones: string[], weights: number[] }' } }, required: ['trace'],
+    } };
+    fs.writeFileSync(manifestPath, makeManifest([cmd]));
+    expect(generateMcpDocs(manifestPath, outputDir).generatedCount).toBe(1);
+    const content = fs.readFileSync(path.join(outputDir, 'spawn_entity.mdx'), 'utf-8');
+    expect(content).toContain('description: "Uses { player: id }"');
+    expect(content).toContain('\nUses &#123; player: id &#125;\n');
+    expect(content).toContain('Array of &#123; bones: string[], weights: number[] &#125;');
+    expect(content).toContain('```json\n{');
+  });
+
   it('generates MDX only for public commands (filters internal)', () => {
     fs.writeFileSync(manifestPath, makeManifest([publicCommand, internalCommand]));
     const result = generateMcpDocs(manifestPath, outputDir);
