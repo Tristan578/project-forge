@@ -1,9 +1,10 @@
 'use client';
 
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import type { Insets } from '@/lib/gameUi/uiRenderer';
 import { UIPreviewRenderer } from './UIPreviewRenderer';
 
-export function UICanvasOverlay() {
+export function UICanvasOverlay({ insets }: { insets?: Insets | undefined }) {
   const activeScreenId = useUIBuilderStore((s) => s.activeScreenId);
   const screens = useUIBuilderStore((s) => s.screens);
   const selectedWidgetId = useUIBuilderStore((s) => s.selectedWidgetId);
@@ -29,7 +30,7 @@ export function UICanvasOverlay() {
       )}
 
       {/* Widget preview */}
-      <UIPreviewRenderer screen={activeScreen} selectedWidgetId={selectedWidgetId} onWidgetClick={selectWidget} />
+      <UIPreviewRenderer screen={activeScreen} selectedWidgetId={selectedWidgetId} onWidgetClick={selectWidget} insets={insets} />
     </div>
   );
 }

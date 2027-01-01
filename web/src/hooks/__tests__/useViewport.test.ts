@@ -189,6 +189,30 @@ describe('useViewport', () => {
     expect(canvas.height).toBeGreaterThan(0);
   });
 
+  it('takes a given size as it is, whatever the window does, and goes back to that of the parent (#10657)', () => {
+    vi.useFakeTimers();
+    mockIsReady = true;
+    setBodyClientSize(1200, 700);
+    const { result, rerender } = renderHook(({ size }) => useViewport(CANVAS_ID, size), { initialProps: { size: null as { width: number; height: number } | null } });
+    const phone = { width: 360, height: 640 };
+    rerender({ size: phone });
+    expect(result.current.dimensions).toMatchObject({ ...phone, breakpoint: 'mobile' });
+    expect(document.getElementById(CANVAS_ID)!.style.width).toBe('360px');
+    expect(mockSendCommand).toHaveBeenLastCalledWith('resize', expect.objectContaining(phone));
+
+    setBodyClientSize(900, 700);
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+      vi.advanceTimersByTime(500);
+    });
+    expect(result.current.dimensions).toMatchObject(phone);
+
+    rerender({ size: null });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(result.current.dimensions).toMatchObject({ width: 900, height: 700 });
+    expect(mockSendCommand).toHaveBeenLastCalledWith('resize', expect.objectContaining({ width: 900, height: 700 }));
+  });
+
   it('removes its resize/orientationchange listeners and clears a pending debounce on unmount', () => {
     vi.useFakeTimers();
     const removeSpy = vi.spyOn(window, 'removeEventListener');
