@@ -51,7 +51,7 @@ struct ForgeUserUniforms {
     user_params_3: vec4<f32>,
 }
 
-@group(2) @binding(101)
+@group(#{MATERIAL_BIND_GROUP}) @binding(101)
 var<uniform> forge_user: ForgeUserUniforms;
 
 // --- User-authored effect function ---

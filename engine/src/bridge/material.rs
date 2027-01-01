@@ -389,39 +389,14 @@ pub(super) fn apply_shader_updates(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
     entity_query: Query<(Entity, &EntityId, Option<&ShaderEffectData>)>,
-    std_mat_query: Query<(Entity, &EntityId, &MeshMaterial3d<StandardMaterial>, &MaterialData)>,
-    ext_mat_query: Query<(Entity, &EntityId, &MeshMaterial3d<ForgeMaterial>)>,
-    std_materials: ResMut<Assets<StandardMaterial>>,
-    mut ext_materials: ResMut<Assets<ForgeMaterial>>,
     mut history: ResMut<HistoryStack>,
 ) {
     for update in pending.shader_updates.drain(..) {
-        // Find entity
         let found = entity_query.iter().find(|(_, eid, _)| eid.0 == update.entity_id);
         let Some((entity, _, old_shader)) = found else { continue; };
-
         let old_shader_clone = old_shader.cloned();
 
-        // Check if entity already has ExtendedMaterial
-        if let Ok((_, _, ext_handle)) = ext_mat_query.get(entity) {
-            // Update existing extended material
-            if let Some(mut ext_mat) = ext_materials.get_mut(ext_handle) {
-                ext_mat.extension = ForgeShaderExtension::from(&update.shader_data);
-            }
-        } else if let Ok((_, _, std_handle, _mat_data)) = std_mat_query.get(entity) {
-            // Upgrade from StandardMaterial to ExtendedMaterial
-            if let Some(std_mat) = std_materials.get(std_handle.0.id()) {
-                let base = std_mat.clone();
-                let extension = ForgeShaderExtension::from(&update.shader_data);
-                let ext_mat = ForgeMaterial { base, extension };
-                let ext_handle = ext_materials.add(ext_mat);
-                commands.entity(entity)
-                    .remove::<MeshMaterial3d<StandardMaterial>>()
-                    .insert(MeshMaterial3d(ext_handle));
-            }
-        }
-
-        // Insert/update the ShaderEffectData component
+        // `core::shader_effects::sync_shader_effects` gives the object the material for it.
         commands.entity(entity).insert(update.shader_data.clone());
 
         // Record undo
@@ -439,8 +414,6 @@ pub(super) fn apply_shader_removals(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
     entity_query: Query<(Entity, &EntityId, Option<&ShaderEffectData>)>,
-    ext_mat_query: Query<(Entity, &EntityId, &MeshMaterial3d<ForgeMaterial>)>,
-    mut ext_materials: ResMut<Assets<ForgeMaterial>>,
     mut history: ResMut<HistoryStack>,
 ) {
     for removal in pending.shader_removals.drain(..) {
@@ -449,14 +422,7 @@ pub(super) fn apply_shader_removals(
 
         let old_shader_clone = old_shader.cloned();
 
-        // Set shader to passthrough (don't swap back to StandardMaterial)
         let none_data = ShaderEffectData { shader_type: "none".to_string(), ..Default::default() };
-
-        if let Ok((_, _, ext_handle)) = ext_mat_query.get(entity) {
-            if let Some(mut ext_mat) = ext_materials.get_mut(ext_handle) {
-                ext_mat.extension.shader_type = 0;
-            }
-        }
 
         commands.entity(entity).insert(none_data.clone());
 
@@ -472,8 +438,15 @@ pub(super) fn apply_shader_removals(
 pub(super) fn sync_extended_material_data(
     query: Query<(&MaterialData, &MeshMaterial3d<ForgeMaterial>), Changed<MaterialData>>,
     mut ext_materials: ResMut<Assets<ForgeMaterial>>,
+    own_query: Query<(&MaterialData, &MeshMaterial3d<crate::core::custom_wgsl::CustomWgslMaterial>), Changed<MaterialData>>,
+    mut own_materials: ResMut<Assets<crate::core::custom_wgsl::CustomWgslMaterial>>,
     texture_handles: Res<crate::core::asset_manager::TextureHandleMap>,
 ) {
+    for (data, handle) in own_query.iter() {
+        if let Some(mut own) = own_materials.get_mut(handle) {
+            crate::core::material::apply_material_data_to_standard(&mut own.base, data, &texture_handles);
+        }
+    }
     for (data, handle) in query.iter() {
         if let Some(mut ext_mat) = ext_materials.get_mut(handle) {
             crate::core::material::apply_material_data_to_standard(&mut ext_mat.base, data, &texture_handles);
@@ -521,14 +494,14 @@ pub(super) fn apply_custom_wgsl_source_updates(
     mut source: ResMut<crate::core::custom_wgsl::CustomWgslSource>,
     mut shaders: ResMut<Assets<bevy::shader::Shader>>,
 ) {
-    use crate::core::custom_wgsl::{validate_wgsl_source, CUSTOM_WGSL_SHADER_HANDLE};
+    use crate::core::custom_wgsl::{validate_user_effect, CUSTOM_WGSL_SHADER_HANDLE};
 
     const TEMPLATE: &str = include_str!("../shaders/custom_wgsl_template.wgsl");
     const INJECTION_COMMENT: &str = "    // FORGE_USER_CODE_INJECTION_POINT\n    return base_color;";
 
     for update in pending.custom_wgsl_source_updates.drain(..) {
         // Validate again in the ECS system for safety.
-        let validation = validate_wgsl_source(&update.user_code);
+        let validation = validate_user_effect(&update.user_code);
         if !validation.valid {
             source.compile_status = "error".to_string();
             source.compile_error = validation.error;

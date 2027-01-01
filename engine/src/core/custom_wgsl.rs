@@ -303,6 +303,12 @@ pub fn validate_wgsl_source(code: &str) -> WgslValidation {
         let mut open: i32 = 0;
         let mut close: i32 = 0;
         while i < len {
+            if close > open {
+                return WgslValidation {
+                    valid: false,
+                    error: Some("Unbalanced braces: one closes what the code has not opened".to_string()),
+                };
+            }
             // Block comment /*
             if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
                 i += 2;
@@ -362,6 +368,76 @@ pub fn validate_wgsl_source(code: &str) -> WgslValidation {
         valid: true,
         error: None,
     }
+}
+
+/// The function around the code of the scene's own shader, as in `custom_wgsl_template.wgsl`.
+const USER_EFFECT: &str = "fn user_effect(base_color: vec4<f32>, world_pos: vec3<f32>, world_normal: vec3<f32>, uv: vec2<f32>, time: f32, user_params_0: vec4<f32>, user_params_1: vec4<f32>, user_params_2: vec4<f32>, user_params_3: vec4<f32>, user_color: vec4<f32>) -> vec4<f32> {";
+/// The function around the code of a slot, as in [`CustomShaderRegistry::build_combined_wgsl`].
+const SLOT_EFFECT: &str = "fn custom_shader(color: vec4<f32>, uv: vec2<f32>, time: f32, params: array<f32, 16>) -> vec4<f32> {";
+
+/// [`validate_wgsl_source`], and then whether the code is a shader at all. A graphics card that
+/// is given one that is not stops the drawing of the whole view.
+pub fn validate_user_effect(code: &str) -> WgslValidation {
+    validate_body(USER_EFFECT, code)
+}
+
+/// The same for the code of a slot.
+pub fn validate_slot_effect(code: &str) -> WgslValidation {
+    validate_body(SLOT_EFFECT, code)
+}
+
+fn validate_body(function: &str, code: &str) -> WgslValidation {
+    let first = validate_wgsl_source(code);
+    if !first.valid {
+        return first;
+    }
+    // Bevy works on lines that begin with it before anything else reads the shader, also in a
+    // comment. In WGSL it means nothing.
+    if code.contains('#') {
+        return WgslValidation { valid: false, error: Some("Custom code must not contain #".to_string()) };
+    }
+    // The code begins on the second line.
+    let shader = format!("{function}\n{code}\n}}");
+    let refusal = match naga::front::wgsl::parse_str(&shader) {
+        Err(error) => Some((error.location(&shader), error.message().to_string())),
+        Ok(module) if !is_one_function(&module) => {
+            Some((None, "Custom code must stay inside its function: it can declare no functions, structs or variables beside it".to_string()))
+        }
+        Ok(module) => naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+            .validate(&module)
+            .err()
+            .map(|error| {
+                let mut text = error.as_inner().to_string();
+                let mut cause = std::error::Error::source(error.as_inner());
+                while let Some(inner) = cause {
+                    text = format!("{text}: {inner}");
+                    cause = inner.source();
+                }
+                // One of the places is the whole function, which says nothing.
+                (error.spans().map(|(span, _)| span.location(&shader)).find(|at| at.line_number > 1), text)
+            }),
+    };
+    WgslValidation {
+        valid: refusal.is_none(),
+        error: refusal.map(|(location, text)| match location {
+            Some(at) if at.line_number > 1 => format!("Line {}: {text}", at.line_number - 1),
+            _ => text,
+        }),
+    }
+}
+
+/// Whether nothing is there but the function around the code. Code that closes that function
+/// early would otherwise bring its own beside it, which then stands in the real shader.
+fn is_one_function(module: &naga::Module) -> bool {
+    module.functions.len() == 1
+        && module.entry_points.is_empty()
+        && module.global_variables.is_empty()
+        && module.constants.is_empty()
+        && module.overrides.is_empty()
+        // `modf` and `frexp` answer with structs of the language, which begin like this.
+        && module.types.iter().all(|(_, kind)| {
+            !matches!(kind.inner, naga::TypeInner::Struct { .. }) || kind.name.as_deref().is_some_and(|name| name.starts_with("__"))
+        })
 }
 
 // --- GPU Types ---
@@ -452,5 +528,81 @@ impl Plugin for CustomWgslPlugin {
 
         // Insert the mega-shader registry (empty, all stubs).
         app.init_resource::<CustomShaderRegistry>();
+    }
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::{validate_slot_effect, validate_user_effect, CustomWgslSource, SLOT_EFFECT, USER_EFFECT};
+
+    #[test]
+    fn code_that_is_no_shader_is_refused_with_its_line() {
+        assert!(validate_user_effect(&CustomWgslSource::default().user_code).valid);
+        assert!(validate_user_effect("let wave = sin(uv.x + time);\nreturn vec4<f32>(base_color.rgb * wave, user_color.a);").valid);
+        assert!(validate_slot_effect("return color * params[3];").valid);
+        for (code, line) in [
+            ("return base_colour;", "Line 1"),
+            ("let a = 1.0;\nreturn vec3<f32>(a);", "Line 2"),
+            ("let a = ;\nreturn base_color;", "Line 1"),
+            ("let a = 1.0;", ""),
+        ] {
+            let refused = validate_user_effect(code);
+            assert!(!refused.valid, "{code}");
+            assert!(refused.error.unwrap().starts_with(line), "{code}");
+        }
+    }
+
+    /// A published or remixed game brings the code of a stranger.
+    #[test]
+    fn code_cannot_leave_its_function() {
+        for escape in [
+            "return base_color; } fn other(a: f32) -> f32 { return a;",
+            "return base_color; } struct Mine { a: f32,",
+            "return base_color; } const MINE = 1.0; fn other() {",
+            "return base_color; } override mine: f32; fn other() {",
+            "return base_color; } var<private> mine: f32; fn other() {",
+            "return base_color; } @fragment fn mine() -> @location(0) vec4<f32> { return vec4<f32>(1.0);",
+            "/*\n#import bevy_pbr::mesh_view_bindings::view\n*/ return base_color;",
+            "return base_color; /*",
+        ] {
+            assert!(!validate_user_effect(escape).valid, "{escape}");
+            assert!(!validate_slot_effect(&escape.replace("base_color", "color")).valid, "{escape}");
+            // WGSL ends a line at a carriage return as well. The count of braces does not, so
+            // this passes it, and the function that naga finds beside ours is what refuses it.
+            if !escape.starts_with("/*") && !escape.ends_with("/*") {
+                let (inside, outside) = escape.split_once(" } ").unwrap();
+                let hidden = format!("{inside} // {{ \r}} {outside}");
+                assert!(!validate_user_effect(&hidden).valid, "{hidden:?}");
+            }
+        }
+        // What a function can do inside itself is not touched.
+        let own = "const HALF = 0.5;\nvar sum = 0.0;\nfor (var i = 0; i < 3; i++) { sum += HALF; }\nlet parts = modf(sum);\nreturn vec4<f32>(parts.fract, parts.whole, 0.0, 1.0); // }";
+        let checked = validate_user_effect(own);
+        assert!(checked.valid, "{:?}", checked.error);
+    }
+
+    /// The code is checked in a function written here, and runs in the one of the shader.
+    #[test]
+    fn code_is_checked_with_the_names_that_it_can_use() {
+        let words = |text: &str| text.split_whitespace().collect::<String>().replace(",)", ")");
+        assert!(words(include_str!("../shaders/custom_wgsl_template.wgsl")).contains(&words(USER_EFFECT)));
+        let slot = words(SLOT_EFFECT).replace("custom_shader", "custom_shader_1");
+        assert!(words(&super::CustomShaderRegistry::default().build_combined_wgsl()).contains(&slot));
+    }
+}
+
+#[cfg(test)]
+mod bind_group_tests {
+    /// Bevy moved materials to another bind group, and the shaders named the old one by its
+    /// number. The pipeline was refused, and each effect ended the drawing of the whole view.
+    #[test]
+    fn our_shaders_let_bevy_say_where_materials_are() {
+        for (name, shader) in [
+            ("custom_wgsl_template", include_str!("../shaders/custom_wgsl_template.wgsl")),
+            ("forge_effects", include_str!("../shaders/forge_effects.wgsl")),
+        ] {
+            assert_eq!(shader.matches("@group(").count(), 1, "{name}");
+            assert_eq!(shader.matches("@group(#{MATERIAL_BIND_GROUP})").count(), 1, "{name}");
+        }
     }
 }

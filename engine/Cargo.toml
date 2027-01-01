@@ -17,6 +17,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tracing = "0.1"
 base64 = "0.23"
+# The version of wgpu in Bevy. It reads the shaders that a creator writes, before the graphics card does.
+naga = { version = "29", default-features = false, features = ["wgsl-in"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.127"

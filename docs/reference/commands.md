@@ -901,7 +901,7 @@ Scope: `scene:read` | Token cost: 0
 
 ### `set_custom_wgsl_source`
 
-Set the scene-global custom WGSL shader source code. All entities with shaderType='custom_wgsl' use this code. WebGPU only — WebGL2 falls back to standard PBR. The userCode is a WGSL function body receiving base_color, world_pos, world_normal, uv, time, user_params_0..3, user_color and must return vec4<f32>.
+Set the scene-global custom WGSL shader source code. All entities with shaderType='custom_wgsl' use this code. The userCode is a WGSL function body receiving base_color, world_pos, world_normal, uv, time, user_params_0..3, user_color and must return vec4<f32>.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

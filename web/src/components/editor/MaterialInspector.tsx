@@ -413,7 +413,7 @@ export const MaterialInspector = memo(function MaterialInspector() {
               <option value="lava_flow">Lava / Flow</option>
               <option value="toon">Toon</option>
               <option value="fresnel_glow">Fresnel Glow</option>
-              <option value="custom_wgsl">Custom WGSL (WebGPU)</option>
+              <option value="custom_wgsl">Custom WGSL</option>
             </select>
           </div>
 

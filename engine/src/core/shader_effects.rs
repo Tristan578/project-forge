@@ -10,6 +10,10 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::{Shader, ShaderRef};
 use serde::{Deserialize, Serialize};
 
+use super::asset_manager::TextureHandleMap;
+use super::custom_wgsl::CustomWgslMaterial;
+use super::material::{apply_material_data_to_standard, MaterialData};
+
 /// Stable handle for the forge effects shader, registered manually to avoid
 /// `embedded_asset!` panicking on Windows due to backslash path separators.
 const FORGE_EFFECTS_SHADER_HANDLE: Handle<Shader> = uuid_handle!("f09eeffc-e750-4001-a000-000000000001");
@@ -34,7 +38,7 @@ fn default_fresnel_power() -> f32 { 3.0 }
 pub struct ShaderEffectData {
     /// Which shader effect is active.
     /// Values: "none", "dissolve", "hologram", "force_field",
-    ///         "lava_flow", "toon", "fresnel_glow"
+    ///         "lava_flow", "toon", "fresnel_glow", and [`OWN_SHADER`]
     pub shader_type: String,
 
     // --- Shared uniforms (all effects can use these) ---
@@ -225,6 +229,92 @@ impl MaterialExtension for ForgeShaderExtension {
 /// Type alias for the extended material using our shader extension.
 pub type ForgeMaterial = ExtendedMaterial<StandardMaterial, ForgeShaderExtension>;
 
+/// The shader type that draws with the code of the scene (`core::custom_wgsl`).
+pub const OWN_SHADER: &str = "custom_wgsl";
+
+type Materials<'a> = (
+    Option<&'a MeshMaterial3d<StandardMaterial>>,
+    Option<&'a MeshMaterial3d<ForgeMaterial>>,
+    Option<&'a MeshMaterial3d<CustomWgslMaterial>>,
+);
+
+/// Give each object the material that draws its [`ShaderEffectData`].
+///
+/// Whoever writes the data writes only the data: a command, undo, a scene that is opened, a
+/// level, a copy. Only the command used to change the material, so an effect was gone after the
+/// project was opened again, and the scene's own shader was never drawn on anything.
+pub fn sync_shader_effects(
+    mut commands: Commands,
+    mut objects: ParamSet<(
+        Query<
+            (Entity, &ShaderEffectData, Option<&MaterialData>, Materials),
+            Or<(Changed<ShaderEffectData>, Added<MeshMaterial3d<StandardMaterial>>)>,
+        >,
+        Query<Materials>,
+    )>,
+    mut removed: RemovedComponents<ShaderEffectData>,
+    mut standard: ResMut<Assets<StandardMaterial>>,
+    mut effects: ResMut<Assets<ForgeMaterial>>,
+    mut own: ResMut<Assets<CustomWgslMaterial>>,
+    textures: Res<TextureHandleMap>,
+) {
+    for (object, data, material, (standard_handle, effect_handle, own_handle)) in &objects.p0() {
+        if data.shader_type == OWN_SHADER {
+            if own_handle.is_some() {
+                continue;
+            }
+        } else if let Some(mut effect) = effect_handle.and_then(|handle| effects.get_mut(&handle.0)) {
+            if data.shader_type_to_u32() == 0 {
+                // Not the slot that the object can have instead.
+                effect.extension.shader_type = 0;
+            } else {
+                effect.extension = ForgeShaderExtension::from(data);
+            }
+            continue;
+        } else if data.shader_type_to_u32() == 0 && own_handle.is_none() {
+            continue;
+        }
+
+        let drawn = standard_handle
+            .and_then(|handle| standard.get(&handle.0).cloned())
+            .or_else(|| effect_handle.and_then(|handle| effects.get(&handle.0)).map(|effect| effect.base.clone()))
+            .or_else(|| own_handle.and_then(|handle| own.get(&handle.0)).map(|own| own.base.clone()));
+        let base = match (drawn, material) {
+            (Some(base), _) => base,
+            // A copy of an object with an effect has no material yet.
+            (None, Some(material)) => {
+                let mut base = StandardMaterial::default();
+                apply_material_data_to_standard(&mut base, material, &textures);
+                base
+            }
+            // A light, for one. It is not drawn.
+            (None, None) => continue,
+        };
+        let mut object = commands.entity(object);
+        object.remove::<(MeshMaterial3d<StandardMaterial>, MeshMaterial3d<ForgeMaterial>, MeshMaterial3d<CustomWgslMaterial>)>();
+        if data.shader_type == OWN_SHADER {
+            object.insert(MeshMaterial3d(own.add(CustomWgslMaterial { base, extension: default() })));
+        } else if data.shader_type_to_u32() == 0 {
+            object.insert(MeshMaterial3d(standard.add(base)));
+        } else {
+            object.insert(MeshMaterial3d(effects.add(ForgeMaterial { base, extension: ForgeShaderExtension::from(data) })));
+        }
+    }
+
+    // Undo of the first effect takes the data away.
+    let materials = objects.p1();
+    for object in removed.read() {
+        let Ok((_, effect_handle, own_handle)) = materials.get(object) else { continue };
+        if let Some(mut effect) = effect_handle.and_then(|handle| effects.get_mut(&handle.0)) {
+            effect.extension.shader_type = 0;
+        } else if let Some(base) = own_handle.and_then(|handle| own.get(&handle.0)).map(|own| own.base.clone()) {
+            commands.entity(object)
+                .remove::<MeshMaterial3d<CustomWgslMaterial>>()
+                .insert(MeshMaterial3d(standard.add(base)));
+        }
+    }
+}
+
 /// Plugin that registers the shader effects system.
 pub struct ShaderEffectsPlugin;
 
@@ -249,7 +339,105 @@ impl Plugin for ShaderEffectsPlugin {
         app.add_plugins(
             MaterialPlugin::<ForgeMaterial>::default()
         );
+        app.init_resource::<TextureHandleMap>();
+        app.add_systems(Update, sync_shader_effects);
 
         info!("Shader effects plugin initialized");
+    }
+}
+
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<ForgeMaterial>>()
+            .init_resource::<Assets<CustomWgslMaterial>>()
+            .init_resource::<TextureHandleMap>()
+            .add_systems(Update, sync_shader_effects);
+        app
+    }
+
+    fn effect(shader_type: &str) -> ShaderEffectData {
+        ShaderEffectData { shader_type: shader_type.to_string(), ..default() }
+    }
+
+    fn red(app: &mut App) -> MeshMaterial3d<StandardMaterial> {
+        MeshMaterial3d(app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::from(Color::srgb(1.0, 0.0, 0.0))))
+    }
+
+    /// What draws the object, and with which colour below the effect.
+    fn drawn(app: &App, object: Entity) -> (&'static str, u32, Color) {
+        let world = app.world();
+        let (standard, effect, own) = (
+            world.get::<MeshMaterial3d<StandardMaterial>>(object),
+            world.get::<MeshMaterial3d<ForgeMaterial>>(object),
+            world.get::<MeshMaterial3d<CustomWgslMaterial>>(object),
+        );
+        match (standard, effect, own) {
+            (Some(material), None, None) => ("standard", 0, world.resource::<Assets<StandardMaterial>>().get(material).unwrap().base_color),
+            (None, Some(material), None) => {
+                let material = world.resource::<Assets<ForgeMaterial>>().get(material).unwrap();
+                ("effect", material.extension.shader_type, material.base.base_color)
+            }
+            (None, None, Some(material)) => ("own", 0, world.resource::<Assets<CustomWgslMaterial>>().get(material).unwrap().base.base_color),
+            other => panic!("exactly one material: {}", [other.0.is_some(), other.1.is_some(), other.2.is_some()].iter().filter(|is| **is).count()),
+        }
+    }
+
+    /// As a scene that is opened spawns it: the data and the plain material together.
+    #[test]
+    fn an_object_is_drawn_with_the_effect_that_its_data_name() {
+        let mut app = app();
+        let red_material = red(&mut app);
+        let object = app.world_mut().spawn((red_material, effect("hologram"))).id();
+        let color = Color::srgb(1.0, 0.0, 0.0);
+        app.update();
+        assert_eq!(drawn(&app, object), ("effect", 2, color));
+        for (shader_type, expected) in [
+            ("toon", ("effect", 5, color)), (OWN_SHADER, ("own", 0, color)), ("none", ("standard", 0, color)),
+            (OWN_SHADER, ("own", 0, color)), ("dissolve", ("effect", 1, color)), ("none", ("effect", 0, color)),
+        ] {
+            app.world_mut().entity_mut(object).insert(effect(shader_type));
+            app.update();
+            assert_eq!(drawn(&app, object), expected, "{shader_type}");
+        }
+    }
+
+    #[test]
+    fn undo_of_the_first_effect_draws_the_plain_object() {
+        for (shader_type, expected) in [("toon", "effect"), (OWN_SHADER, "standard")] {
+            let mut app = app();
+            let red_material = red(&mut app);
+            let object = app.world_mut().spawn((red_material, effect(shader_type))).id();
+            app.update();
+            app.world_mut().entity_mut(object).remove::<ShaderEffectData>();
+            app.update();
+            let (kind, number, _) = drawn(&app, object);
+            assert_eq!((kind, number), (expected, 0));
+        }
+    }
+
+    #[test]
+    fn a_copy_without_a_material_gets_one_and_a_light_does_not() {
+        let mut app = app();
+        let copy = app.world_mut().spawn((MaterialData { base_color: [0.0, 1.0, 0.0, 1.0], ..default() }, effect("toon"))).id();
+        let light = app.world_mut().spawn(effect("toon")).id();
+        app.update();
+        assert_eq!(drawn(&app, copy).0, "effect");
+        assert!(app.world().get::<MeshMaterial3d<ForgeMaterial>>(light).is_none());
+    }
+
+    /// `apply_custom_shader` uses the same material, with a slot instead of a type.
+    #[test]
+    fn an_object_keeps_its_slot_when_its_data_name_no_effect() {
+        let mut app = app();
+        let slotted = ForgeMaterial { base: default(), extension: ForgeShaderExtension { custom_slot: 3, ..default() } };
+        let handle = app.world_mut().resource_mut::<Assets<ForgeMaterial>>().add(slotted);
+        app.world_mut().spawn((MeshMaterial3d(handle.clone()), effect("none")));
+        app.update();
+        assert_eq!(app.world().resource::<Assets<ForgeMaterial>>().get(&handle).unwrap().extension.custom_slot, 3);
     }
 }
