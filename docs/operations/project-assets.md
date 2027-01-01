@@ -51,9 +51,9 @@ A row that is found without `deleting_at` can still be used by an upload that is
 
 Empty objects under `uploads/` are meant to be there. One takes the place of each upload that has ended, so that its signed address cannot store anything more. The lifecycle rule removes them.
 
-## Why deleting a file in the Assets panel frees no storage
+## Deleting one file
 
-It leaves the open scene only. Another scene of the project, a checkpoint or a recovery copy can still name the file, and those are kept in the browser, where the server cannot see them. The editor says so. Deleting the project frees its files.
+Deleting a file in the Assets panel deletes the project's row, and the object if no other project uses the same content. Checkpoints, recovery copies and unsaved changes are kept in the browser, where the server cannot see them. So the editor looks there and in all scenes first, names where the file is still used or what it could not check, and asks. It cannot see what another browser has, or what Undo would bring back.
 
 ## Turning it off
 

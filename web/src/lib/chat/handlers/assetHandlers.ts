@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod';
+import { freeStoredFile } from '@/lib/assets/freeStoredFile';
 import { checkTexturePayload } from '@/lib/engine/textureFormatGuard';
 import type { ToolHandler } from './types';
 import { zEntityId, parseArgs } from './types';
@@ -69,7 +70,14 @@ export const assetHandlers: Record<string, ToolHandler> = {
   delete_asset: async (args, { store }) => {
     const p = parseArgs(z.object({ assetId: z.string().min(1) }), args);
     if (p.error) return p.error;
-    store.deleteAsset(p.data.assetId);
+    const { assetId } = p.data;
+    let kept = 'The stored file could not be deleted. Try again.';
+    const mayGo = await freeStoredFile(assetId, store.assetRegistry[assetId]?.name ?? assetId, (question) => {
+      kept = `Nothing was deleted. ${question} The author can delete it in the Assets panel.`;
+      return false;
+    });
+    if (!mayGo) return { success: false, error: kept };
+    store.deleteAsset(assetId);
     return { success: true, result: { message: `Deleted asset: ${p.data.assetId}` } };
   },
 

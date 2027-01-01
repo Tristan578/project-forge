@@ -80,9 +80,8 @@ function without<T>(record: Readonly<Record<string, T>>, id: string): Record<str
   return rest;
 }
 
-/** Another scene of the project, or a recovery copy, can still need the file. */
 export const STILL_STORED_NOTICE =
-  'Removed from the Assets list. The file is still stored with your project, and counts towards your storage until you delete the project.';
+  'Removed from the Assets list, but the stored file could not be deleted. It counts towards your storage until you delete the project.';
 
 /** Say once in this tab that files are not kept here. */
 export function noticeFilesAreNotKept(): void {
@@ -316,7 +315,7 @@ function upload(assetId: string): void {
       if (mine !== session) return;
       if (!kept) noticeFilesAreNotKept();
       // Deleted from the scene in the meantime.
-      else if (!files.delete(assetId)) showInfo(STILL_STORED_NOTICE);
+      else if (!files.delete(assetId)) void removeStoredFile(projectId, assetId).catch(() => showInfo(STILL_STORED_NOTICE));
       set((state) => ({
         uploading: minus(state.uploading, assetId),
         storage: kept ? 'on' : 'off',
@@ -341,6 +340,14 @@ function upload(assetId: string): void {
   );
   uploads.add(done);
   void done.finally(() => uploads.delete(done));
+}
+
+/** Delete the project's stored copy of a file. @throws When the server did not. */
+export async function removeStoredFile(projectId: string, assetId: string): Promise<void> {
+  const response = await fetch(`/api/projects/${projectId}/assets/${assetId}`, { method: 'DELETE' });
+  // 404: it is gone already.
+  if (!response.ok && response.status !== 404) throw new Error(`The server answered ${response.status}.`);
+  if (get().projectId === projectId) set((state) => ({ stored: minus(state.stored, assetId) }));
 }
 
 /** Its message is written for the person. */

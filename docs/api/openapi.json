@@ -711,6 +711,25 @@
         }
       }
     },
+    "/api/projects/{id}/assets/{assetId}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+        { "name": "assetId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "delete": {
+        "tags": ["Projects"],
+        "summary": "Delete a file stored with a project",
+        "description": "Frees its storage, unless another project of yours stores the same content. The server does not check whether a scene still uses the file.",
+        "security": [{ "ClerkSession": [] }],
+        "responses": {
+          "200": { "description": "The file is deleted" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "description": "Too many requests" },
+          "503": { "description": "`ASSET_STORAGE_UNAVAILABLE`: this server does not store files" }
+        }
+      }
+    },
     "/api/projects/{id}/assets/uploads/{uploadId}": {
       "parameters": [
         {
