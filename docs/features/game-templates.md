@@ -12,13 +12,24 @@ Bundles load directly into the editor as a normal scene, so every element is edi
 
 > **Naming note:** In the codebase, the UI component is still named `TemplateGallery` — the "Starter System Bundles" concept name describes the design philosophy, while the component name reflects its implementation.
 
+## Starting a Project
+
+**New Project** on the dashboard asks how you want to start:
+
+- **Describe your game.** AI plans a game from your description. The dialog shows what planning costs before anything runs. The editor then shows the plan and what building it costs, and builds nothing until you press **Build it**.
+- **Start from a template.** Opens one of the templates below in your new project. It is free and uses no tokens.
+- **Empty project.** Opens the editor with nothing in it.
+
+The project is named after your description or the template until you write a name yourself.
+
 ## Using Starter Bundles in the Editor
 
-1. Click the **New Scene** button in the toolbar (or press **Ctrl+Shift+N**).
-2. The **Template Gallery** opens automatically when creating a new project. You can also open it from the **File** menu.
-3. Browse the cards. Each card shows a difficulty badge, an entity count, and system tags.
-4. Click any bundle card to load it, or click **Blank Project** to start from scratch. You can also type a free-text game description into the AI chat to build something entirely custom.
-5. The bundle loads as your current scene — explore the hierarchy to see how it is built.
+1. Open the **Template Gallery**. The first-visit welcome screens lead to it, and it opens when the template you chose on the dashboard cannot be loaded.
+2. Browse the cards. Each card shows a difficulty badge, an entity count, and system tags.
+3. Click any bundle card to load it, or click **Blank Project** to start from scratch. You can also type a free-text game description into the AI chat to build something entirely custom.
+4. The bundle loads as your current scene — explore the hierarchy to see how it is built.
+
+You can also ask the AI chat to load a template.
 
 ## Available Templates
 

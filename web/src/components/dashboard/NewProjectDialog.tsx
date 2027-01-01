@@ -1,122 +1,293 @@
 'use client';
 
-import { useState, useCallback, useId } from 'react';
-import { useDialogA11y } from '@/hooks/useDialogA11y';
-import { X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Button, Dialog, InlineAlert, Input, Label, Textarea, cn } from '@spawnforge/ui';
+import { PlanningCost } from '@/components/onboarding/PlanningCost';
+import { useFreshProfile, usePlanningAccess } from '@/hooks/usePlanningAccess';
+import { QUICK_START_PROMPT_MAX } from '@/lib/game-creation/quickStart';
+import { DEFAULT_PROJECT_NAME, nameFromDescription } from '@/lib/onboarding/projectName';
+import { GAME_PLAN_TOKEN_COST } from '@/lib/tokens/pricing';
+import type { ProjectStart } from '@/lib/onboarding/projectStart';
+import type { TemplateRegistryEntry } from '@/data/templates';
+
+export type StartKind = ProjectStart['kind'];
 
 interface NewProjectDialogProps {
   isOpen: boolean;
+  /** The way to start that is chosen when the dialog opens. */
+  initialKind?: StartKind;
   onClose: () => void;
-  onCreate: (name: string) => Promise<string | null>;
+  /** Resolves to what went wrong, for the person, or to `null`. */
+  onCreate: (name: string, start: ProjectStart) => Promise<string | null>;
 }
 
-export function NewProjectDialog({ isOpen, onClose, onCreate }: NewProjectDialogProps) {
-  const [name, setName] = useState('My Game');
+const WAYS: ReadonlyArray<{ kind: StartKind; label: string; description: string; button: string }> = [
+  {
+    kind: 'description',
+    label: 'Describe your game',
+    description: 'Tell us your idea. AI plans the game, and builds it when you agree.',
+    button: 'Create and plan',
+  },
+  {
+    kind: 'template',
+    label: 'Start from a template',
+    description: 'Open a small finished game, and change it. It is free.',
+    button: 'Create from template',
+  },
+  { kind: 'empty', label: 'Empty project', description: 'Open the editor with nothing in it, and build everything yourself.', button: 'Create' },
+];
+
+/** The longest name that the server takes. */
+const NAME_MAX = 200;
+
+interface ChoiceProps {
+  name: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  disabled: boolean;
+  onChoose: () => void;
+  testId: string;
+}
+
+/** One of several ways, as a radio button that can be hit anywhere on its card. */
+function Choice({ name, label, description, checked, disabled, onChoose, testId }: ChoiceProps) {
+  const id = useId();
+  return (
+    <label
+      htmlFor={id}
+      className={cn(
+        'flex cursor-pointer items-start gap-3 rounded-[var(--sf-radius-md)] border bg-[var(--sf-bg-app)] p-3',
+        'focus-within:ring-2 focus-within:ring-[var(--sf-accent)]',
+        checked ? 'border-[var(--sf-accent)]' : 'border-[var(--sf-border)] hover:border-[var(--sf-text-muted)]',
+        disabled && 'cursor-not-allowed opacity-60',
+      )}
+    >
+      <input
+        id={id}
+        type="radio"
+        name={name}
+        checked={checked}
+        disabled={disabled}
+        onChange={onChoose}
+        data-testid={testId}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={`${id}-description`}
+        className="mt-0.5 shrink-0 accent-[var(--sf-accent)] focus-visible:outline-none"
+      />
+      <span className="min-w-0">
+        <span id={`${id}-label`} className="block text-sm font-medium text-[var(--sf-text)]">{label}</span>
+        <span id={`${id}-description`} className="block text-xs text-[var(--sf-text-secondary)]">{description}</span>
+      </span>
+    </label>
+  );
+}
+
+/**
+ * Starts a project (#10149, #10150). It stays mounted while it is closed, so that a long
+ * description is still there after a click beside the dialog.
+ */
+export function NewProjectDialog({ isOpen, initialKind = 'description', onClose, onCreate }: NewProjectDialogProps) {
+  const [kind, setKind] = useState<StartKind>(initialKind);
+  const [description, setDescription] = useState('');
+  /** `null` until the person writes a name of their own. */
+  const [ownName, setOwnName] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<TemplateRegistryEntry[]>([]);
+  const [templatesFailed, setTemplatesFailed] = useState(false);
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setKind(initialKind);
+      setError(null);
+    }
+  }
+
+  useFreshProfile(isOpen);
+  const { access, isTooShort, canHaveOwnKey } = usePlanningAccess();
+  // Part of the button, because on a phone the text about it can be scrolled away.
+  const price = kind === 'description' ? ` (${canHaveOwnKey ? 'up to ' : ''}${GAME_PLAN_TOKEN_COST} tokens)` : '';
+
+  // The dialog moves focus to its first control in the next frame, unless it is inside by then.
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialKind === 'description') descriptionRef.current?.focus();
+    else formRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+  }, [isOpen, initialKind]);
+
+  const loadTemplates = useCallback(async () => {
+    try {
+      const { TEMPLATE_REGISTRY } = await import('@/data/templates');
+      setTemplates(TEMPLATE_REGISTRY);
+      setTemplatesFailed(false);
+    } catch (err) {
+      console.error('Failed to load the templates:', err);
+      setTemplatesFailed(true);
+    }
+  }, []);
+  const needsTemplates = isOpen && kind === 'template' && templates.length === 0;
+  useEffect(() => {
+    if (!needsTemplates) return;
+    void (async () => { await loadTemplates(); })();
+  }, [needsTemplates, loadTemplates]);
+
+  // The first one is chosen until the person chooses.
+  const template = templates.find((entry) => entry.id === templateId) ?? templates.at(0);
+
+  const suggestedNames: Record<StartKind, string> = {
+    description: nameFromDescription(description),
+    template: template?.name ?? DEFAULT_PROJECT_NAME,
+    empty: DEFAULT_PROJECT_NAME,
+  };
+  const name = ownName ?? suggestedNames[kind];
+
+  const start: ProjectStart | null =
+    kind === 'empty' ? { kind }
+      : kind === 'description' && description.trim() !== '' && access !== 'no' && !isTooShort ? { kind, text: description.trim() }
+        : kind === 'template' && template ? { kind, templateId: template.id }
+          : null;
+  const canCreate = start !== null && name.trim() !== '' && !creating;
 
   const handleClose = useCallback(() => {
-    if (creating) return;
-    setName('My Game');
-    setError(null);
-    onClose();
-  }, [onClose, creating]);
+    if (!creating) onClose();
+  }, [creating, onClose]);
 
-  const handleSubmit = useCallback(async () => {
-    if (!name.trim() || creating) return;
+  const handleSubmit = async () => {
+    if (!canCreate) return;
     setCreating(true);
     setError(null);
     try {
-      const err = await onCreate(name.trim());
-      if (err) {
-        setError(err);
-      } else {
-        setName('My Game');
-        setError(null);
-        onClose();
+      const problem = await onCreate(name.trim(), start);
+      if (problem !== null) {
+        setError(problem);
+        return;
       }
-    } catch (e) {
-      // Log error for debugging purposes and show a user-friendly message
-      console.error('Failed to create project:', e);
+      setDescription('');
+      setOwnName(null);
+      onClose();
+    } catch (err) {
+      console.error('Failed to create project:', err);
       setError('Failed to create project. Please try again.');
     } finally {
       setCreating(false);
     }
-  }, [name, creating, onCreate, onClose]);
+  };
 
-  const id = useId();
-  const dialogRef = useDialogA11y(handleClose);
+  const submitForm = (event: FormEvent) => {
+    event.preventDefault();
+    void handleSubmit();
+  };
 
-  if (!isOpen) return null;
+  // Enter alone is a new line in the description.
+  const submitFromDescription = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      void handleSubmit();
+    }
+  };
 
   return (
-    <div
-      ref={dialogRef}
-      tabIndex={-1}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={`${id}-title`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+    <Dialog
+      open={isOpen}
+      onClose={handleClose}
+      title="New Project"
+      className="max-w-[min(36rem,calc(100vw-2rem))]"
+      actions={
+        <>
+          <Button variant="ghost" size="sm" onClick={handleClose} disabled={creating}>Cancel</Button>
+          <Button type="submit" form={`${id}-form`} size="sm" disabled={!canCreate}>
+            {creating ? 'Creating...' : `${WAYS.find((way) => way.kind === kind)?.button}${price}`}
+          </Button>
+        </>
+      }
     >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void handleSubmit();
-        }}
-        className="w-[400px] rounded-lg border border-zinc-700 bg-zinc-900 shadow-xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-zinc-700 px-4 py-3">
-          <h2 id={`${id}-title`} className="font-semibold text-zinc-200">New Project</h2>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={handleClose}
-            disabled={creating}
-            className="text-zinc-400 hover:text-zinc-200 disabled:opacity-50"
-          >
-            <X size={18} />
-          </button>
-        </div>
+      <form ref={formRef} id={`${id}-form`} onSubmit={submitForm} className="space-y-4">
+        <fieldset className="space-y-2">
+          <legend className="mb-2 text-sm font-medium text-[var(--sf-text)]">How do you want to start?</legend>
+          {WAYS.map((way) => (
+            <Choice
+              key={way.kind}
+              name={`${id}-kind`}
+              label={way.label}
+              description={way.description}
+              checked={kind === way.kind}
+              disabled={creating}
+              onChoose={() => { setKind(way.kind); setError(null); }}
+              testId={`new-project-start-${way.kind}`}
+            />
+          ))}
+        </fieldset>
 
-        {/* Content */}
-        <div className="p-4">
-          <label htmlFor={`${id}-name`} className="mb-2 block text-sm text-zinc-400">
-            Project Name
-          </label>
-          <input
+        {kind === 'description' && (
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-description`} className="block">What is your game about?</Label>
+            <Textarea
+              ref={descriptionRef}
+              id={`${id}-description`}
+              rows={4}
+              value={description}
+              maxLength={QUICK_START_PROMPT_MAX}
+              disabled={creating}
+              onChange={(event) => setDescription(event.target.value)}
+              onKeyDown={submitFromDescription}
+              aria-describedby={`${id}-count ${id}-cost`}
+              placeholder="A space platformer where you jump between asteroids and dodge lasers"
+            />
+            <p id={`${id}-count`} className="text-right text-xs text-[var(--sf-text-muted)]">
+              {description.length} / {QUICK_START_PROMPT_MAX}
+            </p>
+            <PlanningCost id={`${id}-cost`} />
+          </div>
+        )}
+
+        {kind === 'template' && (
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium text-[var(--sf-text)]">Which game?</legend>
+            {templatesFailed ? (
+              <InlineAlert variant="error">
+                The templates could not be loaded. Check your connection.{' '}
+                <button type="button" className="underline underline-offset-2" onClick={() => void loadTemplates()}>Try again</button>
+              </InlineAlert>
+            ) : templates.length === 0 && (
+              <p role="status" className="text-xs text-[var(--sf-text-secondary)]">Loading templates...</p>
+            )}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {templates.map((entry) => (
+                <Choice
+                  key={entry.id}
+                  name={`${id}-template`}
+                  label={entry.name}
+                  description={`${entry.tags.includes('2d') ? '2D' : '3D'}. ${entry.description}`}
+                  checked={entry.id === template?.id}
+                  disabled={creating}
+                  onChoose={() => setTemplateId(entry.id)}
+                  testId={`new-project-template-${entry.id}`}
+                />
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-name`} className="block">Project name</Label>
+          <Input
             id={`${id}-name`}
-            type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            maxLength={NAME_MAX}
             disabled={creating}
-            className="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
-            autoFocus
-            placeholder="My Game"
+            onChange={(event) => setOwnName(event.target.value)}
           />
-          {error && (
-            <p role="alert" className="mt-2 text-sm text-red-400">{error}</p>
-          )}
         </div>
 
-        {/* Footer */}
-        <div className="flex justify-end gap-2 border-t border-zinc-700 px-4 py-3">
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={creating}
-            className="rounded px-4 py-1.5 text-sm text-zinc-400 hover:bg-zinc-800 disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={!name.trim() || creating}
-            className="rounded bg-blue-600 px-4 py-1.5 text-sm text-white hover:opacity-90 disabled:opacity-50"
-          >
-            {creating ? 'Creating...' : 'Create'}
-          </button>
-        </div>
+        {error !== null && <InlineAlert variant="error">{error}</InlineAlert>}
       </form>
-    </div>
+    </Dialog>
   );
 }

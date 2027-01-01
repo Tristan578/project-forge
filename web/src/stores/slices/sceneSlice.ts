@@ -1653,7 +1653,9 @@ export const createSceneSlice: StateCreator<
     // "Loaded template" for an id that names nothing.
     if (!template) return { success: false, error: `Unknown template: ${templateId}` };
 
-    const { sceneJson: templateJson, entityCount, skippedEntityIds } = buildTemplateSceneFile(template);
+    // The engine reports the scene's name back as the open one, and a cloud save stores that as
+    // the project's. So in a project the template takes over its name (#10150).
+    const { sceneJson: templateJson, entityCount, skippedEntityIds } = buildTemplateSceneFile(template, get().projectId ? get().sceneName : undefined);
     if (entityCount === 0) {
       return {
         success: false,

@@ -12,9 +12,11 @@ import Link from 'next/link';
 import { Button } from '@spawnforge/ui';
 import {
   INSUFFICIENT_TOKENS_MESSAGE,
+  PLANNING_NOT_PAID_MESSAGE,
   RESERVATION_UNCONFIRMED_MESSAGE,
   SIGNED_OUT_MESSAGE,
 } from '@/stores/slices/orchestratorSlice';
+import { useUserStore } from '@/stores/userStore';
 import { SETTINGS_TOKENS_HREF } from '@/lib/navigation/settingsRoutes';
 import { signInHrefReturningTo } from '@/lib/navigation/authRoutes';
 
@@ -29,6 +31,12 @@ export function orchestratorErrorAction(
   returnTo?: string | null,
 ): { label: string; href: string } | null {
   if (error === INSUFFICIENT_TOKENS_MESSAGE) return { label: 'Buy tokens', href: SETTINGS_TOKENS_HREF };
+  if (error === PLANNING_NOT_PAID_MESSAGE) {
+    // Without a plan there are no token packs to buy.
+    return useUserStore.getState().canBuyTokens()
+      ? { label: 'Buy tokens', href: SETTINGS_TOKENS_HREF }
+      : { label: 'See the plans', href: '/pricing' };
+  }
   // The message tells the user to check their balance, since the hold may or
   // may not have been taken; give them the way to.
   if (error === RESERVATION_UNCONFIRMED_MESSAGE) return { label: 'Check balance', href: SETTINGS_TOKENS_HREF };

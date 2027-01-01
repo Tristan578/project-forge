@@ -185,8 +185,10 @@ function buildTransform(entity: EntitySnapshotData) {
  * Pure and synchronous: no engine, no WASM, no network. Every field the engine
  * requires is emitted unconditionally, so a template that omits one still
  * deserializes.
+ *
+ * @param name What the scene is called. Without it, it gets the template's name.
  */
-export function buildTemplateSceneFile(template: GameTemplate): TemplateSceneFile {
+export function buildTemplateSceneFile(template: GameTemplate, name?: string): TemplateSceneFile {
   const skippedEntityIds: string[] = [];
   const source = template.sceneData;
 
@@ -222,7 +224,7 @@ export function buildTemplateSceneFile(template: GameTemplate): TemplateSceneFil
   const sceneFile = {
     formatVersion: source.formatVersion ?? 1,
     metadata: {
-      name: source.metadata?.name ?? template.name,
+      name: name ?? source.metadata?.name ?? template.name,
       createdAt: source.metadata?.createdAt ?? '',
       modifiedAt: source.metadata?.modifiedAt ?? '',
       // The template's category is its only statement of dimension, and the

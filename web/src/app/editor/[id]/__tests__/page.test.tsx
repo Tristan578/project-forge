@@ -18,12 +18,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, screen } from '@testing-library/react';
 import EditorPage from '../page';
+import { clearProjectStart, readProjectStart, stashProjectStart } from '@/lib/onboarding/projectStart';
+import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { useEditorStore } from '@/stores/editorStore';
 import { hasDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { isRecoverySettling, recoverySceneLoaded, recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { setCommandDispatcher } from '@/stores/editorStore';
+import { _forgetProjectPlans, BUILD_LEFT_MESSAGE } from '@/stores/slices/orchestratorSlice';
+import { runPipeline } from '@/lib/game-creation/pipelineRunner';
+import { requestProjectSave, SAVE_PROJECT_EVENT } from '@/lib/projects/requestSave';
+import type { OrchestratorPlan } from '@/lib/game-creation/types';
 
 const routerPush = vi.fn();
 // One router object for the page's lifetime, as Next's is: a fresh object per
@@ -44,6 +51,8 @@ vi.mock('next/dynamic', () => ({
   default: () => () => null,
 }));
 
+/** A build that ends when the test says so. */
+vi.mock('@/lib/game-creation/pipelineRunner', () => ({ runPipeline: vi.fn() }));
 vi.mock('@/lib/wasm/preloadHint', () => ({ injectWasmPreloadHint: vi.fn() }));
 vi.mock('@/lib/workspace/recentProjects', () => ({ trackProjectOpen: vi.fn() }));
 vi.mock('@/components/editor/EditorErrorBoundary', () => ({
@@ -108,6 +117,87 @@ describe('EditorPage cold open (#10192, deferred scene load ownership)', () => {
     expect(loads).toEqual([
       ['load_scene', { json: JSON.stringify({ ...SCENE_A, metadata: { name: 'A', projectType: '3d' } }) }],
     ]);
+  });
+
+  it('leaves the plan of the last project there, before this one\'s scene is loaded (#10663)', async () => {
+    const openPlans = vi.spyOn(useEditorStore.getState(), 'openOrchestratorProject');
+    const load = vi.spyOn(useEditorStore.getState(), 'loadScene');
+    useEditorStore.setState({ openOrchestratorProject: openPlans, loadScene: load });
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ name: 'A', sceneData: emptySceneFile('A', '3d') }))) as unknown as typeof fetch;
+    render(<EditorPage />);
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    expect(openPlans).toHaveBeenCalledExactlyOnceWith('project-a');
+    expect(openPlans.mock.invocationCallOrder[0]).toBeLessThan(load.mock.invocationCallOrder[0]);
+    vi.restoreAllMocks();
+  });
+
+  it('stops the build when the person leaves for the dashboard, and has its plan when they are back (#10663)', async () => {
+    _forgetProjectPlans();
+    const budget: unknown[] = [];
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.startsWith('/api/projects/')) budget.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify(url.startsWith('/api/projects/')
+        ? { name: 'A', sceneData: emptySceneFile('A', '3d') } : { reservationId: 'r1' }));
+    }) as unknown as typeof fetch;
+    const state = () => useEditorStore.getState();
+    const engine = vi.fn((_command: string, _payload: unknown) => ({ success: true }));
+    let finish!: () => void;
+    vi.mocked(runPipeline).mockImplementation(async (plan, _executors, ctx, callbacks) => {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      try { ctx.dispatchCommand('spawn_entity', {}); } catch { /* What the runner makes of a step that throws. */ }
+      callbacks?.onPlanStatusChange?.('completed');
+      return plan;
+    });
+
+    const page = render(<EditorPage />);
+    await waitFor(() => expect(state().projectId).toBe('project-a'));
+    setCommandDispatcher(engine);
+    const plan: OrchestratorPlan = {
+      id: 'plan', projectId: 'x', gdd: { projectType: '3d' }, steps: [{ id: 's1', executor: 'scene_create', status: 'pending' }],
+      tokenEstimate: { totalEstimated: 10, totalVarianceHigh: 12 }, approvalGates: [], warnings: [],
+    } as unknown as OrchestratorPlan;
+    state().setPlan(plan);
+    const build = state().runPipelineFromPlan();
+    await waitFor(() => expect(runPipeline).toHaveBeenCalled());
+
+    page.unmount();
+    expect(state()).toMatchObject({ orchestratorStatus: 'idle', currentPlan: null });
+    finish();
+    await build;
+    expect(engine.mock.calls.filter(([command]) => command === 'spawn_entity')).toEqual([]);
+    expect(budget).toContainEqual(expect.objectContaining({ reservationId: 'r1', actualUsed: 0 }));
+
+    render(<EditorPage />);
+    await waitFor(() => expect(state().orchestratorStatus).toBe('awaiting_approval'));
+    expect(state()).toMatchObject({ orchestratorError: BUILD_LEFT_MESSAGE, planReturned: true, currentPlan: plan });
+    cleanup();
+    _forgetProjectPlans();
+  });
+
+  it('starts a save that was asked for before the person leaves (#10663)', async () => {
+    const onSave = vi.fn(() => { expect(useEditorStore.getState().projectId).toBe('project-a'); });
+    window.addEventListener(SAVE_PROJECT_EVENT, onSave);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ name: 'A', sceneData: emptySceneFile('A', '3d') }))) as unknown as typeof fetch;
+    const page = render(<EditorPage />);
+    await waitFor(() => expect(useEditorStore.getState().projectId).toBe('project-a'));
+    requestProjectSave();
+    page.unmount();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    window.removeEventListener(SAVE_PROJECT_EVENT, onSave);
+  });
+
+  // The choice from the dashboard stays in the tab. The project can have been built and saved in
+  // another one meanwhile, and the template would replace that work (#10150).
+  it.each([
+    ['drops a waiting template when the project was saved since', { ...emptySceneFile('A', '3d'), entities: [{ entityId: 'mine' }], inputBindings: { actions: {}, preset: null } }, null],
+    ['keeps it for a project that is still as it was created', emptySceneFile('A', '3d'), { kind: 'template', templateId: 'platformer' }],
+  ])('%s', async (_what, sceneData, start) => {
+    stashProjectStart('project-a', { kind: 'template', templateId: 'platformer' });
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ name: 'A', sceneData }))) as unknown as typeof fetch;
+    render(<EditorPage />);
+    await waitFor(() => expect(useEditorStore.getState().projectId).toBe('project-a'));
+    expect(readProjectStart('project-a')?.start ?? null).toEqual(start);
+    clearProjectStart('project-a');
   });
 
   it('drops the deferred load when the page unmounts before the engine attaches', async () => {

@@ -352,6 +352,8 @@ export interface ExecutorContext {
   projectType: '2d' | '3d';
   userTier: UserTier;
   signal: AbortSignal;
+  /** Told about each scene that a step adds to the project's list, before it is stored. */
+  sceneAdded?: (sceneId: string) => void;
   /**
    * The output of the FIRST COMPLETED step matching a step id or executor name.
    *

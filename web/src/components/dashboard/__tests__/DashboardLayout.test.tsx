@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { DashboardLayout } from '../DashboardLayout';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
+import { _forgetProjectStartsInMemory, readProjectStart, type ProjectStart } from '@/lib/onboarding/projectStart';
+
+const IDEA: ProjectStart = { kind: 'description', text: 'a space platformer with lasers' };
 
 vi.mock('lucide-react', () => ({
   Settings: (props: Record<string, unknown>) => <span data-testid="settings-icon" {...props} />,
@@ -21,10 +24,14 @@ vi.mock('../ProjectCard', () => ({
 }));
 
 vi.mock('../NewProjectDialog', () => ({
-  NewProjectDialog: ({ isOpen, onCreate }: { isOpen: boolean; onCreate: (name: string) => Promise<string | null> }) =>
+  NewProjectDialog: ({ isOpen, initialKind, onCreate }: {
+    isOpen: boolean; initialKind: string; onCreate: (name: string, start: ProjectStart) => Promise<string | null>;
+  }) =>
     isOpen ? (
-      <div data-testid="new-project-dialog">
-        <button type="button" onClick={() => { void onCreate('Star Run'); }}>mock-create</button>
+      <div data-testid="new-project-dialog" data-kind={initialKind}>
+        <button type="button" onClick={() => { void onCreate('Star Run', { kind: 'empty' }); }}>mock-create</button>
+        <button type="button" onClick={() => { void onCreate('Star Run', IDEA); }}>mock-describe</button>
+        <button type="button" onClick={() => { void onCreate('Star Run', { kind: 'template', templateId: 'platformer' }); }}>mock-template</button>
       </div>
     ) : null,
 }));
@@ -120,5 +127,64 @@ describe('DashboardLayout', () => {
     const body = JSON.parse(String((post?.[1] as RequestInit).body)) as { name: string; sceneData: unknown };
     expect(body).toEqual({ name: 'Star Run', sceneData: emptySceneFile('Star Run', '3d') });
     expect((body.sceneData as { metadata: { projectType: string } }).metadata.projectType).toBe('3d');
+  });
+
+  describe('hands the choice to the editor (#10149)', () => {
+    beforeEach(() => {
+      sessionStorage.clear();
+      _forgetProjectStartsInMemory();
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    async function create(button: string) {
+      mockFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
+        init?.method === 'POST'
+          ? { ok: true, json: () => Promise.resolve({ id: 'new-id' }) }
+          : { ok: true, json: () => Promise.resolve([]) });
+      render(<DashboardLayout />);
+      fireEvent.click(await screen.findByTestId('empty-state-ai-cta'));
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      await vi.waitFor(() => expect(mockPush).toHaveBeenCalled());
+    }
+
+    it('keeps a description out of the address and out of the project', async () => {
+      await create('mock-describe');
+      expect(mockPush).toHaveBeenCalledExactlyOnceWith('/editor/new-id');
+      _forgetProjectStartsInMemory();
+      expect(readProjectStart('new-id')).toEqual({ start: IDEA, tries: 0 });
+      const post = mockFetch.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ name: 'Star Run', sceneData: emptySceneFile('Star Run', '3d') });
+    });
+
+    it('creates the project all the same when the browser blocks storage', async () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
+      await create('mock-describe');
+      expect(mockPush).toHaveBeenCalledExactlyOnceWith('/editor/new-id');
+      expect(readProjectStart('new-id')?.start).toEqual(IDEA);
+    });
+
+    it('creates the same empty project for a template, and leaves its id (#10150)', async () => {
+      await create('mock-template');
+      expect(mockPush).toHaveBeenCalledExactlyOnceWith('/editor/new-id');
+      expect(readProjectStart('new-id')?.start).toEqual({ kind: 'template', templateId: 'platformer' });
+      const post = mockFetch.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ name: 'Star Run', sceneData: emptySceneFile('Star Run', '3d') });
+    });
+
+    it('leaves nothing for an empty project', async () => {
+      await create('mock-create');
+      expect(readProjectStart('new-id')).toBeNull();
+    });
+
+    it('opens on the way that the button names', async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
+      render(<DashboardLayout />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Describe your game' }));
+      expect(screen.getByTestId('new-project-dialog').dataset.kind).toBe('description');
+      cleanup();
+      render(<DashboardLayout />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Other ways to start' }));
+      expect(screen.getByTestId('new-project-dialog').dataset.kind).toBe('template');
+    });
   });
 });

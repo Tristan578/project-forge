@@ -137,6 +137,35 @@ Implementation: The `PanelsMenu` component reads `featureVisibilityTier` from `o
 
 ---
 
+### Starting from the dashboard (#10149, #10150)
+
+The New Project dialog asks how to start. A description is handed to the editor through this tab's `sessionStorage`, under the project's id (`web/src/lib/onboarding/projectStart.ts`). It is never in the address, because page views go to analytics with theirs.
+
+- The dialog names the price of planning before the project is created. That press is the agreement to it, so the editor plans at once. Building still waits for "Build it" (#6831).
+- The editor counts a try before it begins. After a reload the description comes back filled in, with its price, and nothing starts by itself.
+- The entry is removed when the build starts or the dialog is closed.
+- An account without tokens keeps the description and sees where to get tokens. Nothing is sent.
+- The wizard stays away while this goes on. Onboarding is completed by `OnboardingGate` when the build is, as for the wizard's own AI path.
+
+A template goes the same way, as its id. The project is created empty, because a template's scripts and components are attached through the stores and are not in its scene.
+
+- The editor waits until the project's own empty scene is in the engine, and then calls `loadTemplate` once. The template takes over the project's name.
+- When it is open, onboarding is completed and the project is saved to the cloud, which needs `SceneToolbar`. The compact layout has no toolbar, so nothing is saved there, as with any other work on a phone.
+- If it fails, the template gallery opens with the reason. A reload while it loads begins again, at most once.
+- While it waits for the engine, the person can open the empty project instead.
+- The choice stays until the project is saved, so closing the tab too early loses nothing.
+- The editor page drops a waiting description or template when the server's copy of the project has been saved since. It would replace that work. The same goes for unsaved work that this browser kept for recovery.
+
+### A plan belongs to its project (#10663)
+
+There is one orchestrator for the browser tab, so opening a project tells it which one is open (`openOrchestratorProject`), and leaving the editor page tells it that none is.
+
+- A plan that waits for "Build it", or is still being made, stays with its project. Coming back shows it again, without paying for it twice. A toast says what is there until the person opens the plan, builds it or discards it. If planning failed meanwhile, it says why.
+- A build needs its scene in the engine, so leaving stops it: also for the dashboard and the settings, not only for another project. The tokens held for it are returned, and its plan waits as it was before the build. The unfinished scenes leave the project's list, and a recovery copy of them is dropped, unless the person saved them to the cloud. Nothing that such a build still finishes reaches the engine or the store.
+- The dialog and the orchestrator panel say that leaving stops the build. The browser asks before it closes or reloads the tab.
+- The first build of a described project that succeeds is saved, also when an earlier one was stopped. The plan carries that, because the description is gone once a build has started. Discarding the plan ends it.
+- All of this is kept in memory. A reload or a closed tab drops plans that were not built. The description stays until the first build starts.
+
 ## Technical Implementation
 
 ### Files to Create
