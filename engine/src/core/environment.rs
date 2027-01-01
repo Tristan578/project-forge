@@ -14,7 +14,7 @@ use serde::{Serialize, Deserialize};
 use super::camera::EditorCamera;
 
 /// User-editable environment settings, serializable for the bridge.
-#[derive(Resource, Clone, Debug, Serialize, Deserialize)]
+#[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentSettings {
     pub skybox_brightness: f32,

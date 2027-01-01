@@ -5,8 +5,11 @@
 //! last, and a difference is a step. So a new command for them is undoable from the start.
 
 use bevy::ecs::system::SystemParam;
+use bevy::light::Skybox;
 use bevy::prelude::*;
 
+use super::camera::EditorCamera;
+use super::environment::EnvironmentSettings;
 use super::history::{HistoryStack, UndoableAction};
 
 /// The settings that a step of the history holds.
@@ -14,28 +17,43 @@ use super::history::{HistoryStack, UndoableAction};
 pub struct SceneSettings {
     /// Colour and brightness.
     ambient_light: (Color, f32),
+    /// Fog, background colour, and what the sky is called.
+    environment: EnvironmentSettings,
+    /// The picture of the sky and its brightness. The picture itself, because one that the
+    /// person uploaded is kept nowhere else.
+    sky: Option<(Option<Handle<Image>>, f32)>,
 }
 
 /// The same settings where the engine keeps them.
 #[derive(SystemParam)]
-pub struct LiveSettings<'w> {
+pub struct LiveSettings<'w, 's> {
     ambient_light: Res<'w, GlobalAmbientLight>,
+    environment: Res<'w, EnvironmentSettings>,
+    sky: Query<'w, 's, &'static Skybox, With<EditorCamera>>,
 }
 
-impl LiveSettings<'_> {
+impl LiveSettings<'_, '_> {
     fn is_changed(&self) -> bool {
-        self.ambient_light.is_changed()
+        // The sky never changes without the environment.
+        self.ambient_light.is_changed() || self.environment.is_changed()
     }
 
     fn read(&self) -> SceneSettings {
-        SceneSettings { ambient_light: (self.ambient_light.color, self.ambient_light.brightness) }
+        SceneSettings {
+            ambient_light: (self.ambient_light.color, self.ambient_light.brightness),
+            environment: self.environment.clone(),
+            sky: self.sky.iter().next().map(|sky| (sky.image.clone(), sky.brightness)),
+        }
     }
 }
 
 impl SceneSettings {
     /// What the Undo button calls the change from `old` to `new`.
     pub fn name_of_change(old: &Self, new: &Self) -> &'static str {
-        let changed = [(old.ambient_light != new.ambient_light, "Ambient Light Change")];
+        let changed = [
+            (old.ambient_light != new.ambient_light, "Ambient Light Change"),
+            (old.environment != new.environment || old.sky != new.sky, "Environment Change"),
+        ];
         let mut names = changed.into_iter().filter_map(|(is_changed, name)| is_changed.then_some(name));
         match (names.next(), names.next()) {
             (Some(only), None) => only,
@@ -53,6 +71,21 @@ impl SceneSettings {
             (ambient.color, ambient.brightness) = self.ambient_light;
             if let Some(known) = &mut known {
                 known.ambient_light = self.ambient_light;
+            }
+        }
+        if self.environment != from.environment || self.sky != from.sky {
+            *world.resource_mut::<EnvironmentSettings>() = self.environment.clone();
+            let mut camera = world.query_filtered::<Entity, With<EditorCamera>>();
+            if let Ok(camera) = camera.single(world) {
+                let mut camera = world.entity_mut(camera);
+                match self.sky.clone() {
+                    Some((image, brightness)) => camera.insert(Skybox { image, brightness, ..default() }),
+                    None => camera.remove::<Skybox>(),
+                };
+            }
+            if let Some(known) = &mut known {
+                known.environment = self.environment.clone();
+                known.sky = self.sky.clone();
             }
         }
         world.resource_mut::<HistoryStack>().known_settings = known;
@@ -96,11 +129,37 @@ mod tests {
             .insert_resource(Assets::<StandardMaterial>::default())
             .insert_resource(QualitySettings::default())
             .insert_resource(GlobalAmbientLight { brightness: 300.0, ..default() })
+            .insert_resource(EnvironmentSettings::default())
             .add_systems(First, (follow_engine_mode, open_history_group).chain())
             .add_systems(Update, (apply_ambient_light_updates, apply_undo_requests, apply_redo_requests).chain())
             .add_systems(Last, (record_setting_changes, close_history_group).chain());
+        app.world_mut().spawn(EditorCamera);
         app.update();
         app
+    }
+
+    fn environment(app: &mut App) -> Mut<'_, EnvironmentSettings> {
+        app.world_mut().resource_mut::<EnvironmentSettings>()
+    }
+
+    /// As the bridge does it: the name into the settings, the picture onto the camera.
+    fn set_sky(app: &mut App, name: Option<&str>, image: Handle<Image>) {
+        environment(app).skybox_asset_id = name.map(str::to_string);
+        let world = app.world_mut();
+        let camera = world.query_filtered::<Entity, With<EditorCamera>>().single(world).unwrap();
+        if name.is_some() {
+            world.entity_mut(camera).insert(Skybox { image: Some(image), brightness: 1000.0, ..default() });
+        } else {
+            world.entity_mut(camera).remove::<Skybox>();
+        }
+        app.update();
+    }
+
+    fn sky(app: &mut App) -> (Option<String>, Option<Handle<Image>>) {
+        let name = environment(app).skybox_asset_id.clone();
+        let world = app.world_mut();
+        let image = world.query::<&Skybox>().iter(world).next().and_then(|sky| sky.image.clone());
+        (name, image)
     }
 
     fn light(app: &mut App, color: Option<[f32; 3]>, brightness: Option<f32>) {
@@ -147,6 +206,57 @@ mod tests {
             redo(&mut app);
             assert_eq!(app.world().resource::<GlobalAmbientLight>().color, Color::linear_rgb(1.0, 0.0, 0.0));
         }
+    }
+
+    #[test]
+    fn fog_and_background_are_undone_and_redone() {
+        let mut app = app();
+        environment(&mut app).fog_enabled = true;
+        app.update();
+        environment(&mut app).clear_color = [1.0, 0.0, 0.0];
+        app.update();
+        assert_eq!(next_undo(&app).as_deref(), Some("Environment Change"));
+        undo(&mut app);
+        let now = environment(&mut app).clone();
+        assert!(now.fog_enabled && now.clear_color == EnvironmentSettings::default().clear_color);
+        undo(&mut app);
+        assert_eq!(*environment(&mut app), EnvironmentSettings::default());
+        redo(&mut app);
+        redo(&mut app);
+        let now = environment(&mut app).clone();
+        assert!(now.fog_enabled && now.clear_color == [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn undo_brings_back_the_picture_of_the_sky_with_its_name() {
+        let mut app = app();
+        let mut images = Assets::<Image>::default();
+        let (first, second) = (images.add(Image::default()), images.add(Image::default()));
+        set_sky(&mut app, Some("first"), first.clone());
+        set_sky(&mut app, Some("second"), second.clone());
+        set_sky(&mut app, None, second.clone());
+        undo(&mut app);
+        assert_eq!(sky(&mut app), (Some("second".into()), Some(second)));
+        undo(&mut app);
+        assert_eq!(sky(&mut app), (Some("first".into()), Some(first.clone())));
+        undo(&mut app);
+        assert_eq!(sky(&mut app), (None, None));
+        assert_eq!(next_undo(&app), None);
+        redo(&mut app);
+        assert_eq!(sky(&mut app), (Some("first".into()), Some(first)));
+    }
+
+    #[test]
+    fn two_settings_that_change_together_are_one_step() {
+        let mut app = app();
+        light(&mut app, None, Some(500.0));
+        environment(&mut app).fog_enabled = true;
+        app.update();
+        assert_eq!(next_undo(&app).as_deref(), Some("Scene Settings Change"));
+        undo(&mut app);
+        assert_eq!(brightness(&app), 300.0);
+        assert!(!environment(&mut app).fog_enabled);
+        assert_eq!(next_undo(&app), None);
     }
 
     #[test]

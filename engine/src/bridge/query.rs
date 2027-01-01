@@ -464,10 +464,16 @@ pub(super) fn emit_quality_on_change(quality: Res<QualitySettings>) {
 /// Re-report the settings of the scene whenever one changes, whoever wrote it: a command, or
 /// undo and redo, which live in `core/` and cannot emit.
 #[cfg(not(feature = "runtime"))]
-pub(super) fn emit_settings_on_change(ambient: Res<GlobalAmbientLight>) {
+pub(super) fn emit_settings_on_change(
+    ambient: Res<GlobalAmbientLight>,
+    environment: Res<crate::core::environment::EnvironmentSettings>,
+) {
     if ambient.is_changed() {
         let color = ambient.color.to_linear();
         events::emit_ambient_light_changed([color.red, color.green, color.blue], ambient.brightness);
+    }
+    if environment.is_changed() {
+        events::emit_environment_changed(&environment);
     }
 }
 

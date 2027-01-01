@@ -55,6 +55,7 @@ const seenByEngine = () => new Promise<void>((resolve) => {
 const SETTINGS_STEPS: ReadonlySet<string | null> = new Set([
   'Quality Change',
   'Ambient Light Change',
+  'Environment Change',
   'Scene Settings Change',
 ]);
 

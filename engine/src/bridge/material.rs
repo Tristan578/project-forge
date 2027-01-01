@@ -107,9 +107,6 @@ pub(super) fn apply_environment_updates(
                 }
             }
         }
-
-        // Emit event back to React with full state
-        events::emit_environment_changed(&settings);
     }
 }
 
@@ -179,9 +176,6 @@ pub(super) fn apply_set_skybox_requests(
                 tracing::warn!("Custom skybox asset not found in texture registry: {}", asset_id);
             }
         }
-
-        // Emit event
-        events::emit_environment_changed(&settings);
     }
 }
 
@@ -205,7 +199,6 @@ pub(super) fn apply_remove_skybox_requests(
         }
 
         tracing::info!("Removed skybox");
-        events::emit_environment_changed(&settings);
     }
 }
 
@@ -235,8 +228,6 @@ pub(super) fn apply_update_skybox_requests(
                 skybox.brightness = settings.skybox_brightness;
             }
         }
-
-        events::emit_environment_changed(&settings);
     }
 }
 
@@ -337,7 +328,6 @@ pub(super) fn apply_custom_skybox_requests(
         }
 
         tracing::info!("Applied custom skybox: {}", request.asset_id);
-        events::emit_environment_changed(&settings);
     }
 }
 
