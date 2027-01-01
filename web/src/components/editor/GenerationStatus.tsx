@@ -2,7 +2,9 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { Loader2, CheckCircle, XCircle, ChevronDown, Trash2 } from 'lucide-react';
+import { useEditorStore } from '@/stores/editorStore';
 import { useGenerationStore, type GenerationJob } from '@/stores/generationStore';
+import { isJobOfProject } from '@/lib/generation/jobProject';
 import { GenerationProgress } from '@/components/ui/GenerationProgress';
 
 export function GenerationStatus() {
@@ -12,7 +14,8 @@ export function GenerationStatus() {
   const clearCompleted = useGenerationStore((s) => s.clearCompleted);
   const removeJob = useGenerationStore((s) => s.removeJob);
 
-  const allJobs = Object.values(jobs);
+  const projectId = useEditorStore((s) => s.projectId);
+  const allJobs = Object.values(jobs).filter((job) => isJobOfProject(job, projectId));
   const activeJobs = allJobs.filter(
     (j) => j.status === 'pending' || j.status === 'processing' || j.status === 'downloading'
   );

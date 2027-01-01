@@ -1223,7 +1223,7 @@ describe('handleTransformEvent', () => {
 
     it('resets scene state via setState', () => {
       const payload = { name: 'LoadedScene' };
-      vi.mocked(useEditorStore.getState).mockReturnValue({ sceneLoadCount: 4 } as unknown as ReturnType<typeof useEditorStore.getState>);
+      vi.mocked(useEditorStore.getState).mockReturnValue({ sceneLoadCount: 4, projectRevision: 3, pendingGenerationProjectRevision: 3, confirmedGenerationProjectRevision: null } as unknown as ReturnType<typeof useEditorStore.getState>);
 
       const result = handleTransformEvent(
         'SCENE_LOADED',
@@ -1236,6 +1236,8 @@ describe('handleTransformEvent', () => {
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         sceneName: 'LoadedScene',
         sceneLoadCount: 5,
+        pendingGenerationProjectRevision: null,
+        confirmedGenerationProjectRevision: 3,
         sceneModified: false,
         openSceneModified: false,
         primaryMaterial: null,
@@ -1255,6 +1257,16 @@ describe('handleTransformEvent', () => {
         // The outgoing scene's mode edits are not undo steps in this one.
         completionModeHistory: { past: [], future: [] },
       });
+    });
+
+    it.each([null, 2])('does not confirm the optimistic current project from a missing or stale pending revision (%s)', (pending) => {
+      vi.mocked(useEditorStore.getState).mockReturnValue({ ...actions, sceneLoadCount: 4, projectRevision: 3,
+        pendingGenerationProjectRevision: pending, confirmedGenerationProjectRevision: null,
+      } as unknown as StoreState);
+      handleTransformEvent('SCENE_LOADED', { name: 'Outgoing' }, mockSetGet.set, mockSetGet.get);
+      expect(useEditorStore.setState).toHaveBeenCalledWith(expect.objectContaining({
+        pendingGenerationProjectRevision: null, confirmedGenerationProjectRevision: null, sceneLoadCount: 5,
+      }));
     });
 
     // #9998: the incoming scene's own mode arrives through the same boundary

@@ -32,7 +32,7 @@ vi.mock('@/lib/analytics/posthog', () => ({
 }));
 vi.mock('@/lib/analytics/events', () => ({ trackAIAssetGenerated: vi.fn() }));
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: {
+  useEditorStore: Object.assign(() => null, {
     getState: () => ({
       importGltf: vi.fn(),
       loadTexture: vi.fn(),
@@ -40,8 +40,9 @@ vi.mock('@/stores/editorStore', () => ({
       importAudio: vi.fn(),
       setAudio: vi.fn(),
       setSpriteSheet: vi.fn(),
+      projectId: null,
     }),
-  },
+  }),
 }));
 vi.mock('@/stores/userStore', () => ({
   useUserStore: { getState: () => ({ fetchBalance: vi.fn(async () => undefined) }) },

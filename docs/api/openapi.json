@@ -2465,6 +2465,37 @@
           "409": { "description": "The generation finished and its result was used, so nothing is refunded" },
           "429": { "description": "Rate limit exceeded" }
         }
+      },
+      "put": {
+        "tags": ["Asset Generation"],
+        "summary": "Claim an owned saved generation failure",
+        "description": "Conditionally finalizes only the exact authenticated saved row and usage ID if it is nonterminal; completed saved results are refused even before import. A failed or cancelled owned row can be reconciled idempotently. A null usage ID is valid only for the exact no-charge row. A successful receipt confirms the row status and whether this invocation actually credited tokens. An unconfirmed response must not be treated as a failed row, and clients must not fall back to POST. Rate limited with the refund endpoint to 3 requests per minute.",
+        "security": [{ "ClerkSession": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["usageId", "providerFailure", "generationJobId"],
+                "properties": {
+                  "usageId": { "type": "string", "nullable": true, "description": "Exact original token usage ID, or null for a no-charge saved row" },
+                  "providerFailure": { "type": "boolean", "enum": [true] },
+                  "generationJobId": { "type": "string", "format": "uuid", "description": "Owned persisted generation row ID" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Saved failure claim confirmed", "content": { "application/json": { "schema": { "type": "object", "required": ["success", "claimed", "status", "refunded"], "properties": { "success": { "type": "boolean" }, "claimed": { "type": "boolean" }, "status": { "type": "string", "enum": ["failed", "cancelled"] }, "refunded": { "type": "boolean" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "description": "No exact owned saved row for that usage" },
+          "409": { "description": "Saved completion won; do not refund or mark failed" },
+          "422": { "description": "Invalid or missing saved claim fields" },
+          "429": { "description": "Rate limit exceeded" },
+          "500": { "description": "Claim or refund unconfirmed; reconcile the saved row" }
+        }
       }
     },
     "/api/keys": {

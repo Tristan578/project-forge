@@ -25,6 +25,7 @@ export function makeJobId(): string {
 export function trackJob(opts: {
   jobId: string;
   providerJobId: string;
+  projectId?: string | null | undefined;
   type: GenerationType;
   prompt: string;
   provider: string;
@@ -40,6 +41,7 @@ export function trackJob(opts: {
   useGenerationStore.getState().addJob({
     id: opts.jobId,
     jobId: opts.providerJobId,
+    projectId: opts.projectId,
     type: opts.type,
     prompt: opts.prompt,
     status: 'pending',
@@ -139,6 +141,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
     const modelTargetId = p.data.targetEntityId ?? p.data.entityId;
     const localId = makeJobId();
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: localId,
       providerJobId: data.jobId as string,
       type: 'model',
@@ -184,6 +187,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
     const imageTargetId = p.data.targetEntityId ?? p.data.entityId;
     const localId = makeJobId();
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: localId,
       providerJobId: data.jobId as string,
       type: 'model',
@@ -247,6 +251,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
 
     const localId = makeJobId();
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: localId,
       providerJobId: data.jobId as string,
       type: 'texture',
@@ -293,6 +298,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
 
     const localId = makeJobId();
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: localId,
       providerJobId: data.jobId as string,
       type: 'texture',
@@ -404,6 +410,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
 
     const localId = makeJobId();
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: localId,
       providerJobId: data.jobId as string,
       type: 'skybox',
@@ -491,6 +498,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
     // Async path
     const localId = makeJobId();
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: localId,
       providerJobId: data.jobId as string,
       type: 'music',
@@ -536,6 +544,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
     const spriteTargetId = p.data.targetEntityId ?? p.data.entityId;
     const localId = makeJobId();
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: localId,
       providerJobId: data.jobId as string,
       type: 'sprite',
@@ -559,7 +568,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  generate_sprite_sheet: async (args, _ctx): Promise<ExecutionResult> => {
+  generate_sprite_sheet: async (args, ctx): Promise<ExecutionResult> => {
     const p = parseArgs(z.object({
       sourceAssetId: z.string().min(1),
       frameCount: z.number().optional(),
@@ -579,6 +588,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
 
     const localId = makeJobId();
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: localId,
       providerJobId: data.jobId as string,
       type: 'sprite_sheet',
@@ -623,6 +633,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
         if (warning) removalWarnings.add(warning);
         const localId = makeJobId();
         trackJob({
+          projectId: ctx.store.projectId ?? null,
           jobId: localId,
           providerJobId: result.data.jobId as string,
           type: 'sprite',
@@ -668,6 +679,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
 
     const localId = makeJobId();
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: localId,
       providerJobId: data.jobId as string,
       type: 'tileset',

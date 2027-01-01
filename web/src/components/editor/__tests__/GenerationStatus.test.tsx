@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { GenerationStatus } from '../GenerationStatus';
+import { useEditorStore } from '@/stores/editorStore';
 import { useGenerationStore, type GenerationJob } from '@/stores/generationStore';
 
 vi.mock('@/stores/generationStore', () => ({
@@ -100,6 +101,17 @@ describe('GenerationStatus', () => {
     setupStore({ jobs: { 'job-1': pendingJob } });
     render(<GenerationStatus />);
     expect(screen.getByText('Generating (1)')).toBeInTheDocument();
+  });
+
+  it('leaves out the jobs of other projects, which wait until theirs is open', () => {
+    useEditorStore.setState({ projectId: 'project-b' });
+    setupStore({ jobs: {
+      'job-1': { ...pendingJob, projectId: 'project-a' },
+      'job-4': { ...pendingJob, id: 'job-4', projectId: 'project-b' },
+    } });
+    render(<GenerationStatus />);
+    expect(screen.getByText('Generating (1)')).toBeInTheDocument();
+    useEditorStore.setState({ projectId: null });
   });
 
   it('shows count of multiple active jobs', () => {

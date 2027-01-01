@@ -5,6 +5,7 @@ import { X, Sparkles, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { backgroundRemovalWarning } from '@/lib/generation/backgroundRemoval';
 import { useUserStore } from '@/stores/userStore';
+import { useEditorStore } from '@/stores/editorStore';
 import { useGenerationStore } from '@/stores/generationStore';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useAIGeneration } from '@/hooks/useAIGeneration';
@@ -76,6 +77,7 @@ export function GenerateSpriteDialog({ isOpen, onClose }: GenerateSpriteDialogPr
   const handleSubmit = useCallback(async () => {
     if (!canSubmit) return;
 
+    const projectId = useEditorStore.getState().projectId ?? null;
     const result = await execute(async (signal) => {
       let endpoint = '';
       let body: Record<string, unknown> = {};
@@ -133,6 +135,7 @@ export function GenerateSpriteDialog({ isOpen, onClose }: GenerateSpriteDialogPr
 
       // Add job to generation store
       addJob({
+        projectId,
         id: crypto.randomUUID(),
         jobId: data.jobId,
         type: activeTab === 'single' ? 'sprite' : activeTab === 'sheet' ? 'sprite_sheet' : 'tileset',

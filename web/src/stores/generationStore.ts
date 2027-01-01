@@ -8,6 +8,8 @@
 
 import { create } from 'zustand';
 import { toast } from 'sonner';
+import { useEditorStore } from './editorStore';
+import { isJobOfProject } from '@/lib/generation/jobProject';
 import { useGenerationHistoryStore } from './generationHistoryStore';
 import { trackEvent, AnalyticsEvent } from '@/lib/analytics/posthog';
 import { trackAIAssetGenerated } from '@/lib/analytics/events';
@@ -40,6 +42,7 @@ export interface GenerationJob {
   needsCompletionSync?: boolean;
   metadata?: Record<string, unknown> | undefined;  // Type-specific data
   dbId?: string | undefined;             // Database record ID (for syncing)
+  projectId?: string | null | undefined;        // The project that was open when the job was started
   autoPlace?: boolean | undefined;       // Auto-import and attach to entity on completion
   targetEntityId?: string | undefined;   // Entity to attach result to (e.g. place model as child, assign texture)
   materialSlot?: string | undefined;     // Material texture slot for texture generation (e.g. 'base_color', 'normal_map')
@@ -82,19 +85,24 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   },
 
   addJob: (job) => {
+    const projectId = job.projectId === undefined ? useEditorStore.getState().projectId ?? null : job.projectId;
     set((state) => ({
-      jobs: { ...state.jobs, [job.id]: job },
+      jobs: { ...state.jobs, [job.id]: { ...job, projectId } },
     }));
     trackEvent(AnalyticsEvent.AI_GENERATION_STARTED, { type: job.type, provider: job.provider });
     trackAIAssetGenerated(job.type, job.provider);
 
     // Persist to database (fire-and-forget).
-    // autoPlace/targetEntityId/materialSlot are stored in the parameters JSONB
+    // autoPlace/targetEntityId/materialSlot/projectId are stored in the parameters JSONB
     // column so they survive page refresh and are restored in hydrateFromServer.
     const parameters: Record<string, unknown> = {};
+    // The authenticated row may be visible in the list before this POST's
+    // acknowledgement arrives. Carry its initiating local identity with it.
+    parameters['clientSubmissionId'] = job.id;
     if (job.autoPlace !== undefined) parameters['autoPlace'] = job.autoPlace;
     if (job.targetEntityId !== undefined) parameters['targetEntityId'] = job.targetEntityId;
     if (job.materialSlot !== undefined) parameters['materialSlot'] = job.materialSlot;
+    if (projectId !== undefined) parameters['projectId'] = projectId;
     if (job.durable !== undefined) parameters['durable'] = job.durable;
     if (job.metadata !== undefined) parameters['metadata'] = job.metadata;
 
@@ -132,7 +140,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
           // Inline import can finish before the POST establishes the DB id.
           // Replay the latest state so the persisted job cannot remain pending.
           const latest = get().jobs[job.id];
-          if (latest && (latest.status !== job.status || latest.progress !== job.progress || latest.resultUrl !== job.resultUrl || latest.error !== job.error)) get().updateJob(job.id, {
+          if (latest && latest.needsCompletionSync !== true && (latest.status !== job.status || latest.progress !== job.progress || latest.resultUrl !== job.resultUrl || latest.error !== job.error)) get().updateJob(job.id, {
             status: latest.status, progress: latest.progress,
             resultUrl: latest.resultUrl, error: latest.error,
           });
@@ -222,7 +230,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     set((state) => {
       const newJobs: Record<string, GenerationJob> = {};
       for (const [id, job] of Object.entries(state.jobs)) {
-        if (job.status !== 'completed' && job.status !== 'failed') {
+        if (!isJobOfProject(job, useEditorStore.getState().projectId) || job.needsCompletionSync === true || (job.status !== 'completed' && job.status !== 'failed')) {
           newJobs[id] = job;
         }
       }
@@ -242,6 +250,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
       }
 
       const hydratedJobs: Record<string, GenerationJob> = {};
+      const submissionIds = new Map<string, string>();
       let artifactRecoveryFailed = false;
       for (const sj of serverJobs) {
         const localId = `hydrated_${sj.id}`;
@@ -250,6 +259,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
           sj.parameters && typeof sj.parameters === 'object'
             ? (sj.parameters as Record<string, unknown>)
             : {};
+        if (typeof params['clientSubmissionId'] === 'string') submissionIds.set(localId, params['clientSubmissionId']);
         let resultUrl = typeof sj.resultUrl === 'string' ? sj.resultUrl : undefined;
         if (sj.hasInlineResult === true) {
           try {
@@ -302,17 +312,64 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             typeof params['targetEntityId'] === 'string' ? params['targetEntityId'] : undefined,
           materialSlot:
             typeof params['materialSlot'] === 'string' ? params['materialSlot'] : undefined,
+          projectId: typeof params['projectId'] === 'string' || params['projectId'] === null ? params['projectId'] : undefined,
           durable: params['durable'] === true,
           ...(needsCompletionSync && { needsCompletionSync: true }),
         };
       }
 
       if (artifactRecoveryFailed) toast.warning('Some saved sprites could not be restored. Refresh to retry; other generation jobs have resumed.');
-      set((state) => ({
-        jobs: { ...hydratedJobs, ...state.jobs },
-        hydrated: true,
-        durableCompletionEnabled: data.durableCompletionEnabled === true,
-      }));
+      set((state) => {
+        const jobs = { ...state.jobs };
+        const newlyHydrated: Record<string, GenerationJob> = {};
+        // EditorLayout can remount with jobs still tracked in memory. A DB
+        // row is one logical job, even when its local id isn't hydrated_<id>.
+        // Preserve the initiating local owner when legacy row metadata is
+        // absent; never create a second, unowned poller for that same row.
+        const localByDbId = new Map<string, string>();
+        for (const [id, job] of Object.entries(jobs)) {
+          if (job.dbId) localByDbId.set(job.dbId, id);
+        }
+        for (const hydrated of Object.values(hydratedJobs)) {
+          let existingId = hydrated.dbId ? localByDbId.get(hydrated.dbId) : undefined;
+          if (existingId === undefined) {
+            const submissionId = submissionIds.get(hydrated.id);
+            const local = submissionId !== undefined && Object.hasOwn(jobs, submissionId) ? jobs[submissionId] : undefined;
+            // Adopt only the initiating local submission before its DB ID is
+            // established; never conflate two distinct known database rows or
+            // guess identity from providerJobId alone.
+            if (local && local.dbId === undefined && local.jobId === hydrated.jobId && local.provider === hydrated.provider
+                && local.type === hydrated.type && local.projectId === hydrated.projectId) existingId = submissionId;
+          }
+          if (existingId === undefined) {
+            newlyHydrated[hydrated.id] = hydrated;
+            if (hydrated.dbId) localByDbId.set(hydrated.dbId, hydrated.id);
+            continue;
+          }
+          const existing = jobs[existingId];
+          // Duplicate entries in one list are already represented by the
+          // first hydrated record, without pretending they are distinct.
+          if (!existing) continue;
+          const alreadyReflected = (existing.status === 'completed' || existing.status === 'failed')
+            && existing.needsCompletionSync !== true;
+          // Keep local identity and its known owner. If the DB already has a
+          // terminal result and this record has not reflected it, hand it to
+          // the existing record's completion sync instead of a provider poll.
+          jobs[existingId] = {
+            ...existing,
+            dbId: existing.dbId ?? hydrated.dbId,
+            projectId: existing.projectId === undefined ? hydrated.projectId : existing.projectId,
+            ...(!alreadyReflected && hydrated.needsCompletionSync === true && {
+              status: hydrated.status === 'failed' ? 'failed' : 'downloading',
+              progress: hydrated.progress,
+              needsCompletionSync: true,
+            }),
+          };
+          if (hydrated.dbId) localByDbId.set(hydrated.dbId, existingId);
+        }
+        // Preserve the old ordering: hydrated history first, existing live jobs last.
+        return { jobs: { ...newlyHydrated, ...jobs }, hydrated: true, durableCompletionEnabled: data.durableCompletionEnabled === true };
+      });
     } catch (err) {
       // Network-level TypeError ("Failed to fetch") is expected in dev when
       // the API isn't reachable (missing DATABASE_URL, no Clerk keys, etc.).

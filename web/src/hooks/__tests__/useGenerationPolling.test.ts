@@ -57,8 +57,9 @@ const mockSetSpriteSheet = vi.fn();
 const mockSprites: Record<string, unknown> = {};
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: {
+  useEditorStore: Object.assign(() => null, {
     getState: () => ({
+      projectId: null,
       importGltf: mockImportGltf,
       loadTexture: mockLoadTexture,
       setCustomSkybox: mockSetCustomSkybox,
@@ -67,7 +68,7 @@ vi.mock('@/stores/editorStore', () => ({
       setSpriteSheet: mockSetSpriteSheet,
       sprites: mockSprites,
     }),
-  },
+  }),
 }));
 
 vi.mock('@/stores/userStore', () => ({

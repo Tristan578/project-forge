@@ -180,6 +180,11 @@ export interface SceneSlice {
   projectId: string | null;
   /** Invalidates asynchronous work when the project changes. */
   projectRevision: number;
+  /** Generation import must wait for the project-open scene's engine confirmation. */
+  pendingGenerationProjectRevision: number | null;
+  confirmedGenerationProjectRevision: number | null;
+  /** Lets async generation observers resume when the engine attaches to a cold editor. */
+  generationEngineAttachRevision: number;
   /** Whether checkpoint capture or restore is in progress. */
   checkpointBusy: boolean;
   /** Recovery guidance from the latest checkpoint failure. */
@@ -1220,6 +1225,9 @@ export const createSceneSlice: StateCreator<
   isExporting: false,
   projectId: null,
   projectRevision: 0,
+  pendingGenerationProjectRevision: null,
+  confirmedGenerationProjectRevision: null,
+  generationEngineAttachRevision: 0,
   checkpointBusy: false,
   checkpointError: null,
   cloudSaveStatus: 'idle',
@@ -1240,6 +1248,11 @@ export const createSceneSlice: StateCreator<
     if (dispatchCommand) dispatchCommand('export_scene', requestId ? { requestId } : {});
   },
   loadScene: (json, opts) => {
+    // The project page is the only caller that may defer until attachment.
+    // Its optimistic project ID is NOT evidence the engine has this scene.
+    if (opts?.deferUntilEngineAttaches) {
+      set({ pendingGenerationProjectRevision: null, confirmedGenerationProjectRevision: null });
+    }
     // Whether a REJECTION should strand the editor. Default `true` keeps the
     // cold-open contract and every direct caller that has no trustworthy scene
     // to fall back on; a caller loading over an intact outgoing scene passes
@@ -1377,7 +1390,9 @@ export const createSceneSlice: StateCreator<
     // Clearing `sceneLoadError` here is the ONLY way saving comes back after a
     // rejection: the engine has now accepted a scene, so serializing it is
     // once again describing the project rather than overwriting it.
-    set((state) => ({ sceneOperationRevision: state.sceneOperationRevision + 1, sceneLoadError: null }));
+    set((state) => ({ sceneOperationRevision: state.sceneOperationRevision + 1, sceneLoadError: null,
+      ...(opts?.deferUntilEngineAttaches && { pendingGenerationProjectRevision: state.projectRevision }),
+    }));
     // A refusal toast from an earlier load says "the current scene is
     // unchanged", which stops being true here, whichever caller loaded.
     clearSceneLoadRefusal();
@@ -1601,7 +1616,7 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
+    set({ projectId: id, projectRevision: get().projectRevision + 1, pendingGenerationProjectRevision: null, confirmedGenerationProjectRevision: null, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path

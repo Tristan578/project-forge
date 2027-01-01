@@ -10,6 +10,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn() } }));
 import { GenerateSpriteDialog } from '../GenerateSpriteDialog';
 import { useUserStore } from '@/stores/userStore';
 import { useGenerationStore } from '@/stores/generationStore';
+import { useEditorStore } from '@/stores/editorStore';
 
 vi.mock('@/stores/userStore', () => ({
   useUserStore: vi.fn(() => ({})),
@@ -221,6 +222,26 @@ describe('GenerateSpriteDialog', () => {
     expect(mockAddJob).toHaveBeenCalledWith(expect.objectContaining({ resultUrl: dataUrl }));
 
     fetchMock.mockRestore();
+  });
+
+  it('captures the manual job owner before a delayed response', async () => {
+    let finish!: (response: Response) => void;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const oldId = useEditorStore.getState().projectId;
+    useEditorStore.setState({ projectId: 'project-a' });
+    try {
+      render(<GenerateSpriteDialog isOpen={true} onClose={mockOnClose} />);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'A wizard' } });
+      fireEvent.click(screen.getByText('Generate'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      useEditorStore.setState({ projectId: 'project-b' });
+      finish(Response.json({ jobId: 'sprite-pending', status: 'pending', provider: 'replicate', usageId: 'usage-pending' }));
+      await waitFor(() => expect(mockAddJob).toHaveBeenCalledTimes(1));
+      expect(mockAddJob).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-a' }));
+    } finally {
+      useEditorStore.setState({ projectId: oldId });
+      fetchMock.mockRestore();
+    }
   });
 
   it('leaves resultUrl undefined when the response is still pending', async () => {
