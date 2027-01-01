@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { PanelTopOpen, Check } from 'lucide-react';
+import { usePerformanceStore } from '@/stores/performanceStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { PANEL_DEFINITIONS } from '@/lib/workspace/panelRegistry';
 import { fitInWindow } from '@/lib/dom/fitInWindow';
@@ -15,6 +16,9 @@ export function PanelsMenu() {
   const menuRef = useRef<HTMLDivElement>(null);
   const openPanel = useWorkspaceStore((s) => s.openPanel);
   const api = useWorkspaceStore((s) => s.api);
+
+  const performanceShown = usePerformanceStore((s) => s.isProfilerVisible);
+  const setPerformanceShown = usePerformanceStore((s) => s.setProfilerVisible);
 
   // Read open panel IDs from the API — derived state, no effect needed
   const openPanelIds = api && open
@@ -80,6 +84,14 @@ export function PanelsMenu() {
               </button>
             );
           })}
+          <button
+            onClick={() => setPerformanceShown(!performanceShown)}
+            aria-pressed={performanceShown}
+            className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-zinc-300 hover:bg-zinc-800 transition-colors"
+          >
+            {performanceShown ? <Check size={12} className="text-green-400" /> : <span className="w-3" />}
+            <span>Performance</span>
+          </button>
         </div>
       )}
     </div>

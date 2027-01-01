@@ -363,6 +363,7 @@ struct ReparentEntityPayload {
     entity_id: String,
     new_parent_id: Option<String>,
     insert_index: Option<usize>,
+    request_id: Option<String>,
 }
 
 /// Handle reparent_entity command from React.
@@ -374,6 +375,7 @@ fn handle_reparent_entity(payload: serde_json::Value) -> CommandResult {
         entity_id: data.entity_id.clone(),
         new_parent_id: data.new_parent_id.clone(),
         insert_index: data.insert_index,
+        request_id: data.request_id,
     };
 
     if queue_reparent_from_bridge(request) {

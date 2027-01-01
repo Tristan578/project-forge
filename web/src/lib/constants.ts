@@ -21,7 +21,7 @@
 
 /**
  * Default max_tokens for Claude API calls (non-extended-thinking mode).
- * Used by: resolveChat.ts, aiSdkAdapter.ts, gameModifier.ts
+ * Used by: resolveChat.ts, aiSdkAdapter.ts
  */
 export const DEFAULT_MAX_TOKENS = 4096;
 
