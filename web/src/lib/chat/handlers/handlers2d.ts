@@ -417,7 +417,7 @@ const zManualSliceMode = z.object({
 const zClipInput = z.object({
   name: z.string(),
   frames: z.array(z.number().int().nonnegative()),
-  fps: z.number().optional(),
+  fps: z.number().positive().optional(),
   looping: z.boolean().optional(),
 });
 
@@ -456,6 +456,10 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
       const clips: Record<string, SpriteAnimClip> = Object.create(null) as Record<string, SpriteAnimClip>;
       if (clipsArg) {
         for (const clip of clipsArg) {
+          const unknown = clip.frames.find((frame) => frame >= frames.length);
+          if (unknown !== undefined) {
+            return { success: false, error: `Clip "${clip.name}": frame ${unknown} not found. The sheet has frames 0 to ${frames.length - 1}. Nothing was changed.` };
+          }
           const fps = clip.fps ?? 12;
           clips[clip.name] = {
             name: clip.name,

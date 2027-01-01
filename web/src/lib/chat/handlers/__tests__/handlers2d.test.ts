@@ -965,6 +965,18 @@ describe('handlers2d sprite animation edge cases', () => {
       expect(store.setSpriteSheet).toHaveBeenCalled();
     });
 
+    it.each([
+      [{ name: 'walk', frames: [0], fps: 0 }, 'fps'],
+      [{ name: 'walk', frames: [0, 4] }, 'frame 4'],
+    ])('stores nothing for the clip %j, which could not play', async (clip, problem) => {
+      const { result, store } = await invoke('slice_sprite_sheet', {
+        entityId: 'e1', assetId: 'tex-1', sliceMode: { type: 'grid', columns: 4, rows: 1 }, clips: [clip],
+      });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(problem);
+      expect(store.setSpriteSheet).not.toHaveBeenCalled();
+    });
+
     it('preserves an own __proto__ clip name through storage and JSON serialization', async () => {
       const { result, store } = await invoke('slice_sprite_sheet', {
         entityId: 'e1', assetId: 'tex-1', sliceMode: { type: 'grid' }, clips: [{ name: '__proto__', frames: [0], fps: 12 }],
