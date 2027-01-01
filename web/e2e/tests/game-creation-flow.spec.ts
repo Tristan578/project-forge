@@ -255,19 +255,26 @@ test.describe('Game Creation Flow @ui @dev', () => {
     `);
 
     // Select the entity via store — mirrors what clicking in the hierarchy does.
-    // The inspector renders its Transform section from `primaryTransform`,
-    // which the ENGINE reports for the selected entity (TRANSFORM_CHANGED);
-    // with the engine skipped, the substitute has to supply it too.
+    // With the engine skipped, first prove the optimistic selection does not
+    // expose an editable Transform section before its description arrives.
     const selected = await injectStore(page, '__EDITOR_STORE', `
       const store = window.__EDITOR_STORE;
       const state = store?.getState?.();
       state.selectEntity('e2e-inspect-entity', 'replace');
+    `);
+    expect(added && selected, 'store injection requires the hooks build (NEXT_PUBLIC_E2E_HOOKS)').toBe(true);
+    const inspector = page.getByRole('region', { name: 'Inspector' });
+    await expect(inspector.getByRole('status')).toHaveText(/Waiting for engine data/);
+    await expect(inspector.getByText('Transform', { exact: true })).toHaveCount(0);
+    // Substitute the engine's actual description boundary and transform report.
+    const described = await injectStore(page, '__EDITOR_STORE', `
+      const store = window.__EDITOR_STORE;
+      store.getState().describeObject('e2e-inspect-entity');
       store.setState({
-        primaryTransform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+        primaryTransform: { entityId: 'e2e-inspect-entity', position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
       });
     `);
-
-    expect(added && selected, 'store injection requires the hooks build (NEXT_PUBLIC_E2E_HOOKS)').toBe(true);
+    expect(described, 'simulated engine description requires the hooks build').toBe(true);
     await expect(page.locator('.dv-dockview').first()).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
     // When an entity is selected the inspector shows a Transform section
     await expect(page.getByText('Transform', { exact: true }).first()).toBeVisible({
