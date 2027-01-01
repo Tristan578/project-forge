@@ -322,8 +322,8 @@ export function useGenerationPolling() {
       // or the selected safety interval. Only after the look above, because the
       // job can have finished since the last one: a tab in the background, or a
       // computer that slept, comes back long after the cap. A job that is
-      // settled has no timer any more.
-      if (timersRef.current[id] && Date.now() - startedAt >= MAX_POLL_DURATION_MS) {
+      // settled has no start any more, and one that was queued again has a new one.
+      if (startedAtRef.current[id] === startedAt && Date.now() - startedAt >= MAX_POLL_DURATION_MS) {
         await triggerRefund(id);
         // Prefer whatever the status route last told us. "Generation timed
         // out" is accurate but useless when the real story is "the status
