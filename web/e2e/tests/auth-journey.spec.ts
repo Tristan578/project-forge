@@ -110,19 +110,53 @@ test.describe('Auth journey @auth', () => {
         expect(await scrollTop()).toBe(before);
       };
       await actions.click();
-      const menuDelete = card.getByRole('button', { name: 'Delete', exact: true });
+      const menuDelete = page.getByRole('button', { name: 'Delete', exact: true });
       await expect(menuDelete).toBeVisible();
       await wheelOver(menuDelete);
       await menuDelete.click();
-      await expect(card.getByText('Delete this project?')).toBeVisible();
-      const cancel = card.getByRole('button', { name: 'Cancel', exact: true });
+      const confirmation = page.getByRole('dialog', { name: 'Delete this project?' });
+      await expect(confirmation).toBeVisible();
+      const cancel = confirmation.getByRole('button', { name: 'Cancel', exact: true });
       await wheelOver(cancel);
       await cancel.click();
-      await expect(card.getByText('Delete this project?')).not.toBeVisible();
+      await expect(confirmation).not.toBeVisible();
       expect(await scrollTop()).toBe(before);
       await card.getByRole('heading', { name: 'Scroll Probe 12' }).hover();
       await page.mouse.wheel(0, 400);
       await expect.poll(scrollTop).toBeGreaterThan(before);
+      // Put an actual trigger near the scrollport bottom, where the old
+      // downward menu was clipped once wheel scrolling was locked. Keep the
+      // trigger entirely visible and ensure the list could otherwise scroll.
+      await actions.evaluate(el => {
+        const main = el.closest('main')!;
+        main.scrollTop += el.getBoundingClientRect().bottom - (main.getBoundingClientRect().bottom - 28);
+      });
+      const edgeBefore = await scrollTop();
+      expect(edgeBefore).toBeGreaterThan(0);
+      const edge = await main.boundingBox();
+      const triggerBox = await actions.boundingBox();
+      if (!edge || !triggerBox) throw new Error('Expected mounted dashboard and project trigger');
+      expect(edge.y + edge.height - (triggerBox.y + triggerBox.height)).toBeGreaterThan(10);
+      expect(edge.y + edge.height - (triggerBox.y + triggerBox.height)).toBeLessThan(50);
+      expect(await main.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(200);
+      await actions.click();
+      for (const name of ['Open', 'Rename', 'Delete']) {
+        const action = page.getByRole('button', { name, exact: true });
+        await expect(action).toBeVisible();
+        const b = await action.boundingBox();
+        if (!b) throw new Error(`Expected visible ${name} action`);
+        expect(b.y).toBeGreaterThanOrEqual(edge.y);
+        expect(b.y + b.height).toBeLessThanOrEqual(edge.y + edge.height);
+        expect(await action.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })).toBe(true);
+      }
+      await page.getByRole('button', { name: 'Delete', exact: true }).click();
+      await expect(confirmation).toBeVisible();
+      await cancel.click();
+      await expect(confirmation).not.toBeVisible();
+      expect(await scrollTop()).toBe(edgeBefore);
       expect(mutations).toBe(0);
 
       // And the client agrees: the pricing header swaps Sign In for Dashboard

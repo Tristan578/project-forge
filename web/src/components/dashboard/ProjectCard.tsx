@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useMemo, type RefObject } from 'react';
-import { useScrollLock } from '@spawnforge/ui';
+import { useState, useMemo, useLayoutEffect, useRef, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { Dialog, useScrollLock } from '@spawnforge/ui';
 import { MoreVertical, FolderOpen, Edit, Trash2 } from 'lucide-react';
 import { useDashboardScrollLock } from './useDashboardScrollLock';
 
@@ -24,8 +25,51 @@ export function ProjectCard({ project, onOpen, onDelete, onRename, scrollRegion 
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(project.name);
   const [showConfirm, setShowConfirm] = useState(false);
+  const actionRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   useScrollLock(showMenu || showConfirm);
   useDashboardScrollLock(showMenu || showConfirm, scrollRegion);
+
+  // Render outside the card/locked scrollport, then fit the real menu within
+  // the visible dashboard. A fixed menu inside an overflow-hidden card would
+  // still be clipped when the card is partially visible near an edge.
+  useLayoutEffect(() => {
+    const trigger = actionRef.current;
+    const menu = menuRef.current;
+    const region = scrollRegion?.current;
+    if (!showMenu || !trigger || !menu) return;
+    const place = () => {
+      const anchor = trigger.getBoundingClientRect();
+      const bounds = region?.getBoundingClientRect();
+      const margin = 8;
+      const left = Math.max(0, bounds?.width ? bounds.left : 0) + margin;
+      const right = Math.min(window.innerWidth, bounds?.width ? bounds.right : window.innerWidth) - margin;
+      const top = Math.max(0, bounds?.height ? bounds.top : 0) + margin;
+      const bottom = Math.min(window.innerHeight, bounds?.height ? bounds.bottom : window.innerHeight) - margin;
+      menu.style.maxWidth = `${Math.max(0, right - left)}px`;
+      menu.style.maxHeight = `${Math.max(0, bottom - top)}px`;
+      const size = menu.getBoundingClientRect();
+      const below = anchor.bottom + margin;
+      const above = anchor.top - margin - size.height;
+      const preferredTop = below + size.height <= bottom ? below : above;
+      const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+      menu.style.left = `${clamp(anchor.right - size.width, left, right - size.width)}px`;
+      menu.style.top = `${clamp(preferredTop, top, bottom - size.height)}px`;
+      menu.style.visibility = 'visible';
+    };
+    place();
+    menu.querySelector('button')?.focus({ preventScroll: true });
+    window.addEventListener('resize', place);
+    region?.addEventListener('scroll', place);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    if (region) observer?.observe(region);
+    observer?.observe(trigger);
+    return () => {
+      window.removeEventListener('resize', place);
+      region?.removeEventListener('scroll', place);
+      observer?.disconnect();
+    };
+  }, [showMenu, scrollRegion]);
 
   const relativeTime = useMemo(() => {
     const then = new Date(project.updatedAt).getTime();
@@ -46,6 +90,11 @@ export function ProjectCard({ project, onOpen, onDelete, onRename, scrollRegion 
       onRename(project.id, editValue.trim());
     }
     setEditing(false);
+  };
+
+  const closeConfirm = () => {
+    setShowConfirm(false);
+    actionRef.current?.focus({ preventScroll: true });
   };
 
   const handleDelete = () => {
@@ -105,21 +154,30 @@ export function ProjectCard({ project, onOpen, onDelete, onRename, scrollRegion 
       {/* Menu button */}
       <div className="absolute right-2 top-2">
         <button
+          ref={actionRef}
+          aria-expanded={showMenu}
           onClick={() => setShowMenu(!showMenu)}
           aria-label={`Project actions for ${project.name}`}
-          className="rounded bg-black/50 p-1.5 text-white opacity-0 transition-opacity hover:bg-black/70 group-hover:opacity-100"
+          className="rounded bg-black/50 p-1.5 text-white opacity-0 transition-opacity hover:bg-black/70 group-hover:opacity-100 focus-visible:opacity-100"
         >
           <MoreVertical size={16} />
         </button>
 
         {/* Dropdown menu */}
-        {showMenu && (
+        {showMenu && createPortal(
           <>
             <div
-              className="fixed inset-0 z-10"
-              onClick={() => setShowMenu(false)}
+              className="fixed inset-0 z-40"
+              onClick={() => { setShowMenu(false); actionRef.current?.focus({ preventScroll: true }); }}
             />
-            <div className="absolute right-0 top-8 z-20 w-40 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-800 shadow-xl">
+            <div ref={menuRef} style={{ visibility: 'hidden' }}
+              onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setShowMenu(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') { event.stopPropagation(); setShowMenu(false); actionRef.current?.focus({ preventScroll: true }); }
+              }}
+              className="fixed z-[41] w-40 overflow-y-auto overscroll-contain rounded-lg border border-zinc-700 bg-zinc-800 shadow-xl">
               <button
                 onClick={() => {
                   setShowMenu(false);
@@ -142,6 +200,9 @@ export function ProjectCard({ project, onOpen, onDelete, onRename, scrollRegion 
               </button>
               <button
                 onClick={() => {
+                  // The menu action is about to unmount; let the shared dialog
+                  // capture its still-connected trigger without scrolling the list.
+                  actionRef.current?.focus({ preventScroll: true });
                   setShowMenu(false);
                   handleDelete();
                 }}
@@ -151,40 +212,19 @@ export function ProjectCard({ project, onOpen, onDelete, onRename, scrollRegion 
                 {showConfirm ? 'Confirm Delete?' : 'Delete'}
               </button>
             </div>
-          </>
+          </>, document.body,
         )}
       </div>
 
-      {/* Confirm delete overlay */}
-      {showConfirm && (
-        <div
-          className="absolute inset-0 flex items-center justify-center bg-black/80"
-          onClick={() => setShowConfirm(false)}
-        >
-          <div className="text-center">
-            <p className="mb-3 text-sm text-white">Delete this project?</p>
-            <div className="flex gap-2">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDelete();
-                }}
-                className="rounded bg-red-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-700"
-              >
-                Delete
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowConfirm(false);
-                }}
-                className="rounded bg-gray-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-gray-700"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* A partially visible card must not clip the confirmation controls. */}
+      {showConfirm && createPortal(
+        <Dialog open={showConfirm} onClose={closeConfirm} title="Delete this project?"
+          description={project.name} actions={<>
+            <button type="button" onClick={closeConfirm}
+              className="rounded bg-gray-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-gray-700">Cancel</button>
+            <button type="button" onClick={handleDelete}
+              className="rounded bg-red-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-700">Delete</button>
+          </>} />, document.body,
       )}
     </div>
   );

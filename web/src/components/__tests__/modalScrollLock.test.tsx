@@ -134,15 +134,67 @@ describe('the page behind an overlay', () => {
     expect(pageOverflow()).toBe('hidden');
     expect(main.style.overflowY).toBe('hidden');
     expect(main.style.paddingRight).toBe('22px');
-    fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
-    expect(within(card).getByText('Delete this project?')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('dialog', { name: 'Delete this project?' })).toBeVisible();
     expect(main.style.overflowY).toBe('hidden');
     expect(main.style.paddingRight).toBe('22px');
-    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete this project?' })).getByRole('button', { name: 'Cancel' }));
     expect(main.style.overflowY).toBe('scroll');
     expect(main.style.paddingRight).toBe('7px');
     expect(pageOverflow()).toBe('');
     expect(fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'DELETE' }));
+  });
+
+  it('keeps the last project action reachable when the trigger is near the dashboard bottom edge', () => {
+    const project = { id: 'p', name: 'Cave', thumbnail: null, entityCount: 1, updatedAt: new Date().toISOString() };
+    render(<DashboardLayout initialProjects={[project]} />);
+    const main = screen.getByRole('main');
+    const trigger = screen.getByRole('button', { name: 'Project actions for Cave' });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === main) return new DOMRect(0, 64, 800, 500);
+      if (this === trigger) return new DOMRect(600, 500, 28, 28);
+      return new DOMRect(0, 0, 160, 108);
+    });
+    fireEvent.click(trigger);
+    const action = screen.getByRole('button', { name: 'Delete' });
+    const menu = action.parentElement!;
+    expect(main.contains(menu)).toBe(false); // no card or scrollport clipping ancestor
+    expect(Number.parseFloat(menu.style.top) + 108).toBeLessThanOrEqual(500);
+    expect(Number.parseFloat(menu.style.top)).toBeGreaterThanOrEqual(64);
+    expect(main.style.overflowY).toBe('hidden');
+    fireEvent.click(action);
+    const confirmation = screen.getByRole('dialog', { name: 'Delete this project?' });
+    expect(main.contains(confirmation)).toBe(false);
+    expect(main.style.overflowY).toBe('hidden');
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    expect(main.style.overflowY).toBe('');
+    expect(fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'DELETE' }));
+  });
+
+  it('repositions the portalled actions on resize and closes with Escape', () => {
+    const project = { id: 'p', name: 'Cave', thumbnail: null, entityCount: 1, updatedAt: new Date().toISOString() };
+    render(<DashboardLayout initialProjects={[project]} />);
+    const main = screen.getByRole('main');
+    const trigger = screen.getByRole('button', { name: 'Project actions for Cave' });
+    let triggerY = 100;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === main) return new DOMRect(20, 64, 580, 500);
+      if (this === trigger) return new DOMRect(30, triggerY, 28, 28);
+      return new DOMRect(0, 0, 160, 108);
+    });
+    fireEvent.click(trigger);
+    const action = screen.getByRole('button', { name: 'Delete' });
+    const menu = action.parentElement!;
+    expect(Number.parseFloat(menu.style.top)).toBeGreaterThan(triggerY + 28);
+    expect(Number.parseFloat(menu.style.left)).toBeGreaterThanOrEqual(20);
+    triggerY = 500;
+    fireEvent(window, new Event('resize'));
+    expect(Number.parseFloat(menu.style.top) + 108).toBeLessThanOrEqual(triggerY);
+    expect(main.style.overflowY).toBe('hidden');
+    fireEvent.keyDown(action, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(main.style.overflowY).toBe('');
   });
 
   it('keeps a dashboard container lock through overlapping confirmation and New Project dialog', () => {
@@ -151,11 +203,11 @@ describe('the page behind an overlay', () => {
     const main = screen.getByRole('main');
     const card = screen.getByRole('heading', { name: 'Cave' }).closest('.group') as HTMLElement;
     fireEvent.click(within(card).getAllByRole('button')[0]);
-    fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(main).getByRole('button', { name: 'New Project' }));
     const dialog = screen.getByRole('dialog', { name: 'New Project' });
     expect(main.style.overflowY).toBe('hidden');
-    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete this project?' })).getByRole('button', { name: 'Cancel' }));
     expect(main.style.overflowY).toBe('hidden');
     expect(pageOverflow()).toBe('hidden');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
