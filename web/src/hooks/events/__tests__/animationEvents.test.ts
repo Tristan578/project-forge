@@ -76,6 +76,7 @@ describe('handleAnimationEvent', () => {
   });
 
   it('ANIMATION_STATE_CHANGED: calls setEntityAnimation', () => {
+    actions.primaryId = 'ent-1';
     const payload = { entityId: 'ent-1', playing: true, clipName: 'walk', time: 0.5 };
     const result = handleAnimationEvent('ANIMATION_STATE_CHANGED', payload as never, mockSetGet.set, mockSetGet.get);
 
@@ -84,6 +85,7 @@ describe('handleAnimationEvent', () => {
   });
 
   it('ANIMATION_LIST_CHANGED: calls setEntityAnimation', () => {
+    actions.primaryId = 'ent-1';
     const payload = { entityId: 'ent-1', playing: false, clips: ['idle', 'walk'] };
     const result = handleAnimationEvent('ANIMATION_LIST_CHANGED', payload as never, mockSetGet.set, mockSetGet.get);
 
@@ -125,6 +127,7 @@ describe('handleAnimationEvent', () => {
   describe('same-tick SELECTION_CHANGED race', () => {
     it('ANIMATION_CLIP_CHANGED applies once the entity becomes primary', async () => {
       actions.primaryId = 'old';
+      Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new' });
 
       handleAnimationEvent(
         'ANIMATION_CLIP_CHANGED',
@@ -145,6 +148,7 @@ describe('handleAnimationEvent', () => {
     // here: the CHANGED payload is a clip, so it cannot say none.
     it('ANIMATION_CLIP_REMOVED clears once the entity becomes primary', async () => {
       actions.primaryId = 'old';
+      Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new' });
 
       handleAnimationEvent(
         'ANIMATION_CLIP_REMOVED',

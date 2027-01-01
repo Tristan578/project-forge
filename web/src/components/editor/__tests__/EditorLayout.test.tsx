@@ -109,12 +109,10 @@ vi.mock('../WorkspaceProvider', () => ({ WorkspaceProvider: () => <div data-test
 vi.mock('../SceneTransitionOverlay', () => ({ SceneTransitionOverlay: () => null }));
 vi.mock('../../game/DialogueOverlay', () => ({ DialogueOverlay: () => null }));
 vi.mock('../TutorialOverlay', () => ({ TutorialOverlay: () => null }));
-vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => null }));
 vi.mock('@/lib/storage/autoSave', () => ({
   startAutoSave: vi.fn(() => ({ stop: vi.fn() })),
   keepRecoveryCopy: vi.fn(),
 }));
-vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
 vi.mock('@/hooks/useCelebrations', () => ({
   useCelebrations: () => ({ activeCelebration: null, dismissCelebration: vi.fn(), triggerMilestone: vi.fn() }),
 }));

@@ -313,7 +313,7 @@ function onUpdate() {
 | Property | Type | Description |
 |----------|------|-------------|
 | `forge.time.delta` | `number` | Seconds since last frame, at most 0.1 |
-| `forge.time.elapsed` | `number` | Seconds since Play started |
+| `forge.time.elapsed` | `number` | Seconds since the scripts started, in real time. Use this for a countdown: on a slow device the sum of all `dt` falls behind. Not in exported games yet |
 
 ## forge.state
 
