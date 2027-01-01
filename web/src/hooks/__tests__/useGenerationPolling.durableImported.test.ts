@@ -165,4 +165,15 @@ describe('durable completion sync — imported is order-independent (#8892)', ()
     expect(applyPatches(patchBodies).imported).toBe(1);
     expect(applyPatches([...patchBodies].reverse()).imported).toBe(1);
   });
+
+  it('a finished row whose result could not be fetched is never marked imported without its failure', async () => {
+    // Marked `completed` and imported, the refund route would refuse a refund that is still queued.
+    stubServer({ status: 'completed', resultUrl: null, resultMeta: null, errorMessage: null });
+    useGenerationStore.setState({ jobs: { job: hydrated({ status: 'downloading', progress: 100, usageId: 'usage-1' }) } });
+
+    renderHook(() => useGenerationPolling());
+    await waitFor(() => expect(patchBodies.some((b) => b.imported === true)).toBe(true));
+
+    expect(patchBodies.filter((b) => b.imported === true)).toEqual([{ imported: true, status: 'failed' }]);
+  });
 });

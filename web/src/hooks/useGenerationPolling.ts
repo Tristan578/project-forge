@@ -1085,7 +1085,9 @@ export function useGenerationPolling() {
             fetch(`/api/jobs/${encodeURIComponent(dbId)}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ imported: true }),
+              // Sent with the status when it failed: a finished row that reads imported is not refunded
+              // any more, and the status sync above can be lost while this one arrives.
+              body: JSON.stringify({ imported: true, ...(useGenerationStore.getState().jobs[id]?.status === 'failed' && { status: 'failed' }) }),
             }).catch((err) => console.error('Failed to mark job imported:', err));
           }
         } catch (err) {

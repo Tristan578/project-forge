@@ -77,7 +77,10 @@ async function generateFetch(
   return { ok: true, data: data as Record<string, unknown> };
 }
 
-/** Query a generation status endpoint. */
+/**
+ * Query a generation status endpoint. Only reads: `useGenerationPolling` moves the job on, because
+ * with a finished or failed job goes its import or its refund, and it leaves alone what is settled.
+ */
 async function queryStatus(
   statusUrl: string,
   jobId: string
@@ -98,24 +101,6 @@ async function queryStatus(
     thumbnailUrl?: string;
     error?: string;
   };
-
-  // Update generation store if we can find the job
-  const genStore = useGenerationStore.getState();
-  const storeJob = Object.values(genStore.jobs).find((j) => j.jobId === jobId);
-  if (storeJob) {
-    const statusMap: Record<string, 'pending' | 'processing' | 'completed' | 'failed'> = {
-      pending: 'pending',
-      processing: 'processing',
-      completed: 'completed',
-      failed: 'failed',
-    };
-    genStore.updateJob(storeJob.id, {
-      status: statusMap[data.status] ?? 'processing',
-      progress: data.progress ?? 0,
-      ...(data.resultUrl ? { resultUrl: data.resultUrl } : {}),
-      ...(data.error ? { error: data.error } : {}),
-    });
-  }
 
   return {
     success: true,
