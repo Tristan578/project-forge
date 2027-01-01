@@ -241,8 +241,8 @@ function NotRecorded() {
     <div role="note" className="h-full space-y-2 bg-[var(--sf-bg-surface)] p-4 text-sm text-[var(--sf-text)]">
       <p>Player sessions are not recorded yet, so there are no session lengths, deaths or completion rates to show here.</p>
       <p>
-        <a href="/dashboard/analytics" target="_blank" rel="noopener" className="underline">
-          See how often your published games were played
+        <a href="/dashboard/analytics" target="_blank" rel="noopener noreferrer" className="underline">
+          See published game play counts (opens in a new tab)
         </a>
       </p>
     </div>
@@ -320,12 +320,12 @@ function SessionDashboard({ sessions }: { sessions: PlayerSession[] }) {
           />
           <StatCard
             label="Avg Duration"
-            value={formatDuration(dashboard.avgSessionDuration)}
+            value={dashboard.totalSessions > 0 ? formatDuration(dashboard.avgSessionDuration) : 'Not available'}
             icon={<Clock size={14} />}
           />
           <StatCard
             label="Completion"
-            value={formatPercent(dashboard.completionRate)}
+            value={dashboard.totalSessions > 0 ? formatPercent(dashboard.completionRate) : 'Not available'}
             icon={<Target size={14} />}
           />
         </div>
@@ -344,7 +344,7 @@ function SessionDashboard({ sessions }: { sessions: PlayerSession[] }) {
           <h3 className="mb-1.5 text-xs font-semibold uppercase text-zinc-400">
             Completion Funnel
           </h3>
-          <FunnelChart stages={dashboard.funnelStages} />
+          <FunnelChart stages={dashboard.totalSessions > 0 ? dashboard.funnelStages : []} />
         </section>
 
         {/* Session Timeline */}
