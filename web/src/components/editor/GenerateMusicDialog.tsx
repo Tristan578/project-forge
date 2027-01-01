@@ -62,6 +62,7 @@ export function GenerateMusicDialog({ isOpen, onClose, entityId }: GenerateMusic
   const handleSubmit = useCallback(async () => {
     if (!canSubmit) return;
 
+    const projectId = useEditorStore.getState().projectId ?? null;
     const result = await execute(async (signal) => {
       const response = await fetch('/api/generate/music', {
         method: 'POST',
@@ -123,6 +124,7 @@ export function GenerateMusicDialog({ isOpen, onClose, entityId }: GenerateMusic
       }
 
       trackJob({
+        projectId,
         jobId: makeJobId(),
         providerJobId: data.jobId,
         type: 'music',

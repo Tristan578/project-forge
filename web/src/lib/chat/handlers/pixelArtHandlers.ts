@@ -20,7 +20,7 @@ const VALID_SIZES = PIXEL_ART_SIZES;
 const VALID_DITHERING = PIXEL_ART_DITHERING_MODES;
 const VALID_STYLES = PIXEL_ART_STYLES;
 
-export const handleGeneratePixelArt: ToolHandler = async (args): Promise<ExecutionResult> => {
+export const handleGeneratePixelArt: ToolHandler = async (args, ctx): Promise<ExecutionResult> => {
   const prompt = args['prompt'];
   if (typeof prompt !== 'string' || prompt.length < 3) {
     return { success: false, error: 'Invalid arguments: prompt: Prompt must be at least 3 characters' };
@@ -75,6 +75,7 @@ export const handleGeneratePixelArt: ToolHandler = async (args): Promise<Executi
 
     const pixelTargetId = targetEntityId ?? entityId;
     trackJob({
+      projectId: ctx.store.projectId ?? null,
       jobId: makeJobId(),
       providerJobId: data.jobId,
       type: 'pixel-art',

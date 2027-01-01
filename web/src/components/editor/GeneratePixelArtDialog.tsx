@@ -4,6 +4,7 @@ import { useState, useCallback, useId } from 'react';
 import { X, Wand2, Loader2 } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { toast } from 'sonner';
+import { useEditorStore } from '@/stores/editorStore';
 import { useGenerationStore } from '@/stores/generationStore';
 import { useUserStore } from '@/stores/userStore';
 import { PALETTES, type PaletteId } from '@/lib/generate/palettes';
@@ -61,6 +62,7 @@ export function GeneratePixelArtDialog({ isOpen, onClose }: Props) {
   const handleSubmit = useCallback(async () => {
     if (!canSubmit) return;
 
+    const projectId = useEditorStore.getState().projectId ?? null;
     const result = await execute(async (signal) => {
       const response = await fetch('/api/generate/pixel-art', {
         method: 'POST',
@@ -82,6 +84,7 @@ export function GeneratePixelArtDialog({ isOpen, onClose }: Props) {
       }
 
       addJob({
+        projectId,
         id: crypto.randomUUID(),
         jobId: data.jobId,
         type: 'pixel-art',

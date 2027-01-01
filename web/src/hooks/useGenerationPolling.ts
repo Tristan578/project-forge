@@ -180,14 +180,15 @@ export function useGenerationPolling() {
     delete timersRef.current[id];
     delete startedAtRef.current[id];
     delete durablePollsRef.current[id];
-    delete inFlightPollsRef.current[id];
+    // Keep an actual in-flight poll locked until its finally, including across project switches.
   }
 
   function startPolling(id: string, jobId: string, type: string, durable: boolean) {
     const poll = async () => {
       // Focus/visibility and the safety interval can fire together. Serialize
       // reads per job so two completed responses cannot import the same asset.
-      if (inFlightPollsRef.current[id]) return;
+      const ownedJob = useGenerationStore.getState().jobs[id];
+      if (!ownedJob || !isJobOfProject(ownedJob, useEditorStore.getState().projectId) || inFlightPollsRef.current[id]) return;
       inFlightPollsRef.current[id] = true;
       try {
       // Synchronous providers (the DALL-E sprite path, #9734) return the
@@ -247,8 +248,10 @@ export function useGenerationPolling() {
         if (durableJob?.dbId) {
           try {
             const dbRes = await fetch(`/api/jobs/${encodeURIComponent(durableJob.dbId)}`);
+            if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
             if (dbRes.ok) {
               const dbJob = (await dbRes.json()) as DurableJobRow;
+              if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
               if (await settleFromDurableRow(id, type, jobId, dbJob)) {
                 stopPolling(id);
                 return;
@@ -268,11 +271,13 @@ export function useGenerationPolling() {
         // corrupted or truncated. Provider prediction ids are url-safe today,
         // but encoding is the correct contract and defends any id shape (#9734).
         const response = await fetch(`${endpoint}?jobId=${encodeURIComponent(jobId)}`);
+        if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
 
         if (!response.ok) {
           // Read the body BEFORE throwing. The route's message is written for
           // the user and is the only place that says what actually went wrong.
           const body: unknown = await response.json().catch(() => null);
+          if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
           const message = statusErrorText(body);
 
           // A 404 is TERMINAL, not transient (#10262). The only 404 a status
@@ -305,6 +310,7 @@ export function useGenerationPolling() {
 
         delete lastStatusErrorRef.current[id];
         const data: StatusResponse = await response.json();
+        if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
 
         if (data.status === 'completed') {
           updateJob(id, { status: 'downloading', progress: 100 });
@@ -444,13 +450,17 @@ export function useGenerationPolling() {
     const job = useGenerationStore.getState().jobs[id];
     if (!job) return;
     const inItsProject = () => isJobOfProject(job, useEditorStore.getState().projectId);
+    const requireItsProject = () => {
+      if (!inItsProject()) throw new Error('Another project was opened');
+    };
     const downloadBinary = async (url: string): Promise<Blob> => {
       const blob = await fetchBlob(url);
-      if (!inItsProject()) throw new Error('Another project was opened');
+      requireItsProject();
       return blob;
     };
 
     try {
+      requireItsProject();
       // Run post-processing pipeline
       const ppConfig = type === 'sfx' || type === 'voice'
         ? { sfxCategory: inferSfxCategory(job.prompt) }
@@ -487,6 +497,7 @@ export function useGenerationPolling() {
 
         // Run model quality analysis on the raw GLB
         const qualityMetrics = await analyzeModelQuality(blob);
+        requireItsProject();
         for (const warning of qualityMetrics.warnings) {
           console.warn(`[ModelQuality] ${warning}`);
         }
@@ -496,6 +507,7 @@ export function useGenerationPolling() {
         }
 
         const base64 = await blobToBase64(blob);
+        requireItsProject();
 
         const assetName = (ppResult.metadata.assetName as string) ?? `Generated_${job.prompt.slice(0, 20)}`;
 
@@ -563,6 +575,7 @@ export function useGenerationPolling() {
         // One refused map means the material was not fully placed; every
         // refusal is kept, named by its map, so the record says which.
         const placementErrors: string[] = [];
+        const preparedMaps: Array<{ mapType: string; base64: string; slot: string }> = [];
         for (const [mapType, url] of Object.entries(data.maps)) {
           const materialSlot = slotMap[mapType];
           if (!materialSlot) continue;
@@ -577,6 +590,12 @@ export function useGenerationPolling() {
 
           const blob = await downloadBinary(url);
           const base64 = await blobToTextureDataUrl(blob);
+          requireItsProject();
+          preparedMaps.push({ mapType, base64, slot });
+        }
+        // All conversion awaits have completed; do not partially apply one project's maps.
+        requireItsProject();
+        for (const { mapType, base64, slot } of preparedMaps) {
           const placement = placementOf(
             useEditorStore.getState().loadTexture(base64, `${mapType}_${entityId}`, entityId, slot),
           );
@@ -609,6 +628,7 @@ export function useGenerationPolling() {
 
         const blob = await downloadBinary(data.resultUrl);
         const base64 = await blobToBase64(blob);
+        requireItsProject();
 
         useEditorStore.getState().setCustomSkybox(`generated_skybox_${id}`, base64);
 
@@ -623,6 +643,7 @@ export function useGenerationPolling() {
 
         const blob = await downloadBinary(data.resultUrl);
         const base64 = await blobToBase64(blob);
+        requireItsProject();
 
         const assetName = (ppResult.metadata.assetName as string) ?? `Music_${job.prompt.slice(0, 20)}`;
         const store = useEditorStore.getState();
@@ -681,6 +702,7 @@ export function useGenerationPolling() {
 
         const blob = await downloadBinary(data.resultUrl);
         const base64 = await blobToTextureDataUrl(blob);
+        requireItsProject();
 
         const assetName = (ppResult.metadata.assetName as string) ?? `PixelArt_${job.prompt.slice(0, 20)}`;
         const entityId = job.targetEntityId ?? job.entityId;
@@ -708,10 +730,13 @@ export function useGenerationPolling() {
 
         const blob = await downloadBinary(data.resultUrl);
         const base64 = await blobToTextureDataUrl(blob);
+        requireItsProject();
 
         const assetName = (ppResult.metadata.assetName as string) ?? `SpriteSheet_${job.prompt.slice(0, 20)}`;
         const entityId = job.targetEntityId ?? job.entityId;
         const shouldPlace = !!entityId && job.autoPlace !== false;
+        const imgDims = await getImageDimensions(blob);
+        requireItsProject();
 
         // A sheet aimed at a 2D sprite goes to the sprite's own slot (#10399).
         // It is still not cut into frames: the sheet names its texture by
@@ -727,7 +752,6 @@ export function useGenerationPolling() {
           : { autoPlaced: false };
 
         // Slice the sprite sheet into individual frames
-        const imgDims = await getImageDimensions(blob);
         const grid = detectGridDimensions(imgDims.width, imgDims.height);
         const frames = sliceSheet(imgDims.width, imgDims.height, grid.rows, grid.columns);
         const sheetData = buildSpriteSheetData(
@@ -763,6 +787,7 @@ export function useGenerationPolling() {
 
         const blob = await downloadBinary(data.resultUrl);
         const base64 = await blobToTextureDataUrl(blob);
+        requireItsProject();
 
         const assetName = (ppResult.metadata.assetName as string) ?? `Sprite_${job.prompt.slice(0, 20)}`;
         const entityId = job.targetEntityId ?? job.entityId;
@@ -1046,6 +1071,7 @@ export function useGenerationPolling() {
             return;
           }
           const dbJob = (await res.json()) as DurableJobRow;
+          if (!isJobOfProject(job, useEditorStore.getState().projectId)) return;
           const settled = await settleFromDurableRow(id, type, jobId, dbJob);
           updateJob(id, { needsCompletionSync: false });
           // Back to waiting: another project was opened during the download. Marked as imported,

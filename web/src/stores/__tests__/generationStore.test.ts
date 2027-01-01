@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { toast } from 'sonner';
 import { captureException } from '@/lib/monitoring/sentry-client';
 vi.mock('sonner', () => ({ toast: { warning: vi.fn() } }));
+import { useEditorStore } from '@/stores/editorStore';
 import { useGenerationStore, type GenerationJob } from '../generationStore';
 
 // Mock Sentry client so captureException calls are trackable in tests
@@ -81,7 +82,7 @@ describe('generationStore', () => {
       addJob(mockJob);
 
       const state = useGenerationStore.getState();
-      expect(state.jobs['client-123']).toEqual(mockJob);
+      expect(state.jobs['client-123']).toEqual({ ...mockJob, projectId: null });
     });
 
     it('should add multiple jobs', () => {
@@ -95,8 +96,8 @@ describe('generationStore', () => {
 
       const state = useGenerationStore.getState();
       expect(Object.keys(state.jobs)).toHaveLength(2);
-      expect(state.jobs.job1).toEqual(job1);
-      expect(state.jobs.job2).toEqual(job2);
+      expect(state.jobs.job1).toEqual({ ...job1, projectId: null });
+      expect(state.jobs.job2).toEqual({ ...job2, projectId: null });
     });
 
     it('should overwrite existing job with same id', () => {
@@ -224,7 +225,7 @@ describe('generationStore', () => {
 
       const state = useGenerationStore.getState();
       expect(state.jobs.job1).toBeUndefined();
-      expect(state.jobs.job2).toEqual(job2);
+      expect(state.jobs.job2).toEqual({ ...job2, projectId: null });
     });
 
     it('should handle removing nonexistent job', () => {
@@ -238,6 +239,21 @@ describe('generationStore', () => {
   });
 
   describe('clearCompleted', () => {
+    it('does not erase another project or an unreflected completed job', () => {
+      const oldId = useEditorStore.getState().projectId;
+      useEditorStore.setState({ projectId: 'A' });
+      useGenerationStore.setState({ jobs: {
+        a: { ...mockJob, id: 'a', status: 'completed', projectId: 'A' },
+        b: { ...mockJob, id: 'b', status: 'completed', projectId: 'B' },
+        c: { ...mockJob, id: 'c', status: 'completed', projectId: 'A', needsCompletionSync: true },
+      } });
+      try {
+        useGenerationStore.getState().clearCompleted();
+        expect(Object.keys(useGenerationStore.getState().jobs)).toEqual(['b', 'c']);
+      } finally {
+        useEditorStore.setState({ projectId: oldId });
+      }
+    });
     it('should remove completed jobs', () => {
       const { addJob, clearCompleted } = useGenerationStore.getState();
 
@@ -394,7 +410,7 @@ describe('generationStore', () => {
         );
         expect(postCalls).toHaveLength(1);
         const body = JSON.parse((postCalls[0][1] as RequestInit).body as string);
-        expect(body.parameters).toEqual({});
+        expect(body.parameters).toEqual({ projectId: null });
       });
     });
 

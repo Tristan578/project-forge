@@ -9,6 +9,7 @@
 import { create } from 'zustand';
 import { toast } from 'sonner';
 import { useEditorStore } from './editorStore';
+import { isJobOfProject } from '@/lib/generation/jobProject';
 import { useGenerationHistoryStore } from './generationHistoryStore';
 import { trackEvent, AnalyticsEvent } from '@/lib/analytics/posthog';
 import { trackAIAssetGenerated } from '@/lib/analytics/events';
@@ -41,7 +42,7 @@ export interface GenerationJob {
   needsCompletionSync?: boolean;
   metadata?: Record<string, unknown> | undefined;  // Type-specific data
   dbId?: string | undefined;             // Database record ID (for syncing)
-  projectId?: string | undefined;        // The project that was open when the job was started
+  projectId?: string | null | undefined;        // The project that was open when the job was started
   autoPlace?: boolean | undefined;       // Auto-import and attach to entity on completion
   targetEntityId?: string | undefined;   // Entity to attach result to (e.g. place model as child, assign texture)
   materialSlot?: string | undefined;     // Material texture slot for texture generation (e.g. 'base_color', 'normal_map')
@@ -84,7 +85,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   },
 
   addJob: (job) => {
-    const projectId = useEditorStore.getState().projectId ?? undefined;
+    const projectId = job.projectId === undefined ? useEditorStore.getState().projectId ?? null : job.projectId;
     set((state) => ({
       jobs: { ...state.jobs, [job.id]: { ...job, projectId } },
     }));
@@ -226,7 +227,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     set((state) => {
       const newJobs: Record<string, GenerationJob> = {};
       for (const [id, job] of Object.entries(state.jobs)) {
-        if (job.status !== 'completed' && job.status !== 'failed') {
+        if (!isJobOfProject(job, useEditorStore.getState().projectId) || job.needsCompletionSync === true || (job.status !== 'completed' && job.status !== 'failed')) {
           newJobs[id] = job;
         }
       }
@@ -306,7 +307,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             typeof params['targetEntityId'] === 'string' ? params['targetEntityId'] : undefined,
           materialSlot:
             typeof params['materialSlot'] === 'string' ? params['materialSlot'] : undefined,
-          projectId: typeof params['projectId'] === 'string' ? params['projectId'] : undefined,
+          projectId: typeof params['projectId'] === 'string' || params['projectId'] === null ? params['projectId'] : undefined,
           durable: params['durable'] === true,
           ...(needsCompletionSync && { needsCompletionSync: true }),
         };

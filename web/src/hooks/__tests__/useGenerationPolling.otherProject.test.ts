@@ -9,6 +9,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { setCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 import { useGenerationStore } from '@/stores/generationStore';
 import { useGenerationPolling } from '../useGenerationPolling';
+import { generationHandlers } from '@/lib/chat/handlers/generationHandlers';
 
 const SKY = 'https://cdn.example.com/sky.png';
 const engine = vi.fn();
@@ -115,6 +116,69 @@ describe('a generation of a project that is no longer open', () => {
     await open('project-a');
     await vi.waitFor(() => expect(skies()).toHaveLength(1));
     expect(imported()).not.toEqual([]);
+  });
+
+  it('does not start a second poll while the original project status read remains in flight', async () => {
+    let deliver!: () => void;
+    server.mockImplementation((url) => url.includes('/status') && calls('/status').length === 1
+      ? new Promise((resolve) => { deliver = () => resolve(answer(url)); })
+      : answer(url));
+    renderHook(() => useGenerationPolling());
+    await startSky();
+    await vi.waitFor(() => expect(calls('/status')).toHaveLength(1));
+    await open('project-b');
+    await open('project-a');
+    expect(calls('/status')).toHaveLength(1);
+    expect(skies()).toEqual([]);
+    await act(async () => { deliver(); await vi.advanceTimersByTimeAsync(0); });
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(theJob()?.status).toBe('completed');
+  });
+
+  it('retains the AI request owner if the provider POST answers in another project', async () => {
+    let deliver!: () => void;
+    server.mockImplementation((url) => url === '/api/generate/skybox'
+      ? new Promise((resolve) => { deliver = () => resolve(Response.json({ jobId: 'sky-1', provider: 'meshy', usageId: 'use-1' })); })
+      : answer(url));
+    const pending = generationHandlers.generate_skybox({ prompt: 'two moons' }, { store: useEditorStore.getState(), dispatchCommand: engine });
+    await vi.waitFor(() => expect(calls('/api/generate/skybox')).toHaveLength(1));
+    await open('project-b');
+    await act(async () => { deliver(); await pending; await vi.advanceTimersByTimeAsync(0); });
+    expect(theJob()?.projectId).toBe('project-a');
+    expect(JSON.parse(calls('/api/jobs')[0]![1]!).parameters.projectId).toBe('project-a');
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(skies()).toEqual([]);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    await open('project-a');
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(theJob()?.status).toBe('completed');
+  });
+
+  it('checks ownership again after the download while the binary conversion is pending', async () => {
+    let deliver!: () => void;
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementationOnce(function (this: FileReader) {
+      deliver = () => {
+        Object.defineProperty(this, 'result', { value: 'data:image/png;base64,c2t5' });
+        this.dispatchEvent(new ProgressEvent('loadend'));
+      };
+    });
+    try {
+      renderHook(() => useGenerationPolling());
+      await startSky();
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+      await open('project-b');
+      await act(async () => { deliver(); await vi.advanceTimersByTimeAsync(0); });
+      await vi.waitFor(() => expect(theJob()?.status).toBe('pending'));
+      expect(skies()).toEqual([]);
+      expect(calls('/api/generate/refund')).toEqual([]);
+      expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).imported === true)).toEqual([]);
+      await open('project-a');
+      await vi.waitFor(() => expect(skies()).toHaveLength(1));
+      expect(theJob()?.status).toBe('completed');
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('remembers its project over a reload', async () => {
