@@ -60,7 +60,7 @@ export type PhysicsRole = Exclude<EntityRole, 'decoration'> | 'geometry';
 /**
  * The subset of `PhysicsData` the enablement step sets.
  *
- * Deliberately small. `toggle_physics` inserts `PhysicsData::default()`, so every
+ * Deliberately small. `toggle_physics` inserts `PhysicsData::for_object()`, so every
  * field left out here keeps the engine's own default — one copy of the number
  * rather than two that can drift. Mass/friction/restitution/gravity are the
  * `physics_profile` step's business and it runs after this one.

@@ -114,6 +114,30 @@ describe('TilemapInspector', () => {
     expect(screen.getByText('Map Size (tiles)')).toBeInTheDocument();
   });
 
+  it('resizes the map when the field is left, with every tile and shape in its cell', () => {
+    const layer = { name: 'Ground', visible: true, opacity: 1, isCollision: true, tiles: [1, 2, 3, 4], collisionShapes: ['none', 'none', 'full', 'none'] };
+    setupStore({ tilemapData: { ...baseTilemapData, mapSize: [2, 2], layers: [layer] } });
+    render(<TilemapInspector />);
+    const width = screen.getByRole('spinbutton', { name: 'Map width' });
+    fireEvent.change(width, { target: { value: '3' } });
+    expect(mockSetTilemapData).not.toHaveBeenCalled();
+    fireEvent.blur(width);
+    expect(mockSetTilemapData).toHaveBeenCalledExactlyOnceWith('entity-1', expect.objectContaining({
+      mapSize: [3, 2],
+      layers: [{ ...layer, tiles: [1, 2, null, 3, 4, null], collisionShapes: ['none', 'none', 'none', 'full', 'none', 'none'] }],
+    }));
+  });
+
+  it.each(['', '0', '1.5', '1001'])('puts the size back when it is left as %j', (value) => {
+    setupStore({ tilemapData: baseTilemapData });
+    render(<TilemapInspector />);
+    const height = screen.getByRole('spinbutton', { name: 'Map height' }) as HTMLInputElement;
+    fireEvent.change(height, { target: { value } });
+    fireEvent.blur(height);
+    expect(mockSetTilemapData).not.toHaveBeenCalled();
+    expect(height.value).toBe(String(baseTilemapData.mapSize[1]));
+  });
+
   it('renders tileset select with None option', () => {
     setupStore({ tilemapData: baseTilemapData });
     render(<TilemapInspector />);

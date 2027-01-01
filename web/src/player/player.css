@@ -1,0 +1,32 @@
+/* The colours of components/play/GamePlayer.tsx. The player loads nothing from our site. */
+html, body { height: 100%; margin: 0; overflow: hidden; background: #09090b; color: #a1a1aa; }
+body { font: 14px/1.4 system-ui, sans-serif; }
+canvas { display: block; width: 100%; height: 100%; outline: none; }
+[hidden] { display: none !important; }
+.overlay {
+  position: absolute; inset: 0; width: 100%; border: 0; padding: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  background: rgb(9 9 11 / 80%); color: inherit; font: inherit;
+}
+button.overlay { cursor: pointer; }
+button.overlay:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+#busy { background: #09090b; }
+#hud { position: absolute; inset: 0; pointer-events: none; }
+#hud > div { position: absolute; color: #fff; font-family: monospace; font-weight: bold; text-shadow: 1px 1px 2px rgb(0 0 0 / 80%); }
+#won { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+#won:has(#win:not(:empty)) { padding: 24px 40px; border-radius: 16px; background: rgb(24 24 27 / 85%); }
+#win { margin: 0; color: #d8b4fe; font-size: 36px; font-weight: 800; white-space: nowrap; }
+#win-again { pointer-events: auto; }
+#no-scripts { position: absolute; left: 8px; right: 8px; bottom: 8px; margin: 0 auto; width: fit-content; padding: 4px 12px; border-radius: 6px; background: rgb(24 24 27 / 85%); color: #e4e4e7; font-size: 12px; text-align: center; pointer-events: none; }
+#stopped { background: #09090b; color: #e4e4e7; padding: 16px; box-sizing: border-box; text-align: center; }
+.again { min-height: 44px; padding: 0 16px; border: 1px solid #71717a; border-radius: 6px; background: #27272a; color: #fff; font: inherit; cursor: pointer; }
+.again:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#status { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.play { width: 64px; height: 64px; border: 2px solid #71717a; border-radius: 50%; display: grid; place-items: center; }
+.play::before {
+  content: ''; margin-left: 4px; border-style: solid; border-width: 8px 0 8px 12px;
+  border-color: transparent transparent transparent #fff;
+}
+.spinner { width: 32px; height: 32px; border: 3px solid #3f3f46; border-top-color: #a1a1aa; border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }

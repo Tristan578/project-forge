@@ -173,7 +173,7 @@ export class EditorPage {
 
   /** Navigate to /dev without waiting for WASM (for @ui tests in CI) */
   async loadPage() {
-    // Suppress onboarding overlays, PerformanceProfiler, and engine loading
+    // Suppress onboarding overlays, the cookie notice, and engine loading
     await this.page.addInitScript(() => {
       localStorage.setItem('forge-welcomed', '1');
       localStorage.setItem('forge-mobile-dismissed', '1');
@@ -184,11 +184,11 @@ export class EditorPage {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__SKIP_ENGINE = true;
 
-      // Inject CSS to hide PerformanceProfiler overlay and InitOverlay
+      // Inject CSS to hide the cookie notice and InitOverlay
       const style = document.createElement('style');
       style.setAttribute('data-e2e', 'suppress-overlays');
       style.textContent = [
-        // Hide PerformanceProfiler (fixed bottom-left z-50)
+        // Hide the cookie notice (fixed bottom-left z-50)
         '.fixed.bottom-4.left-4.z-50 { display: none !important; }',
         // Hide InitOverlay (absolute full-screen z-50 with bg-zinc-950/95)
         // Using attribute selector since Tailwind's / in class names needs escaping

@@ -130,6 +130,16 @@ ls_report() {
 }
 readonly -f ls_report
 
+# The same report plus the dependency tree npm prints beside it, given as JSON in
+# $2. A nested override is judged by where in that tree the broken range is.
+ls_report_tree() {
+  local repo="$1" tree="$2"; shift 2
+  jq -nc --argjson tree "$tree" '{name: "root", version: "0.0.0", problems: $ARGS.positional, dependencies: $tree}' --args "$@" > "$repo/.ls-report.json"
+  echo 'cat .ls-report.json'
+}
+readonly -f ls_report_tree
+SHARP_UNDER_NEXT='{"next": {"dependencies": {"sharp": {"version": "0.35.3", "invalid": "\"^0.34.0\" from node_modules/next"}}}}'
+
 # Run the gate inside $repo with a given regenerate stub; echo "<exit>|<output>".
 # $3 stubs the stage-1 consistency command and defaults to a problem-free `npm
 # ls --json` report (healthy lockfile) so the stage-2 cases below stay focused
@@ -294,7 +304,7 @@ rm -rf "$repo"
 # override-forced packages. Mutation-provable: key the gate on npm's exit code
 # and this case goes red.
 repo="$(make_repo '{"postcss": ">=8.5.18", "next": {"sharp": "^0.35.0"}}')"
-stub="$(ls_report "$repo" \
+stub="$(ls_report_tree "$repo" "$SHARP_UNDER_NEXT" \
   'invalid: postcss@8.5.23 /r/node_modules/postcss' \
   'invalid: sharp@0.35.3 /r/node_modules/sharp')"
 res="$(run_gate "$repo" "true" "$stub")"
@@ -308,7 +318,7 @@ rm -rf "$repo"
 # would blind the gate to genuine drift on `next` itself. Assert the parent is
 # still reportable while the child is excluded.
 repo="$(make_repo '{"next": {"sharp": "^0.35.0"}}')"
-stub="$(ls_report "$repo" \
+stub="$(ls_report_tree "$repo" "$SHARP_UNDER_NEXT" \
   'invalid: sharp@0.35.3 /r/node_modules/sharp' \
   'invalid: next@16.0.1 /r/node_modules/next')"
 res="$(run_gate "$repo" "true" "$stub")"
@@ -316,6 +326,37 @@ rc="${res%%|*}"; out="${res#*|}"
 if [ "$rc" = "1" ]; then pass "nested override does not exempt its PARENT package (exit 1)"; else fail "nested override key exempted the parent too (got $rc) — real drift on 'next' would be invisible"; fi
 if grep -q 'next@16.0.1' <<<"$out"; then pass "the parent's offending edge is reported"; else fail "parent edge not reported"; fi
 if grep -q 'sharp@0.35.3' <<<"$out"; then fail "nested-override child 'sharp' was reported as drift"; else pass "nested-override child is excluded"; fi
+rm -rf "$repo"
+
+# The exemption covers ranges declared below `next` and no others. Exempting the
+# name everywhere let a relock leave another package's `minimatch` range broken.
+# npm repeats the same `invalid` text at every use of the shared copy, so `next`
+# using it too must not hide who declared the range.
+nested_case() {
+  local name="$1" want="$2" tree="$3" repo res rc
+  repo="$(make_repo '{"next": {"sharp": "^0.35.0"}}')"
+  res="$(run_gate "$repo" "true" "$(ls_report_tree "$repo" "$tree" 'invalid: sharp@0.35.3 /r/node_modules/sharp')")"
+  rc="${res%%|*}"
+  if [ "$rc" = "$want" ]; then pass "$name (exit $want)"; else fail "$name: expected exit $want, got $rc"; fi
+  rm -rf "$repo"
+}
+readonly -f nested_case
+nested_case "a range declared deeper below the override's parent is excluded" 0 \
+  '{"next": {"dependencies": {"img": {"dependencies": {"sharp": {"invalid": "\"^0.34.0\" from node_modules/img"}}}}}}'
+nested_case "the same child broken for an unrelated parent is reported" 1 \
+  '{"other": {"dependencies": {"sharp": {"invalid": "\"^1.0.0\" from node_modules/other"}}}, "next": {"dependencies": {"sharp": {"invalid": "\"^1.0.0\" from node_modules/other"}}}}'
+nested_case "broken for both parents is reported" 1 \
+  '{"other": {"dependencies": {"sharp": {"invalid": "\"^1.0.0\" from node_modules/other, \"^0.34.0\" from node_modules/next"}}}, "next": {"dependencies": {"sharp": {"invalid": "\"^1.0.0\" from node_modules/other, \"^0.34.0\" from node_modules/next"}}}}'
+nested_case "a problem npm gives no location for is reported" 1 '{}'
+
+# A nested override forces a version. It never excuses a copy that is not there.
+repo="$(make_repo '{"next": {"sharp": "^0.35.0"}}')"
+stub="$(ls_report_tree "$repo" "$SHARP_UNDER_NEXT" \
+  'invalid: sharp@0.35.3 /r/node_modules/sharp' \
+  'missing: sharp@^1.0.0, required by other@1.0.0')"
+res="$(run_gate "$repo" "true" "$stub")"
+rc="${res%%|*}"; out="${res#*|}"
+if [ "$rc" = "1" ] && grep -q 'missing: sharp' <<<"$out"; then pass "a missing copy is reported beside an excused range"; else fail "a missing copy was excused by a nested override (got $rc)"; fi
 rm -rf "$repo"
 
 # --- 8d. Fail CLOSED on unusable output, and on an unparseable problem -------

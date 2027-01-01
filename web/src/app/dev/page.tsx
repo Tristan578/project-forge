@@ -4,6 +4,8 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { e2eHooksEnabled } from '@/lib/e2e/testHooks';
+import { openLocalSet } from '@/lib/scenes/projectSet';
+import { useEditorStore } from '@/stores/editorStore';
 
 const EditorLayout = dynamic(
   () => import('@/components/editor/EditorLayout').then((m) => m.EditorLayout),
@@ -32,7 +34,11 @@ export default function DevEditorPage() {
   useEffect(() => {
     if (!e2eHooksEnabled()) {
       router.replace('/sign-in');
+      return;
     }
+    // The last project can still be open, when this page was reached from it.
+    useEditorStore.getState().setProjectId(null);
+    openLocalSet(useEditorStore.getState().setScenes);
   }, [router]);
 
   if (!e2eHooksEnabled()) {

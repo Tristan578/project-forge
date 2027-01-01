@@ -65,12 +65,13 @@ export const metadata: Metadata = {
   },
 };
 
-// Static JSON-LD: combined SoftwareApplication + Organization schema (safe constant — no user input).
+// Static JSON-LD: separate SoftwareApplication and Organization schemas (no user input).
 // Pricing/Offer markup intentionally lives in `/pricing` only — emitting offers here too would
 // give crawlers two AggregateOffer blocks for the same product and they'd disagree the moment a
 // tier was renamed or repriced. Site-wide layout owns brand metadata; pricing page owns pricing.
-// One object per <script>: Safari's injected page script reads `parsed["@context"]`
-// and throws on a top-level array.
+// One object per <script>: the reported Safari page script reads `parsed["@context"]`
+// and throws on a top-level array. Escape '<' before HTML embedding so even a
+// malformed build-time SITE_URL cannot terminate the data-script element.
 const appJsonLdString = JSON.stringify({
   "@context": "https://schema.org",
   "@type": ["WebApplication", "SoftwareApplication"],
@@ -89,7 +90,7 @@ const appJsonLdString = JSON.stringify({
     "Real-time physics simulation (Rapier)",
     "AI asset generation (3D models, textures, audio, music)",
   ],
-});
+}).replace(/</g, "\\u003c");
 
 const orgJsonLdString = JSON.stringify({
   "@context": "https://schema.org",
@@ -98,7 +99,7 @@ const orgJsonLdString = JSON.stringify({
   url: SITE_URL,
   logo: `${SITE_URL}/favicon.ico`,
   description: "AI-Powered Game Creation Platform — build 2D and 3D games in your browser with natural language and a visual editor.",
-});
+}).replace(/</g, "\\u003c");
 
 export default function RootLayout({
   children,
@@ -113,8 +114,8 @@ export default function RootLayout({
       {/* JSON-LD structured data injected here; search engines read it from
           body per Schema.org and Google guidelines. Manual <head> tags are
           not permitted in Next.js App Router layouts (metadata export manages
-          all head injection). The JSON-LD strings are JSON.stringify of static
-          constants — no user input, no XSS risk. */}
+          all head injection). The JSON-LD strings are serialized static
+          constants with literal '<' escaped to preserve the script boundary. */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: appJsonLdString }}

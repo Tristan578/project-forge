@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { useDialogLayer } from '@spawnforge/ui';
 import { Gamepad2, Zap, Crosshair, Puzzle, Compass, X, AlertTriangle, Loader2 } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
 import { trackEvent, AnalyticsEvent } from '@/lib/analytics/posthog';
@@ -51,9 +52,11 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
   }, [isOpen]);
 
   // Escape to close + focus trap
+  const takesKey = useDialogLayer(isOpen);
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
@@ -77,7 +80,7 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, takesKey]);
 
   // Auto-focus dialog on open
   useEffect(() => {

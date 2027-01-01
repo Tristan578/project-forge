@@ -86,12 +86,12 @@ describe('Celebration', () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
-  it('has role="dialog" and aria-modal="true"', () => {
+  it('is a dialog, but not a modal one, because the editor behind it stays usable', () => {
     const onDismiss = vi.fn();
     render(<Celebration title="Milestone" message="Great work." onDismiss={onDismiss} />);
 
     const dialog = screen.getByRole('dialog');
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-modal')).toBeNull();
   });
 
   it('has aria-label matching the title', () => {

@@ -20,7 +20,8 @@
  *   have NO optional fields. The store type is one flat struct with everything
  *   after `textureId` optional, so a sprite attachment missing `offset` — or any
  *   mesh attachment, since the store shape has no `weights` field to carry —
- *   refuses the whole skeleton.
+ *   refuses the whole skeleton. Its `texture_id` is also the one snake_case name in
+ *   the tree: `rename_all` on an enum renames the variants, not their fields.
  *
  * Numbers are clamped to a finite fallback rather than dropped. A non-finite
  * value is a real defect upstream, but `NaN` survives the JS→Rust conversion as a
@@ -79,14 +80,14 @@ export interface WireVertexWeights2d {
 export type WireAttachment2d =
   | {
       type: 'sprite';
-      textureId: string;
+      texture_id: string;
       offset: [number, number];
       rotation: number;
       scale: [number, number];
     }
   | {
       type: 'mesh';
-      textureId: string;
+      texture_id: string;
       vertices: [number, number][];
       uvs: [number, number][];
       triangles: number[];
@@ -145,6 +146,7 @@ export interface SourceBone2d {
   name?: string;
   parentBone?: string | null;
   localPosition?: readonly number[];
+  localZ?: number | undefined;
   localRotation?: number;
   localScale?: readonly number[];
   length?: number;
@@ -166,7 +168,10 @@ export interface SourceSkin2d {
 
 export interface SourceAttachment2d {
   type?: string;
-  textureId?: string;
+  /** The store's spelling. */
+  textureId?: string | undefined;
+  /** The engine's spelling, in its events and in scene files. */
+  texture_id?: string | undefined;
   offset?: readonly number[] | undefined;
   rotation?: number | undefined;
   scale?: readonly number[] | undefined;
@@ -262,9 +267,14 @@ function vec2(source: readonly number[] | undefined, fallback: number): [number,
 }
 
 /** The 2D→3D widening. A missing Z is 0, never absent. */
-function position3(source: readonly number[] | undefined): [number, number, number] {
-  const [x, y, z] = vec(source, 3, 0);
-  return [x, y, z];
+function position3(source: readonly number[] | undefined, localZ: number | undefined): [number, number, number] {
+  const [x, y] = vec(source, 2, 0);
+  return [x, y, finite(source?.[2], finite(localZ, 0))];
+}
+
+/** The texture under either spelling. */
+function textureIdOf(attachment: SourceAttachment2d): string {
+  return text(attachment.textureId, text(attachment.texture_id, ''));
 }
 
 function color4(source: readonly number[] | undefined): [number, number, number, number] {
@@ -276,7 +286,7 @@ function wireBone(bone: SourceBone2d, index: number): WireBone2d {
   return {
     name: text(bone.name, `bone_${index}`),
     parentBone: typeof bone.parentBone === 'string' ? bone.parentBone : null,
-    localPosition: position3(bone.localPosition),
+    localPosition: position3(bone.localPosition, bone.localZ),
     localRotation: finite(bone.localRotation, 0),
     localScale: vec2(bone.localScale, 1),
     length: finite(bone.length, DEFAULT_BONE_LENGTH),
@@ -404,12 +414,12 @@ function wireAttachment(
   label: string,
   report: (message: string) => void,
 ): WireAttachment2d | null {
-  const textureId = text(attachment.textureId, '');
+  const texture_id = textureIdOf(attachment);
 
   if (attachment.type === 'sprite') {
     return {
       type: 'sprite',
-      textureId,
+      texture_id,
       offset: vec2(attachment.offset, 0),
       rotation: finite(attachment.rotation, 0),
       scale: vec2(attachment.scale, 1),
@@ -424,7 +434,7 @@ function wireAttachment(
     }
     return {
       type: 'mesh',
-      textureId,
+      texture_id,
       vertices,
       uvs: wireVec2List(attachment.uvs),
       // Out-of-range indices reach `Mesh::insert_indices` and cost the WebGPU
@@ -724,13 +734,14 @@ export function parseSkeletonWire2d(source: unknown): StoreSkeletonData2d | null
   const bones: StoreBone2d[] = [];
   for (let i = 0; i < (wire.bones?.length ?? 0); i += 1) {
     const bone = wire.bones?.[i] ?? {};
-    // The engine's 3-tuple narrows back to the 2D pair the store declares. Z is
-    // round-trip fidelity for 3D rigs and has no browser-side reader.
-    const [x, y] = vec(bone.localPosition, 2, 0);
+    // The engine's 3-tuple narrows back to the 2D pair the store declares. Z has no
+    // browser-side reader and is kept beside it, for the edit that sends the rig back.
+    const [x, y, z] = position3(bone.localPosition, bone.localZ);
     bones.push({
       name: text(bone.name, `bone_${i}`),
       parentBone: typeof bone.parentBone === 'string' ? bone.parentBone : null,
       localPosition: [x, y],
+      ...(z !== 0 ? { localZ: z } : {}),
       localRotation: finite(bone.localRotation, 0),
       localScale: vec2(bone.localScale, 1),
       length: finite(bone.length, DEFAULT_BONE_LENGTH),
@@ -808,7 +819,7 @@ export function parseSkeletonWire2d(source: unknown): StoreSkeletonData2d | null
  * bone) is normalized the same way the outbound builder normalizes it.
  */
 function parseAttachmentWire2d(attachment: SourceAttachment2d): StoreAttachment2d | null {
-  const textureId = text(attachment.textureId, '');
+  const textureId = textureIdOf(attachment);
 
   if (attachment.type === 'sprite') {
     return {

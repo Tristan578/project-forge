@@ -4,7 +4,7 @@ import * as schema from '../schema';
 
 const EXPECTED_TABLE_NAMES = [
   'users', 'apiKeys', 'providerKeys', 'tokenUsage', 'tokenPurchases',
-  'projects', 'tokenConfig', 'tierConfig', 'costLog', 'creditTransactions',
+  'projects', 'projectScenes', 'tokenConfig', 'tierConfig', 'costLog', 'creditTransactions',
   'publishedGames', 'gameReports', 'gameRatings', 'gameComments', 'gameLikes', 'userFollows',
   'gameTags', 'gameForks', 'featuredGames', 'marketplaceAssets',
   'assetPurchases', 'assetReviews', 'sellerProfiles', 'feedback', 'generationJobs',

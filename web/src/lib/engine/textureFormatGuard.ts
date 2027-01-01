@@ -22,6 +22,8 @@
  * Kept free of any `@/stores` or `@/hooks` value-import: the slices import it.
  */
 
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
+
 /** Canonical MIME types the engine decodes; mirrors `ALLOWED_TEXTURE_MIME_TYPES`. */
 export const ALLOWED_TEXTURE_MIME_TYPES = ['image/png', 'image/jpeg'] as const;
 
@@ -229,20 +231,6 @@ export function replaceDataUrlType(dataUrl: string, mimeType: string): string {
   const [, ...params] = dataUrl.slice(5, comma).split(';');
   const rest = params.length > 0 ? `;${params.join(';')}` : '';
   return `data:${mimeType}${rest}${dataUrl.slice(comma)}`;
-}
-
-/** The longest file name shown in a refusal toast before it is cut. */
-const MAX_DISPLAY_NAME = 60;
-
-/**
- * `name` cut to `MAX_DISPLAY_NAME` characters with an ellipsis, so a long
- * file name cannot swamp a toast. The ONE bound for every sentence that
- * embeds a file name - the slice's refusal and the three below - so they
- * cannot drift apart; a name under the limit is returned as is.
- */
-export function boundDisplayName(name: string): string {
-  const chars = [...name];
-  return chars.length > MAX_DISPLAY_NAME ? `${chars.slice(0, MAX_DISPLAY_NAME).join('')}…` : name;
 }
 
 /**

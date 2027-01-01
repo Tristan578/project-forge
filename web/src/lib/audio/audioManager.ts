@@ -43,7 +43,16 @@ interface BusState {
   soloed: boolean;
   effectiveMuted: boolean;
   effects: EffectInstance[];
+  /** The definitions that `effects` was built from. */
+  effectsKey?: string;
   duckGainNode: GainNode;
+}
+
+/** Equal for equal effects, also when the engine sends the parameters in another order. */
+function effectsKey(defs: Array<{ effectType: string; params: Record<string, number>; enabled: boolean }>): string {
+  return JSON.stringify(defs.map(({ effectType, params, enabled }) => [
+    effectType, enabled, Object.entries(params).map(([name, value]) => [name, Math.fround(value)]).sort(),
+  ]));
 }
 
 interface DuckingRule {
@@ -110,7 +119,8 @@ class AudioManager {
   private buffers: Map<string, AudioBuffer> = new Map();
   private buses: Map<string, BusState> = new Map();
   private irBuffers: Map<number, AudioBuffer> = new Map();
-  private oneShotInstances: Map<string, { source: AudioBufferSourceNode; gainNode: GainNode }> = new Map();
+  /** `output` is the last node before the bus. */
+  private oneShotInstances: Map<string, { source: AudioBufferSourceNode; gainNode: GainNode; output: AudioNode; bus: string }> = new Map();
   private oneShotCount = 0;
   private duckingRules: DuckingRule[] = [];
   private activeDuckTriggers: Map<string, number> = new Map();
@@ -336,8 +346,7 @@ class AudioManager {
     source.playbackRate.value = instance.pitch;
 
     // Route through bus
-    const busName = instance.bus ?? 'sfx';
-    const bus = this.buses.get(busName) ?? this.buses.get('sfx')!;
+    const bus = this.busFor(instance.bus);
 
     // Connect: source → gain → panner (if spatial) → [occlusionFilter] → busGainNode
     const occlusionFilter = this.occlusionFilters.get(instance.entityId);
@@ -373,7 +382,7 @@ class AudioManager {
       };
     }
 
-    this.checkDuckingOnPlay(busName);
+    this.checkDuckingOnPlay(instance.bus);
   }
 
   /**
@@ -822,12 +831,10 @@ class AudioManager {
       pannerNode.positionZ.value = clampFinite(options.position[2], -Infinity, Infinity, 0);
     }
     const busName = options?.bus ?? 'sfx';
-    const bus = this.buses.get(busName) ?? this.buses.get('sfx')!;
-    if (pannerNode) {
-      source.connect(gainNode).connect(pannerNode).connect(bus.gainNode);
-    } else {
-      source.connect(gainNode).connect(bus.gainNode);
-    }
+    source.connect(gainNode);
+    if (pannerNode) gainNode.connect(pannerNode);
+    const output = pannerNode ?? gainNode;
+    output.connect(this.busFor(busName).gainNode);
     source.onended = () => {
       source.disconnect();
       gainNode.disconnect();
@@ -835,7 +842,7 @@ class AudioManager {
       this.oneShotInstances.delete(id);
     };
     source.start();
-    this.oneShotInstances.set(id, { source, gainNode });
+    this.oneShotInstances.set(id, { source, gainNode, output, bus: busName });
     // Check ducking after one-shot plays
     this.checkDuckingOnPlay(busName);
     return id;
@@ -1019,29 +1026,38 @@ class AudioManager {
     if (masterBus) {
       gainNode.connect(duckGainNode).connect(masterBus.gainNode);
     }
+    // A bus with this name can have been deleted while its sounds went on elsewhere.
+    this.rerouteSoundsOf(name);
   }
 
   /**
-   * Delete an audio bus (reassign entities to 'sfx').
+   * The bus that a sound plays on. A scene can lack the bus that a sound names, and
+   * "sfx" too (a file, or an older save). "master" is always there.
+   */
+  private busFor(name: string | undefined): BusState {
+    return this.buses.get(name ?? 'sfx') ?? this.buses.get('sfx') ?? this.buses.get('master')!;
+  }
+
+  /** Move what is playing on `name` to the bus that this name leads to now. */
+  private rerouteSoundsOf(name: string): void {
+    for (const instance of this.instances.values()) {
+      if (instance.bus === name) this.rerouteInstance(instance);
+    }
+    for (const oneShot of this.oneShotInstances.values()) {
+      if (oneShot.bus !== name) continue;
+      oneShot.output.disconnect();
+      oneShot.output.connect(this.busFor(name).gainNode);
+    }
+  }
+
+  /**
+   * Delete an audio bus. Its sounds keep its name and play on {@link busFor}, so they
+   * come back to it if a bus with this name is made again.
    */
   deleteBus(name: string): void {
     if (name === 'master' || !this.buses.has(name)) return;
 
     const bus = this.buses.get(name)!;
-
-    // Reassign all entities using this bus to 'sfx'
-    for (const instance of this.instances.values()) {
-      if (instance.bus === name) {
-        instance.bus = 'sfx';
-        // If currently playing, need to reconnect
-        if (instance.isPlaying) {
-          const lastNode = instance.pannerNode ?? instance.gainNode;
-          lastNode.disconnect();
-          const sfxBus = this.buses.get('sfx')!;
-          lastNode.connect(sfxBus.gainNode);
-        }
-      }
-    }
 
     // Disconnect and remove bus
     bus.gainNode.disconnect();
@@ -1050,10 +1066,14 @@ class AudioManager {
       fx.outputNode.disconnect();
     }
     this.buses.delete(name);
+    this.rerouteSoundsOf(name);
   }
 
   /**
    * Apply full bus configuration from Rust (bulk sync).
+   *
+   * It comes for every step of a slider, so only what changed is touched: building
+   * the effects again interrupts the sound, and setting the gains ends a fade.
    */
   applyBusConfig(config: { buses: Array<{ name: string; volume: number; muted: boolean; soloed: boolean; effects: Array<{ effectType: string; params: Record<string, number>; enabled: boolean }> }> }): void {
     if (!this.ctx) {
@@ -1062,9 +1082,11 @@ class AudioManager {
 
     // Remove buses not in config (except default ones)
     const configNames = new Set(config.buses.map((b) => b.name));
+    let gainsChanged = false;
     for (const busName of this.buses.keys()) {
       if (!configNames.has(busName)) {
         this.deleteBus(busName);
+        gainsChanged = true;
       }
     }
 
@@ -1072,19 +1094,25 @@ class AudioManager {
     for (const busConfig of config.buses) {
       if (!this.buses.has(busConfig.name)) {
         this.createBus(busConfig.name, busConfig.volume);
+        gainsChanged = true;
       }
 
       const bus = this.buses.get(busConfig.name);
       if (bus) {
+        // The engine rounds a volume to an f32.
+        gainsChanged ||= Math.fround(bus.volume) !== Math.fround(busConfig.volume)
+          || bus.muted !== busConfig.muted
+          || bus.soloed !== busConfig.soloed;
         bus.volume = busConfig.volume;
         bus.muted = busConfig.muted;
         bus.soloed = busConfig.soloed;
-        // Apply effects
-        this.setBusEffects(busConfig.name, busConfig.effects);
+        if ((bus.effectsKey ?? '[]') !== effectsKey(busConfig.effects)) {
+          this.setBusEffects(busConfig.name, busConfig.effects);
+        }
       }
     }
 
-    this.recomputeEffectiveGains();
+    if (gainsChanged) this.recomputeEffectiveGains();
   }
 
   /**
@@ -1101,6 +1129,7 @@ class AudioManager {
     bus.effects = effectDefs
       .filter((def) => def.enabled)
       .map((def) => this.createEffectInstance(def));
+    bus.effectsKey = effectsKey(effectDefs);
 
     // Reconnect chain
     this.connectBusChain(bus);
@@ -1331,11 +1360,13 @@ class AudioManager {
   private reconnectInstance(entityId: string): void {
     const key = this.instanceKey(entityId);
     const instance = this.instances.get(key);
-    if (!instance || !instance.isPlaying || !instance.source) return;
+    if (instance) this.rerouteInstance(instance);
+  }
 
-    const busName = instance.bus ?? 'sfx';
-    const bus = this.buses.get(busName) ?? this.buses.get('sfx');
-    if (!bus) return;
+  private rerouteInstance(instance: AudioInstance): void {
+    if (!instance.isPlaying || !instance.source) return;
+    const { entityId } = instance;
+    const bus = this.busFor(instance.bus);
 
     // Disconnect existing chain from gain onward (including occlusion filter)
     instance.gainNode.disconnect();

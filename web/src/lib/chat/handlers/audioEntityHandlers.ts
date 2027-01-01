@@ -5,7 +5,14 @@
 
 import { z } from 'zod';
 import type { ToolHandler } from './types';
+import { PERMANENT_BUSES } from '@/stores/slices/audioSlice';
 import { ownEntry, zEntityId, parseArgs } from './types';
+
+const noSuchBus = (name: string) => ({ success: false as const, error: `There is no audio bus named "${name}".` });
+
+/** Stop puts the mixer back as it was before Play (#10615). */
+const lostOnStop = ({ engineMode }: { engineMode?: string }) =>
+  engineMode === 'play' || engineMode === 'paused' ? '. A game is running: Stop undoes this change.' : '';
 
 export const audioEntityHandlers: Record<string, ToolHandler> = {
   set_audio: async (args, { store }) => {
@@ -61,14 +68,20 @@ export const audioEntityHandlers: Record<string, ToolHandler> = {
   // that keeps answering.
 
   update_audio_bus: async (args, { store }) => {
-    const p = parseArgs(z.object({ busName: z.string().min(1) }), args);
+    const p = parseArgs(
+      z.object({
+        busName: z.string().min(1),
+        volume: z.number().optional(),
+        muted: z.boolean().optional(),
+        soloed: z.boolean().optional(),
+      }),
+      args,
+    );
     if (p.error) return p.error;
-    const update: Record<string, unknown> = {};
-    if (args.volume !== undefined) update.volume = args.volume;
-    if (args.muted !== undefined) update.muted = args.muted;
-    if (args.soloed !== undefined) update.soloed = args.soloed;
-    store.updateAudioBus(p.data.busName, update);
-    return { success: true, result: { message: `Updated bus: ${p.data.busName}` } };
+    const { busName, ...rest } = p.data;
+    const update = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined));
+    if (store.updateAudioBus(busName, update) === false) return noSuchBus(busName);
+    return { success: true, result: { message: `Updated bus: ${busName}${lostOnStop(store)}` } };
   },
 
   create_audio_bus: async (args, { store }) => {
@@ -77,15 +90,20 @@ export const audioEntityHandlers: Record<string, ToolHandler> = {
       args,
     );
     if (p.error) return p.error;
-    store.createAudioBus(p.data.name, p.data.volume ?? 1.0);
-    return { success: true, result: { message: `Created bus: ${p.data.name}` } };
+    if (store.createAudioBus(p.data.name, p.data.volume ?? 1.0) === false) {
+      return { success: false, error: `There is already a bus named "${p.data.name}".` };
+    }
+    return { success: true, result: { message: `Created bus: ${p.data.name}${lostOnStop(store)}` } };
   },
 
   delete_audio_bus: async (args, { store }) => {
     const p = parseArgs(z.object({ busName: z.string().min(1) }), args);
     if (p.error) return p.error;
-    store.deleteAudioBus(p.data.busName);
-    return { success: true, result: { message: `Deleted bus: ${p.data.busName}` } };
+    if (PERMANENT_BUSES.has(p.data.busName)) {
+      return { success: false, error: `The "${p.data.busName}" bus cannot be deleted: other sounds need it. Mute it instead.` };
+    }
+    if (store.deleteAudioBus(p.data.busName) === false) return noSuchBus(p.data.busName);
+    return { success: true, result: { message: `Deleted bus: ${p.data.busName}${lostOnStop(store)}` } };
   },
 
   get_audio_buses: async (_args, { store }) => {
@@ -110,10 +128,10 @@ export const audioEntityHandlers: Record<string, ToolHandler> = {
       args,
     );
     if (p.error) return p.error;
-    store.setBusEffects(p.data.busName, p.data.effects);
+    if (store.setBusEffects(p.data.busName, p.data.effects) === false) return noSuchBus(p.data.busName);
     return {
       success: true,
-      result: { message: `Set effects on bus: ${p.data.busName}`, effectCount: p.data.effects.length },
+      result: { message: `Set effects on bus: ${p.data.busName}${lostOnStop(store)}`, effectCount: p.data.effects.length },
     };
   },
 

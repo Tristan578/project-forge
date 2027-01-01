@@ -76,7 +76,7 @@ export function removeFailedRefund(jobId: string): void {
  *
  *  For each entry:
  *  - Calls POST /api/generate/refund with { usageId: jobId }
- *  - On success: removes from the queue
+ *  - On success, or 409 (the job did finish, nothing is due): removes from the queue
  *  - On failure: leaves the entry in the queue for the next session
  */
 export async function processFailedRefunds(): Promise<void> {
@@ -93,7 +93,7 @@ export async function processFailedRefunds(): Promise<void> {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ usageId: refund.jobId }),
           }).then((res) => {
-            if (!res.ok) {
+            if (!res.ok && res.status !== 409) {
               const err = new Error(`Refund failed: ${res.status}`);
               // Attach status for isRetryable filter
               (err as Error & { status: number }).status = res.status;

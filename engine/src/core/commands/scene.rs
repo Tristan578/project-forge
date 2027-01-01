@@ -10,11 +10,9 @@ use crate::core::pending::scene::{
     SceneExportRequest, SceneLoadRequest, GltfImportRequest, TextureLoadRequest, RemoveTextureRequest,
     PlaceAssetRequest, DeleteAssetRequest, AudioImportRequest,
 };
-use crate::core::pending::audio::{
-    queue_script_update_from_bridge, queue_script_removal_from_bridge,
-    ScriptUpdate, ScriptRemoval,
-};
+use crate::core::pending::audio::{queue_script_change_from_bridge, ScriptChange};
 use crate::core::pending_commands::QueryRequest;
+use crate::core::scripting::ScriptData;
 
 /// Dispatch scene and asset commands.
 pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::CommandResult> {
@@ -61,13 +59,13 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
 
 // ===== Handler Functions =====
 
-/// Maximum byte length of a caller-supplied scene-export correlation id.
+/// Maximum byte length of a caller-supplied correlation id.
 ///
 /// The id is copied into the queued request and echoed back on the event, so
 /// this is a storage bound on a string we hold — bytes, not grapheme count, is
 /// the right unit. 64 matches [`entity_factory::is_valid_override_id`]; the
 /// production caller passes a 36-byte `crypto.randomUUID()`.
-const MAX_EXPORT_REQUEST_ID_LEN: usize = 64;
+const MAX_REQUEST_ID_LEN: usize = 64;
 
 /// Extract and validate the optional `requestId` from an `export_scene` payload.
 ///
@@ -77,6 +75,11 @@ const MAX_EXPORT_REQUEST_ID_LEN: usize = 64;
 /// told otherwise waits on an event that will never carry its id, which is a
 /// worse failure than the miswiring it hides.
 fn parse_export_request_id(payload: &serde_json::Value) -> Result<Option<String>, String> {
+    parse_request_id(payload, "export_scene")
+}
+
+/// The `requestId` that `command` echoes back on the event that answers it.
+pub(super) fn parse_request_id(payload: &serde_json::Value, command: &str) -> Result<Option<String>, String> {
     let Some(value) = payload.get("requestId") else {
         return Ok(None);
     };
@@ -88,20 +91,20 @@ fn parse_export_request_id(payload: &serde_json::Value) -> Result<Option<String>
     }
     let id = value
         .as_str()
-        .ok_or("export_scene 'requestId' must be a string")?;
+        .ok_or_else(|| format!("{command} 'requestId' must be a string"))?;
     if id.is_empty() {
-        return Err("export_scene 'requestId' must not be empty".to_string());
+        return Err(format!("{command} 'requestId' must not be empty"));
     }
-    if id.len() > MAX_EXPORT_REQUEST_ID_LEN {
+    if id.len() > MAX_REQUEST_ID_LEN {
         return Err(format!(
-            "export_scene 'requestId' must be at most {MAX_EXPORT_REQUEST_ID_LEN} bytes"
+            "{command} 'requestId' must be at most {MAX_REQUEST_ID_LEN} bytes"
         ));
     }
     // Control characters would be echoed verbatim into the event payload and on
     // into any log line built from it — the same log-injection surface
     // `is_valid_override_id` closes for entity ids.
     if id.chars().any(|c| c.is_control()) {
-        return Err("export_scene 'requestId' must not contain control characters".to_string());
+        return Err(format!("{command} 'requestId' must not contain control characters"));
     }
     Ok(Some(id.to_string()))
 }
@@ -109,7 +112,8 @@ fn parse_export_request_id(payload: &serde_json::Value) -> Result<Option<String>
 /// Handle export_scene command — triggers scene serialization + event.
 fn handle_export_scene(payload: serde_json::Value) -> super::CommandResult {
     let request_id = parse_export_request_id(&payload)?;
-    if queue_scene_export_from_bridge(SceneExportRequest { request_id }) {
+    let editing = payload.get("editing").and_then(|value| value.as_bool()).unwrap_or(false);
+    if queue_scene_export_from_bridge(SceneExportRequest { request_id, editing }) {
         tracing::info!("Queued scene export");
         Ok(())
     } else {
@@ -371,14 +375,12 @@ fn handle_set_script(payload: serde_json::Value) -> super::CommandResult {
     let data: SetScriptPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid set_script payload: {}", e))?;
 
-    let update = ScriptUpdate {
+    let change = ScriptChange {
         entity_id: data.entity_id.clone(),
-        source: data.source,
-        enabled: data.enabled,
-        template: data.template,
+        script: Some(ScriptData { source: data.source, enabled: data.enabled, template: data.template }),
     };
 
-    if queue_script_update_from_bridge(update) {
+    if queue_script_change_from_bridge(change) {
         tracing::info!("Queued script update for entity: {}", data.entity_id);
         Ok(())
     } else {
@@ -393,11 +395,7 @@ fn handle_remove_script(payload: serde_json::Value) -> super::CommandResult {
         .ok_or("Missing entityId")?
         .to_string();
 
-    let removal = ScriptRemoval {
-        entity_id: entity_id.clone(),
-    };
-
-    if queue_script_removal_from_bridge(removal) {
+    if queue_script_change_from_bridge(ScriptChange { entity_id: entity_id.clone(), script: None }) {
         tracing::info!("Queued script removal for entity: {}", entity_id);
         Ok(())
     } else {
@@ -420,14 +418,12 @@ fn handle_apply_script_template(payload: serde_json::Value) -> super::CommandRes
     let data: ApplyScriptTemplatePayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid apply_script_template payload: {}", e))?;
 
-    let update = ScriptUpdate {
+    let change = ScriptChange {
         entity_id: data.entity_id.clone(),
-        source: data.source,
-        enabled: true,
-        template: Some(data.template.clone()),
+        script: Some(ScriptData { source: data.source, enabled: true, template: Some(data.template.clone()) }),
     };
 
-    if queue_script_update_from_bridge(update) {
+    if queue_script_change_from_bridge(change) {
         tracing::info!("Queued script template '{}' for entity: {}", data.template, data.entity_id);
         Ok(())
     } else {
@@ -460,6 +456,19 @@ mod tests {
     // payload falls through to the uninitialized-PendingCommands error under
     // native test), so the accepted VALUE would go unasserted.
 
+    /// The editor says that it shows Edit mode, so that a save never drops new work (#10615).
+    #[test]
+    fn an_export_request_carries_the_mode_of_the_editor() {
+        let mut pending = crate::core::pending::PendingCommands::default();
+        crate::core::pending::register_pending_commands(&mut pending as *mut _);
+        for payload in [json!({ "editing": true }), json!({}), json!({ "requestId": "a", "editing": false })] {
+            assert!(run("export_scene", payload).is_ok());
+        }
+        crate::core::pending::unregister_pending_commands();
+        let editing: Vec<bool> = pending.scene_export_requests.iter().map(|request| request.editing).collect();
+        assert_eq!(editing, [true, false, false]);
+    }
+
     #[test]
     fn request_id_absent_is_none() {
         assert_eq!(parse_export_request_id(&json!({})), Ok(None));
@@ -489,7 +498,7 @@ mod tests {
 
     #[test]
     fn request_id_at_length_limit_is_accepted() {
-        let id = "a".repeat(MAX_EXPORT_REQUEST_ID_LEN);
+        let id = "a".repeat(MAX_REQUEST_ID_LEN);
         assert_eq!(
             parse_export_request_id(&json!({ "requestId": id })),
             Ok(Some(id))
@@ -498,7 +507,7 @@ mod tests {
 
     #[test]
     fn request_id_one_byte_over_limit_is_rejected() {
-        let id = "a".repeat(MAX_EXPORT_REQUEST_ID_LEN + 1);
+        let id = "a".repeat(MAX_REQUEST_ID_LEN + 1);
         let err = parse_export_request_id(&json!({ "requestId": id })).unwrap_err();
         assert!(err.contains("at most"), "unexpected error: {err}");
     }
@@ -509,7 +518,7 @@ mod tests {
         // bound. The bound guards the stored string, so bytes must win.
         let id = "é".repeat(33);
         assert_eq!(id.chars().count(), 33);
-        assert!(id.len() > MAX_EXPORT_REQUEST_ID_LEN);
+        assert!(id.len() > MAX_REQUEST_ID_LEN);
         assert!(parse_export_request_id(&json!({ "requestId": id })).is_err());
     }
 

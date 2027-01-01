@@ -43,14 +43,17 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ```
 
 ## Scene Hierarchy
-- **Drag & drop** to reparent entities (create parent-child relationships)
+- **Drag & drop** an object onto another one to put it inside, or between two rows to put it there. A line shows where it will land. If the object is part of a selection, all selected objects move and keep their order
+- An object cannot be put into itself or into something inside it, and the editor camera cannot be put into an object
+- **Alt + arrow keys** move the focused object: Up and Down among the objects of its parent, Right into the object before it, Left out of its parent
+- Objects at the top level have no order of their own yet, so they cannot be moved up or down there
 - **Search bar** filters entities by name
 - **Eye icon** toggles visibility
 - **Context menu** (right-click) for quick actions
 
 ### MCP Commands
 ```json
-{"command": "reparent_entity", "params": {"entityId": "entity_2", "parentId": "entity_1"}}
+{"command": "reparent_entity", "params": {"entityId": "entity_2", "newParentId": "entity_1", "insertIndex": 0}}
 {"command": "set_visibility", "params": {"entityId": "entity_1", "visible": false}}
 {"command": "select_entity", "params": {"entityId": "entity_1"}}
 ```
@@ -58,12 +61,14 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ## Querying the Scene
 ```json
 {"command": "get_scene_graph", "params": {}}
-{"command": "get_entity_info", "params": {"entityId": "entity_1"}}
+{"command": "get_entity_details", "params": {"entityId": "entity_1"}}
 {"command": "get_selection", "params": {}}
 ```
 
 ## Tips
-- All spawn/delete/rename operations support **undo/redo** (Ctrl+Z / Ctrl+Y)
+- All spawn/delete/rename operations, and moves in the hierarchy, support **undo/redo** (Ctrl+Z / Ctrl+Y)
+- Undoing a delete brings back everything that was deleted at once, children included, in its place in the hierarchy. An imported 3D model comes back without its mesh. Undo does not select what it brings back
+- Setting, removing and activating a game camera can be undone too
 - Entity IDs are stable — they survive undo/redo and save/load
 - The hierarchy supports multi-select (Ctrl+click)
 

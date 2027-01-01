@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { PanelsMenu } from '../PanelsMenu';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { usePerformanceStore } from '@/stores/performanceStore';
 
 vi.mock('@/stores/workspaceStore', () => ({
   useWorkspaceStore: vi.fn(() => ({})),
@@ -88,6 +89,16 @@ describe('PanelsMenu', () => {
     render(<PanelsMenu />);
     fireEvent.click(screen.getByTitle('Show/hide panels'));
     expect(screen.getByText('open')).toBeInTheDocument();
+  });
+
+  it('shows and hides the Performance box, which is closed at first (#10667)', () => {
+    render(<PanelsMenu />);
+    expect(usePerformanceStore.getState().isProfilerVisible).toBe(false);
+    fireEvent.click(screen.getByText('Panels'));
+    fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
+    expect(usePerformanceStore.getState().isProfilerVisible).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
+    expect(usePerformanceStore.getState().isProfilerVisible).toBe(false);
   });
 
   it('renders button with title "Show/hide panels"', () => {

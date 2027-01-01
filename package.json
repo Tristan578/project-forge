@@ -30,19 +30,19 @@
     "node": ">=24.15 <25"
   },
   "overrides": {
-    "@clerk/nextjs": "^7.10.10",
-    "@clerk/shared": "^4.50.0",
+    "@clerk/nextjs": "^7.13.0",
+    "@clerk/shared": "^4.53.1",
     "@hono/node-server": "^2.0.5",
-    "dompurify": ">=3.4.17",
+    "dompurify": ">=3.5.1",
     "esbuild": ">=0.28.2",
     "fast-xml-parser": ">=5.7.2",
-    "hono": ">=4.13.5",
+    "hono": "^4.13.26",
     "js-cookie": ">=3.0.7",
     "@eslint/eslintrc": {
-      "js-yaml": ">=4.3.2"
+      "js-yaml": "^4.3.3"
     },
     "gray-matter": {
-      "js-yaml": ">=3.15.2"
+      "js-yaml": "^3.15.3"
     },
     "@vercel/config": {
       "zod": "^4.6.7"
@@ -58,11 +58,17 @@
     "qs": ">=6.15.2",
     "uuid": ">=14.0.0",
     "eslint-plugin-react-hooks": "7.1.1",
-    "ws": ">=8.23.0",
+    "ws": "^8.23.4",
     "undici": "^8.12.3",
     "vite": "^8.3.5",
     "fast-uri": "^3.1.4",
-    "cross-spawn": "^7.1.0"
+    "cross-spawn": "^7.1.0",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.10"
+    },
+    "@joshwooding/vite-plugin-react-docgen-typescript": {
+      "glob": "^14.0.6"
+    }
   },
   "scripts": {
     "changeset": "changeset",

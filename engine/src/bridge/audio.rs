@@ -25,16 +25,22 @@ use super::events;
 pub(super) fn apply_audio_updates(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&AudioData>)>,
+    query: Query<(Entity, &EntityId, Option<&AudioData>, Has<AudioEnabled>)>,
     mut history: ResMut<HistoryStack>,
 ) {
+    // Commands are deferred: later updates in this batch must record the
+    // preceding update, not the same pre-frame audio and enablement.
+    let mut changed: std::collections::HashMap<Entity, AudioData> = Default::default();
     for update in pending.audio_updates.drain(..) {
-        for (entity, entity_id, current_audio) in query.iter() {
+        for (entity, entity_id, current_audio, enabled) in query.iter() {
             if entity_id.0 == update.entity_id {
-                let old_audio = current_audio.cloned();
+                let (old_audio, old_enabled) = match changed.get(&entity) {
+                    Some(previous) => (Some(previous.clone()), true),
+                    None => (current_audio.cloned(), enabled),
+                };
 
                 // Merge partial update with existing data or defaults
-                let base = current_audio.cloned().unwrap_or_default();
+                let base = old_audio.clone().unwrap_or_default();
                 let new_audio = AudioData {
                     asset_id: update.asset_id.or(base.asset_id),
                     volume: update.volume.unwrap_or(base.volume),
@@ -58,10 +64,13 @@ pub(super) fn apply_audio_updates(
                     entity_id: update.entity_id.clone(),
                     old_audio,
                     new_audio: Some(new_audio.clone()),
+                    old_enabled,
+                    new_enabled: true,
                 });
 
                 // Emit change event
                 events::emit_audio_changed(&update.entity_id, Some(&new_audio));
+                changed.insert(entity, new_audio);
                 break;
             }
         }
@@ -72,13 +81,20 @@ pub(super) fn apply_audio_updates(
 pub(super) fn apply_audio_removals(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&AudioData>)>,
+    query: Query<(Entity, &EntityId, Option<&AudioData>, Has<AudioEnabled>)>,
     mut history: ResMut<HistoryStack>,
 ) {
+    let mut removed: std::collections::HashSet<Entity> = Default::default();
     for removal in pending.audio_removals.drain(..) {
-        for (entity, entity_id, current_audio) in query.iter() {
+        for (entity, entity_id, current_audio, enabled) in query.iter() {
             if entity_id.0 == removal.entity_id {
-                let old_audio = current_audio.cloned();
+                // A second removal in the same batch follows an empty state,
+                // even though the first command has not yet been applied.
+                let (old_audio, old_enabled) = if removed.insert(entity) {
+                    (current_audio.cloned(), enabled)
+                } else {
+                    (None, false)
+                };
 
                 // Remove audio components
                 commands.entity(entity)
@@ -90,6 +106,8 @@ pub(super) fn apply_audio_removals(
                     entity_id: removal.entity_id.clone(),
                     old_audio,
                     new_audio: None,
+                    old_enabled,
+                    new_enabled: false,
                 });
 
                 // Emit change event
@@ -115,73 +133,22 @@ pub(super) fn apply_audio_playback(
     }
 }
 
-/// System that applies pending audio bus updates (always-active for runtime audio mixing).
-pub(super) fn apply_audio_bus_updates(
+/// System that applies pending changes of the audio mixer, in their order
+/// (always-active: scripts can change it too).
+///
+/// The answer goes out also when a change did nothing. The editor shows a change
+/// before the engine has applied it, and this is what corrects it.
+pub(super) fn apply_audio_bus_changes(
     mut pending: ResMut<PendingCommands>,
     mut bus_config: ResMut<AudioBusConfig>,
 ) {
-    for update in pending.audio_bus_updates.drain(..) {
-        if let Some(bus) = bus_config.buses.iter_mut().find(|b| b.name == update.bus_name) {
-            if let Some(v) = update.volume {
-                bus.volume = v.clamp(0.0, 1.0);
-            }
-            if let Some(v) = update.muted {
-                bus.muted = v;
-            }
-            if let Some(v) = update.soloed {
-                bus.soloed = v;
-            }
-            events::emit_audio_buses_changed(&bus_config);
-        }
+    if pending.audio_bus_changes.is_empty() {
+        return;
     }
-}
-
-/// System that applies pending audio bus creation requests (always-active).
-pub(super) fn apply_audio_bus_creates(
-    mut pending: ResMut<PendingCommands>,
-    mut bus_config: ResMut<AudioBusConfig>,
-) {
-    for create in pending.audio_bus_creates.drain(..) {
-        // Prevent duplicates
-        if bus_config.buses.iter().any(|b| b.name == create.name) {
-            continue;
-        }
-        bus_config.buses.push(crate::core::audio::AudioBusDef {
-            name: create.name,
-            volume: create.volume.clamp(0.0, 1.0),
-            muted: create.muted,
-            soloed: create.soloed,
-            effects: vec![],
-        });
-        events::emit_audio_buses_changed(&bus_config);
+    for change in pending.audio_bus_changes.drain(..) {
+        bus_config.apply(change);
     }
-}
-
-/// System that applies pending audio bus deletion requests (always-active).
-pub(super) fn apply_audio_bus_deletes(
-    mut pending: ResMut<PendingCommands>,
-    mut bus_config: ResMut<AudioBusConfig>,
-) {
-    for delete in pending.audio_bus_deletes.drain(..) {
-        if delete.bus_name == "master" {
-            continue; // Cannot delete master
-        }
-        bus_config.buses.retain(|b| b.name != delete.bus_name);
-        events::emit_audio_buses_changed(&bus_config);
-    }
-}
-
-/// System that applies pending audio bus effects updates (always-active, Phase A-2).
-pub(super) fn apply_audio_bus_effects_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut bus_config: ResMut<AudioBusConfig>,
-) {
-    for update in pending.audio_bus_effects_updates.drain(..) {
-        if let Some(bus) = bus_config.buses.iter_mut().find(|b| b.name == update.bus_name) {
-            bus.effects = update.effects;
-            events::emit_audio_buses_changed(&bus_config);
-        }
-    }
+    events::emit_audio_buses_changed(&bus_config);
 }
 
 /// Emit audio changed events on selection changes and audio data changes.
