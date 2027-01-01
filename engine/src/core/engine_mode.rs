@@ -197,7 +197,8 @@ pub struct PlayCommandSet;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlaySystemSet;
 
-/// Systems that advance an animation. They also run in Edit mode, for a preview.
+/// Systems that advance an animation. They also run in Edit mode, for a preview, and
+/// stand still while the game is paused (#10739).
 ///
 /// Ordered BEFORE [`ModeRestoreSet`]: they write authored components, and after the
 /// restore they would move the scene once more.
@@ -241,6 +242,7 @@ pub struct ModeOrderPlugin;
 impl Plugin for ModeOrderPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(Update, (PlayCommandSet, PlaySystemSet, AnimationStepSet).before(ModeRestoreSet))
+            .configure_sets(Update, AnimationStepSet.run_if(not_paused))
             .configure_sets(Update, (ModeFollowSet, ComponentResyncSet).after(ModeRestoreSet))
             .add_systems(Update, super::skeletal_animation2d::stop_players_after_play.in_set(ModeFollowSet))
             .add_systems(Last, forget_restored);
@@ -255,6 +257,10 @@ pub fn in_edit_mode(mode: Res<EngineMode>) -> bool {
 /// Run condition: true when actively playing (not paused).
 pub fn in_play_mode(mode: Res<EngineMode>) -> bool {
     mode.is_playing()
+}
+
+fn not_paused(mode: Res<EngineMode>) -> bool {
+    *mode != EngineMode::Paused
 }
 
 /// Pending mode change requests from the bridge.
