@@ -62,7 +62,31 @@ describe('handleParticleEvent', () => {
   // PARTICLE_CHANGED
   // -------------------------------------------------------------------------
 
+  it('ignores particle reports for a different selected object', async () => {
+    actions.primaryId = 'selected';
+    expect(handleParticleEvent(
+      'PARTICLE_CHANGED',
+      { entityId: 'foreign', enabled: true, particle: { preset: 'fire' } },
+      mockSetGet.set, mockSetGet.get,
+    )).toBe(true);
+    await Promise.resolve();
+    expect(actions.setEntityParticle).not.toHaveBeenCalled();
+  });
+
+  it('ignores particle reports before the selection is described', async () => {
+    actions.primaryId = 'selected';
+    Object.defineProperty(actions, 'describedId', { configurable: true, value: 'previous' });
+    expect(handleParticleEvent(
+      'PARTICLE_CHANGED',
+      { entityId: 'selected', enabled: true, particle: { preset: 'fire' } },
+      mockSetGet.set, mockSetGet.get,
+    )).toBe(true);
+    await Promise.resolve();
+    expect(actions.setEntityParticle).not.toHaveBeenCalled();
+  });
+
   it('PARTICLE_CHANGED: returns true', () => {
+    actions.primaryId = 'ent-1';
     const result = handleParticleEvent(
       'PARTICLE_CHANGED',
       { entityId: 'ent-1', enabled: true, particle: null },
@@ -79,6 +103,7 @@ describe('handleParticleEvent', () => {
       lifetime: 2.0,
     };
 
+    actions.primaryId = 'ent-particle';
     handleParticleEvent(
       'PARTICLE_CHANGED',
       { entityId: 'ent-particle', enabled: true, particle: particleData },
@@ -96,6 +121,7 @@ describe('handleParticleEvent', () => {
   it('PARTICLE_CHANGED: passes enabled=false correctly', () => {
     const particleData = { preset: 'smoke', rate: 20, lifetime: 3.0 };
 
+    actions.primaryId = 'ent-2';
     handleParticleEvent(
       'PARTICLE_CHANGED',
       { entityId: 'ent-2', enabled: false, particle: particleData },
@@ -111,6 +137,7 @@ describe('handleParticleEvent', () => {
   });
 
   it('PARTICLE_CHANGED: passes null particle data correctly', () => {
+    actions.primaryId = 'ent-3';
     handleParticleEvent(
       'PARTICLE_CHANGED',
       { entityId: 'ent-3', enabled: false, particle: null },
@@ -122,6 +149,7 @@ describe('handleParticleEvent', () => {
   });
 
   it('PARTICLE_CHANGED: calls setEntityParticle exactly once', () => {
+    actions.primaryId = 'ent-1';
     handleParticleEvent(
       'PARTICLE_CHANGED',
       { entityId: 'ent-1', enabled: true, particle: null },
@@ -133,6 +161,7 @@ describe('handleParticleEvent', () => {
   });
 
   it('PARTICLE_CHANGED: does not call set (the set param is not used)', () => {
+    actions.primaryId = 'ent-1';
     handleParticleEvent(
       'PARTICLE_CHANGED',
       { entityId: 'ent-1', enabled: true, particle: null },
@@ -145,6 +174,7 @@ describe('handleParticleEvent', () => {
   });
 
   it('PARTICLE_CHANGED: uses entity ID from payload', () => {
+    actions.primaryId = 'specific-entity-id';
     handleParticleEvent(
       'PARTICLE_CHANGED',
       { entityId: 'specific-entity-id', enabled: true, particle: null },
@@ -169,6 +199,7 @@ describe('handleParticleEvent', () => {
       speed: 3.0,
     };
 
+    actions.primaryId = 'sparks-entity';
     handleParticleEvent(
       'PARTICLE_CHANGED',
       { entityId: 'sparks-entity', enabled: true, particle: fullParticleData },

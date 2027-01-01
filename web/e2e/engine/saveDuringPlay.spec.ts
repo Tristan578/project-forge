@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
+import type { useChatStore } from '@/stores/chatStore';
 import { test, expect } from '../fixtures/editor.fixture';
 import { E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_NAV_MS } from '../constants';
 import { save } from '../lib/saveScene';
@@ -119,7 +120,7 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   expect(await stored(page)).toEqual(before);
   expect(await buses(page)).toEqual(mixer);
 
-  // Another scene, opened while the game runs, is what is saved and what Stop keeps.
+  // Another scene, opened while the game runs, ends the game (#10642). It is what is left and saved.
   const opened = structuredClone(before!);
   opened.entities = opened.entities.filter(({ name }) => name !== 'Vandal');
   opened.entities.find(({ name }) => name === 'Table')!.transform.position = [7, 2, 3];
@@ -129,7 +130,6 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   expect(await page.evaluate((json) => (window.__EDITOR_STORE as Store).getState().loadScene(json), JSON.stringify(opened))).toBe(true);
   await expect.poll(async () => (await names(page)).some((name) => name === 'Vandal' || name === 'Bullet'), soon).toBe(false);
   expect(await stored(page)).toEqual(opened);
-  await act(page, 'stop');
   await expect.poll(() => mode(page), soon).toBe('edit');
   expect(await stored(page)).toEqual(opened);
   expect((await buses(page)).find(({ name }) => name === 'music')?.volume).toBe(0.2);
@@ -138,6 +138,53 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   await page.evaluate((json) => (window.__EDITOR_STORE as Store).getState().loadScene(json), JSON.stringify(before));
   await expect.poll(() => buses(page), soon).toEqual(mixer);
   expect(await stored(page)).toEqual(before);
+});
+
+// The replacement tool formerly queued objects in the same frame as clear
+// and automatic Stop, which then restored the empty snapshot. Substitute
+// only the model's proposed tool call, not the executor, store or engine.
+test('assistant replacement survives automatic Stop and save [substituted: AI generation] @engine-smoke', {
+  annotation: { type: 'substitution', description: 'AI generation' },
+}, async ({ page, editor }) => {
+  await editor.load();
+  await page.evaluate(() => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    if (!store.setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
+    if (!store.spawnEntity('cube', 'Outgoing')) throw new Error('The engine did not spawn Outgoing');
+  });
+  await expect.poll(() => names(page), soon).toContain('Outgoing');
+  await play(page);
+  await act(page, 'pause');
+  await expect.poll(() => mode(page), soon).toBe('paused');
+
+  const result = await page.evaluate(async () => {
+    const chat = window.__CHAT_STORE as typeof useChatStore;
+    const messageId = 'replacement-fixture';
+    chat.setState((state) => ({
+      messages: [...state.messages, {
+        id: messageId,
+        role: 'assistant',
+        content: 'Replace the scene with a table.',
+        timestamp: Date.now(),
+        toolCalls: [{
+          id: 'replacement-tool',
+          name: 'create_scene_from_description',
+          status: 'preview',
+          undoable: true,
+          input: { clearExisting: true, entities: [{ type: 'cube', name: 'Replacement Table', position: [2, 3, 4] }] },
+        }],
+      }],
+    }));
+    // The actual client approval action invokes the actual tool executor.
+    await chat.getState().approveToolCalls(messageId);
+    return chat.getState().messages.find((message) => message.id === messageId)?.toolCalls?.[0];
+  });
+  expect(result?.status, result?.error).toBe('success');
+  await expect.poll(() => mode(page), soon).toBe('edit');
+  await expect.poll(() => names(page), soon).toContain('Replacement Table');
+  expect(await names(page)).not.toContain('Outgoing');
+  await expect.poll(async () => (await stored(page)).entities.find(({ name }) => name === 'Replacement Table')?.transform.position, soon).toEqual([2, 3, 4]);
+  expect((await stored(page)).entities.some(({ name }) => name === 'Outgoing')).toBe(false);
 });
 
 // The browser alone used to go to Edit mode. The engine still played, so every later save

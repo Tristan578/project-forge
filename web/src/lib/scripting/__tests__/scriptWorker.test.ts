@@ -306,6 +306,19 @@ describe('scriptWorker', () => {
     );
   });
 
+  it('forge.setRotation passes on radians, as forge.getTransform gives them', async () => {
+    const handler = await setupWorker();
+    const code = 'function onStart() { const r = forge.getTransform("e1").rotation; forge.setRotation("e1", r[0], r[1] + Math.PI, r[2]); }';
+
+    await handler(initMsg(
+      [{ entityId: 'e1', enabled: true, source: code }],
+      { entities: { e1: { position: [0, 0, 0], rotation: [0.5, 0, 0], scale: [1, 1, 1] } } }
+    ));
+
+    const cmdMsg = mockPostMessage.mock.calls.find((c) => c[0]?.type === 'commands');
+    expect(cmdMsg![0].commands).toContainEqual({ cmd: 'update_transform', entityId: 'e1', rotation: [0.5, Math.PI, 0] });
+  });
+
   it('forge.rotate converts degrees to radians', async () => {
     const handler = await setupWorker();
     const code = 'function onStart() { forge.rotate("e1", 90, 0, 0); }';

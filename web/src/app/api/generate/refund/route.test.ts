@@ -14,6 +14,11 @@ vi.mock('@/lib/rateLimit', () => ({
   rateLimitResponse: vi.fn(() => new Response('Rate limited', { status: 429 })),
 }));
 vi.mock('@/lib/monitoring/sentry-server');
+// No finished job for the charge. The lookup itself runs in refund.db.test.ts.
+vi.mock('@/lib/db/client', () => ({
+  getDb: () => ({ select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) }),
+  queryWithResilience: (fn: () => Promise<unknown>) => fn(),
+}));
 vi.mock('@/lib/tokens/service', () => ({
   refundTokens: vi.fn().mockResolvedValue({ refunded: true }),
 }));
