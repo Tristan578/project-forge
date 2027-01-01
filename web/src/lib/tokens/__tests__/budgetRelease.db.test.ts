@@ -101,6 +101,31 @@ describe('reservation compatibility settlement', () => {
     expect(await ledger(id)).toBe(0);
   });
 
+  it.each([false, true])('does not re-credit a legacy refund when the caller changes UUID letter case (legacy uppercase=%s)', async legacyUpper => {
+    const id = await user(); const reservation = await reserve(id);
+    const upper = reservation.toUpperCase();
+    expect(upper).not.toBe(reservation);
+    await refundTokenAmount(id, 30, 'pipeline_unused_budget', legacyUpper ? upper : reservation);
+    expect(await pools(id)).toEqual({ monthlyUsed: 0, addon: 0 });
+    const replay = await releaseUnusedBudget(id, legacyUpper ? reservation : upper, 0);
+    expect(replay.refunded).toBe(0);
+    expect(await pools(id)).toEqual({ monthlyUsed: 0, addon: 0 });
+    expect(await ledger(id)).toBe(0);
+    const rows = await harness().neonSql`SELECT tokens FROM token_usage WHERE user_id = ${id}::uuid AND operation = 'partial_refund'`;
+    expect(rows).toEqual([{ tokens: -30 }]);
+  });
+
+  it('writes a canonical reservation identity and recovers lost response for an uppercase caller', async () => {
+    const id = await user(); const reservation = await reserve(id);
+    lost.current = true;
+    const result = await releaseUnusedBudget(id, reservation.toUpperCase(), 0);
+    lost.current = false;
+    expect(result.refunded).toBe(30);
+    expect(await pools(id)).toEqual({ monthlyUsed: 0, addon: 0 });
+    const rows = await harness().neonSql`SELECT metadata->>'refundedUsageId' AS key FROM token_usage WHERE user_id = ${id}::uuid AND operation = 'partial_refund'`;
+    expect(rows).toEqual([{ key: reservation }]);
+  });
+
   it('rolls back closure on refund write failure and can settle after recovery', async () => {
     const id = await user(); const reservation = await reserve(id);
     await harness().neonSql`ALTER TABLE token_usage ADD CONSTRAINT test_fail_refund CHECK (operation <> 'partial_refund')`;

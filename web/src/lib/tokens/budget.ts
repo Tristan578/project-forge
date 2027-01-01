@@ -128,9 +128,9 @@ export async function releaseUnusedBudget(
           AND user_id = ${userId}::uuid
           AND operation = 'pipeline_reserve'
           AND NOT COALESCE(metadata, '{}'::jsonb) ? 'released'
-        RETURNING tokens, source, metadata
+        RETURNING id AS reservation_id, tokens, source, metadata
       ), amounts AS (
-        SELECT source, GREATEST(tokens - ${used}::integer, 0) AS amount,
+        SELECT reservation_id, source, GREATEST(tokens - ${used}::integer, 0) AS amount,
           CASE WHEN source = 'monthly' THEN GREATEST(tokens - ${used}::integer, 0)
             WHEN source = 'mixed' AND tokens > 0 AND metadata ? '_split' THEN
               ROUND((metadata #>> '{_split,monthly}')::numeric *
@@ -141,8 +141,14 @@ export async function releaseUnusedBudget(
         INSERT INTO token_usage (user_id, operation, tokens, source, metadata)
         SELECT ${userId}::uuid, 'partial_refund', -amount, source,
           jsonb_build_object('reason', 'pipeline_unused_budget',
-            'refundedUsageId', ${reservationId}::text, 'releaseId', ${releaseId}::text)
+            'refundedUsageId', reservation_id::text, 'releaseId', ${releaseId}::text)
         FROM amounts WHERE amount > 0
+          -- UUID equality is insensitive to letter case, but historical refund
+          -- keys are text. Reconcile already committed legacy keys in either
+          -- valid spelling and always write the locked row's canonical ID.
+          AND NOT EXISTS (SELECT 1 FROM token_usage AS prior
+            WHERE prior.user_id = ${userId}::uuid AND prior.operation = 'partial_refund'
+              AND lower(prior.metadata->>'refundedUsageId') = amounts.reservation_id::text)
         ON CONFLICT (user_id, operation, (metadata->>'refundedUsageId'))
           WHERE operation IN ('refund','partial_refund') DO NOTHING
         RETURNING id
@@ -162,7 +168,7 @@ export async function releaseUnusedBudget(
     const prior = await queryWithResilience(() => neonSql`
       SELECT -tokens AS refunded FROM token_usage
       WHERE user_id = ${userId}::uuid AND operation = 'partial_refund'
-        AND metadata->>'refundedUsageId' = ${reservationId}::text
+        AND metadata->>'refundedUsageId' = ${reservationId}::uuid::text
         AND metadata->>'releaseId' = ${releaseId}::text
     `);
     refunded = Number((prior[0] as { refunded?: number } | undefined)?.refunded ?? 0);
