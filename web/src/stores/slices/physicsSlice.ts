@@ -53,7 +53,7 @@ export function setPhysicsDispatcher(dispatcher: (command: string, payload: unkn
   dispatchCommand = dispatcher;
 }
 
-export const createPhysicsSlice: StateCreator<PhysicsSlice & { primaryId: string | null }, [], [], PhysicsSlice> = (set, _get) => ({
+export const createPhysicsSlice: StateCreator<PhysicsSlice & { primaryId: string | null; describedId: string | null }, [], [], PhysicsSlice> = (set, _get) => ({
   primaryPhysics: null,
   physicsEnabled: false,
   debugPhysics: false,
@@ -64,7 +64,7 @@ export const createPhysicsSlice: StateCreator<PhysicsSlice & { primaryId: string
 
   setPrimaryPhysics: (data, enabled) => set({ primaryPhysics: data, physicsEnabled: enabled }),
   updatePhysics: (entityId, data) => {
-    set((state) => (state.primaryId === entityId ? { primaryPhysics: data, physicsEnabled: true } : {}));
+    set((state) => (state.primaryId === entityId && state.describedId === entityId ? { primaryPhysics: data, physicsEnabled: true } : {}));
     if (dispatchCommand) dispatchCommand('update_physics', { entityId, ...data });
   },
   togglePhysics: (entityId, enabled) => {

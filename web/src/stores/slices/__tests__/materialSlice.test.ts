@@ -3,15 +3,16 @@ import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
 import { createMaterialSlice, setMaterialDispatcher, type MaterialSlice } from '../materialSlice';
 
 describe('materialSlice', () => {
-  let store: ReturnType<typeof createSliceStore<MaterialSlice & { primaryId: string | null }>>;
+  let store: ReturnType<typeof createSliceStore<MaterialSlice & { primaryId: string | null; describedId: string | null }>>;
   let mockDispatch: ReturnType<typeof createMockDispatch>;
 
   beforeEach(() => {
     mockDispatch = createMockDispatch();
     setMaterialDispatcher(mockDispatch);
-    store = createSliceStore<MaterialSlice & { primaryId: string | null }>((...args) => ({
+    store = createSliceStore<MaterialSlice & { primaryId: string | null; describedId: string | null }>((...args) => ({
       ...createMaterialSlice(...args),
       primaryId: 'ent-1',
+      describedId: 'ent-1',
     }));
   });
 

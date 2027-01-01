@@ -4,13 +4,14 @@ import { createPhysicsSlice, setPhysicsDispatcher, type PhysicsSlice } from '../
 import type { PhysicsData, JointData, Physics2dData, Joint2dData } from '../types';
 import { defaultPhysics2dData } from '@/lib/physics/physics2dPayload';
 
-let store: ReturnType<typeof createSliceStore<PhysicsSlice & { primaryId: string | null }>>;
+let store: ReturnType<typeof createSliceStore<PhysicsSlice & { primaryId: string | null; describedId: string | null }>>;
 let mockDispatch: ReturnType<typeof createMockDispatch>;
 
 beforeEach(() => {
-  store = createSliceStore<PhysicsSlice & { primaryId: string | null }>((...args) => ({
+  store = createSliceStore<PhysicsSlice & { primaryId: string | null; describedId: string | null }>((...args) => ({
       ...createPhysicsSlice(...args),
       primaryId: 'entity1',
+      describedId: 'entity1',
     }));
   mockDispatch = createMockDispatch();
   setPhysicsDispatcher(mockDispatch);

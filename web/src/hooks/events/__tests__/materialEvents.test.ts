@@ -106,6 +106,7 @@ describe('handleMaterialEvent', () => {
 
     it('applies once the entity becomes primary on the next microtask', async () => {
       actions.primaryId = 'old';
+      Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new' });
 
       handleMaterialEvent(
         'MATERIAL_CHANGED',

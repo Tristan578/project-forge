@@ -197,9 +197,15 @@ function attachEngine() {
   });
   /** Let the engine run its next frame. */
   const tick = async () => { await act(async () => { for (const step of frame.splice(0)) step(); }); };
+  /** The engine names a selection but does not repeat its game components. */
+  const select = (id: string) => frame.push(() => {
+    const selected = current.entities.find(({ entityId }) => entityId === id);
+    if (!selected) throw new Error('Cannot select an object not in this scene');
+    report('SELECTION_CHANGED', { selectedIds: [id], primaryId: id, primaryName: selected.name });
+  });
   /** Accept the checkpoint, then end up holding something else. */
   const corruptNextRestore = () => { corrupt = true; };
-  return { sent, payloads, replies, tick, engineScripts: () => scripts, corruptNextRestore, remove, bringBack };
+  return { sent, payloads, replies, tick, select, engineScripts: () => scripts, corruptNextRestore, remove, bringBack };
 }
 
 const state = () => useEditorStore.getState();
@@ -296,6 +302,58 @@ describe('reopening a project and pressing Play', () => {
 
 describe('the store follows the scene', () => {
   const OTHER = scene('Other', [entity('npc', script('npc()'))]);
+
+  it('uses reloaded game components when the same object is selected and one field is edited (#10665)', async () => {
+    const engine = attachEngine();
+    expect(state().loadScene(GAME)).toBe(true);
+    await engine.tick();
+    engine.select('player');
+    await engine.tick();
+    expect(state().primaryGameComponents).toEqual([{
+      type: 'characterController',
+      characterController: { speed: 7, jumpHeight: 8, gravityScale: 1, canDoubleJump: false },
+    }]);
+
+    // An earlier file has the same entity ID but different authored fields.
+    expect(state().loadScene(scene('Earlier', [entity('player', has({
+      ...PLAYER, speed: 3, jumpHeight: 4,
+    }))]))).toBe(true);
+    await engine.tick();
+    engine.select('player');
+    await engine.tick();
+    const [component] = state().primaryGameComponents ?? [];
+    expect(component).toEqual({
+      type: 'characterController',
+      characterController: { speed: 3, jumpHeight: 4, gravityScale: 1, canDoubleJump: false },
+    });
+    if (component?.type !== 'characterController') throw new Error('Reloaded controller not found');
+
+    // The Inspector sends the entire component even when only speed changes.
+    state().updateGameComponent('player', {
+      ...component, characterController: { ...component.characterController, speed: 5 },
+    });
+    expect(engine.payloads.at(-1)).toMatchObject({
+      command: 'update_game_component', entityId: 'player', componentType: 'character_controller',
+      properties: { speed: 5, jumpHeight: 4, gravityScale: 1, canDoubleJump: false },
+    });
+  });
+
+  it('does not describe a removed game component on an object with the same id after reload (#10665)', async () => {
+    const engine = attachEngine();
+    expect(state().loadScene(GAME)).toBe(true);
+    await engine.tick();
+    engine.select('player');
+    await engine.tick();
+    expect(state().primaryGameComponents).toHaveLength(1);
+
+    expect(state().loadScene(scene('Earlier', [entity('player')]))).toBe(true);
+    await engine.tick();
+    engine.select('player');
+    await engine.tick();
+    expect(state().primaryGameComponents).toBeNull();
+    expect(Object.hasOwn(state().allGameComponents, 'player')).toBe(false);
+    expect(engine.sent).not.toContain('update_game_component');
+  });
 
   it('drops everything of the last scene when another one is loaded', async () => {
     const engine = attachEngine();
