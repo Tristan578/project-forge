@@ -102,6 +102,10 @@ function matchesExpected(expected: unknown, actual: unknown, path = ''): boolean
       // is read (#10358), and the engine's export never writes `null` (it omits the
       // key), so an expected `null` asserts nothing. `"2d"`/`"3d"` stay strict (#10392).
       if (field === 'metadata.projectType' && value === null) return true;
+      // The engine translates the factor of an older file (`parse_scene_file` in scene_file.rs).
+      if (field === 'environment.skyboxBrightness' && typeof value === 'number' && value <= 1 && !('skyboxBrightnessIsExact' in expected)) {
+        return matchesExpected(value * 1000, (actual as Record<string, unknown>)[key], field);
+      }
       return ['metadata.createdAt', 'metadata.modifiedAt', 'sceneName', 'formatVersion', 'prefabInstances', 'prefabDefinitions', 'completionMode', 'gameUi', 'dialogue', 'sceneId'].includes(field) ||
         matchesExpected(value, (actual as Record<string, unknown>)[key], field);
     });

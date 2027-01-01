@@ -19,6 +19,10 @@ use super::camera::EditorCamera;
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentSettings {
     pub skybox_brightness: f32,
+    /// False only in a scene file from before this field. A brightness up to 1 is a factor
+    /// there, which `parse_scene_file` translates.
+    #[serde(default)]
+    pub skybox_brightness_is_exact: bool,
     pub ibl_intensity: f32,
     pub ibl_rotation_degrees: f32,
     pub clear_color: [f32; 3],
@@ -34,6 +38,7 @@ impl Default for EnvironmentSettings {
     fn default() -> Self {
         Self {
             skybox_brightness: 1000.0,
+            skybox_brightness_is_exact: true,
             ibl_intensity: 900.0,
             ibl_rotation_degrees: 0.0,
             clear_color: [0.1, 0.1, 0.12],    // Dark grey-blue
@@ -328,9 +333,7 @@ impl Plugin for EnvironmentPlugin {
 /// only for a change of the settings, because several systems put a new sky on the camera.
 fn light_and_turn_sky(settings: Res<EnvironmentSettings>, mut skies: Query<&mut Skybox, With<EditorCamera>>) {
     let rotation = Quat::from_rotation_y(settings.ibl_rotation_degrees.to_radians());
-    // The starter games, and all that was made from them, have a factor here, where 1 is the
-    // usual brightness. The sky would be black. What can be chosen begins at 100.
-    let brightness = settings.skybox_brightness * if settings.skybox_brightness < 10.0 { 1000.0 } else { 1.0 };
+    let brightness = settings.skybox_brightness;
     for mut sky in &mut skies {
         if (sky.rotation, sky.brightness) != (rotation, brightness) {
             (sky.rotation, sky.brightness) = (rotation, brightness);
@@ -468,9 +471,11 @@ mod sky_tests {
         app.update();
         assert_eq!(shown(&app), (Vec3::Z, 100.0));
 
-        // A starter game.
-        app.world_mut().resource_mut::<EnvironmentSettings>().skybox_brightness = 0.8;
-        app.update();
-        assert_eq!(shown(&app).1, 800.0);
+        // A command can choose any brightness, also a very low one.
+        for chosen in [9.9, 0.8] {
+            app.world_mut().resource_mut::<EnvironmentSettings>().skybox_brightness = chosen;
+            app.update();
+            assert_eq!(shown(&app).1, chosen);
+        }
     }
 }

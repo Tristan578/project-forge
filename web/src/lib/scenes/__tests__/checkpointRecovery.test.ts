@@ -172,4 +172,16 @@ describe('checkpoint engine confirmation', () => {
       .rejects.toThrow('different scene data');
   });
 
+  // The engine reads 0.8 in an older file as a factor and gives back the brightness, 800.
+  it.each([
+    ['accepts the translated sky of an older file', { skyboxBrightness: 0.8 }, 800, true],
+    ['rejects another sky than the one of an older file', { skyboxBrightness: 0.8 }, 900, false],
+    ['rejects a sky that the engine changed', { skyboxBrightness: 0.8, skyboxBrightnessIsExact: true }, 800, false],
+  ])('%s', async (_case, environment, brightness, isAccepted) => {
+    attachFixtureValidator();
+    const withSky = (sky: object) => ({ ...entityScene(0), environment: { ...entityScene(0).environment as object, ...sky } });
+    const restored = applyWithReadback(withSky(environment), withSky({ skyboxBrightness: brightness, skyboxBrightnessIsExact: true }));
+    if (isAccepted) await expect(restored).resolves.toBeUndefined();
+    else await expect(restored).rejects.toThrow('different scene data');
+  });
 });
