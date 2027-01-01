@@ -460,6 +460,35 @@ describe('generationStore', () => {
       expect(jobs[0].materialSlot).toBe('metallic_roughness');
     });
 
+    it('preserves distinct database rows even when provider ids match', async () => {
+      useGenerationStore.setState({ jobs: {
+        'client-123': { ...mockJob, dbId: 'row-local', projectId: 'project-a' },
+      } });
+      vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ jobs: [{
+        id: 'row-other', providerJobId: mockJob.jobId, provider: mockJob.provider, type: mockJob.type,
+        prompt: mockJob.prompt, status: 'pending', progress: 0, createdAt: '2024-01-01T00:00:00Z',
+        parameters: { projectId: 'project-b' },
+      }] }) } as Response);
+      await useGenerationStore.getState().hydrateFromServer();
+      expect(Object.keys(useGenerationStore.getState().jobs)).toEqual(['hydrated_row-other', 'client-123']);
+      expect(useGenerationStore.getState().jobs['client-123'].projectId).toBe('project-a');
+      expect(useGenerationStore.getState().jobs['hydrated_row-other'].projectId).toBe('project-b');
+    });
+
+    it('does not reopen an already reflected local row from a stale terminal list response', async () => {
+      useGenerationStore.setState({ jobs: {
+        'client-123': { ...mockJob, dbId: 'row-local', projectId: 'project-a', status: 'completed', progress: 100, needsCompletionSync: false },
+      } });
+      vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ jobs: [{
+        id: 'row-local', providerJobId: mockJob.jobId, provider: mockJob.provider, type: mockJob.type,
+        prompt: mockJob.prompt, status: 'completed', progress: 100, createdAt: '2024-01-01T00:00:00Z',
+        parameters: { durable: true },
+      }] }) } as Response);
+      await useGenerationStore.getState().hydrateFromServer();
+      expect(Object.keys(useGenerationStore.getState().jobs)).toEqual(['client-123']);
+      expect(useGenerationStore.getState().jobs['client-123']).toMatchObject({ projectId: 'project-a', status: 'completed', needsCompletionSync: false });
+    });
+
     it('should handle missing parameters key during hydration gracefully', async () => {
       vi.mocked(fetch).mockResolvedValueOnce({
         ok: true,

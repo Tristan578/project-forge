@@ -314,11 +314,46 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
       }
 
       if (artifactRecoveryFailed) toast.warning('Some saved sprites could not be restored. Refresh to retry; other generation jobs have resumed.');
-      set((state) => ({
-        jobs: { ...hydratedJobs, ...state.jobs },
-        hydrated: true,
-        durableCompletionEnabled: data.durableCompletionEnabled === true,
-      }));
+      set((state) => {
+        const jobs = { ...state.jobs };
+        const newlyHydrated: Record<string, GenerationJob> = {};
+        // EditorLayout can remount with jobs still tracked in memory. A DB
+        // row is one logical job, even when its local id isn't hydrated_<id>.
+        // Preserve the initiating local owner when legacy row metadata is
+        // absent; never create a second, unowned poller for that same row.
+        const localByDbId = new Map<string, string>();
+        for (const [id, job] of Object.entries(jobs)) {
+          if (job.dbId) localByDbId.set(job.dbId, id);
+        }
+        for (const hydrated of Object.values(hydratedJobs)) {
+          const existingId = hydrated.dbId ? localByDbId.get(hydrated.dbId) : undefined;
+          if (existingId === undefined) {
+            newlyHydrated[hydrated.id] = hydrated;
+            if (hydrated.dbId) localByDbId.set(hydrated.dbId, hydrated.id);
+            continue;
+          }
+          const existing = jobs[existingId];
+          // Duplicate entries in one list are already represented by the
+          // first hydrated record, without pretending they are distinct.
+          if (!existing) continue;
+          const alreadyReflected = (existing.status === 'completed' || existing.status === 'failed')
+            && existing.needsCompletionSync !== true;
+          // Keep local identity and its known owner. If the DB already has a
+          // terminal result and this record has not reflected it, hand it to
+          // the existing record's completion sync instead of a provider poll.
+          jobs[existingId] = {
+            ...existing,
+            projectId: existing.projectId === undefined ? hydrated.projectId : existing.projectId,
+            ...(!alreadyReflected && hydrated.needsCompletionSync === true && {
+              status: hydrated.status === 'failed' ? 'failed' : 'downloading',
+              progress: hydrated.progress,
+              needsCompletionSync: true,
+            }),
+          };
+        }
+        // Preserve the old ordering: hydrated history first, existing live jobs last.
+        return { jobs: { ...newlyHydrated, ...jobs }, hydrated: true, durableCompletionEnabled: data.durableCompletionEnabled === true };
+      });
     } catch (err) {
       // Network-level TypeError ("Failed to fetch") is expected in dev when
       // the API isn't reachable (missing DATABASE_URL, no Clerk keys, etc.).

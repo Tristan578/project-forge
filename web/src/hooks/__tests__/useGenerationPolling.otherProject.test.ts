@@ -184,6 +184,91 @@ describe('a generation of a project that is no longer open', () => {
     expect(theJob()?.needsCompletionSync).toBe(false);
   });
 
+  it('does not create an ownerless duplicate of an already tracked DB row on editor remount', async () => {
+    useGenerationStore.setState({ jobs: {
+      'live-row': {
+        id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+        provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1',
+      },
+    } });
+    useEditorStore.setState({ projectId: 'project-b' });
+    server.mockImplementation((url) => url === '/api/jobs?status=active'
+      ? Response.json({ jobs: [{
+        id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'pending',
+        progress: 0, createdAt: '2026-12-01T00:00:00Z', tokenUsageId: 'use-1', parameters: {},
+      }] })
+      : answer(url));
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await useGenerationStore.getState().hydrateFromServer(); await vi.advanceTimersByTimeAsync(3100); });
+    // Exact same DB row, no historical owner field. It already has a stronger
+    // local owner; remount must not create a second unowned/polled record.
+    expect(skies()).toEqual([]);
+    expect(Object.keys(useGenerationStore.getState().jobs)).toEqual(['live-row']);
+    expect(theJob()?.projectId).toBe('project-a');
+    expect(calls('/status')).toEqual([]);
+    await open('project-a');
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(theJob()?.status).toBe('completed');
+  });
+
+  it('adopts a saved terminal row into its existing local identity rather than polling expired provider state', async () => {
+    useGenerationStore.setState({ jobs: {
+      'live-row': {
+        id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+        provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+      },
+    } });
+    useEditorStore.setState({ projectId: 'project-b' });
+    server.mockImplementation((url) => {
+      if (url === '/api/jobs?status=active') return Response.json({ durableCompletionEnabled: false, jobs: [{
+        id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'completed',
+        progress: 100, createdAt: '2026-12-01T00:00:00Z', tokenUsageId: 'use-1', parameters: { projectId: 'project-a', durable: true },
+      }] });
+      if (url === '/api/jobs/row-1') return Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider job no longer available' }, { status: 404 });
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await useGenerationStore.getState().hydrateFromServer(); await vi.advanceTimersByTimeAsync(0); });
+    expect(Object.keys(useGenerationStore.getState().jobs)).toEqual(['live-row']);
+    expect(theJob()).toMatchObject({ status: 'downloading', needsCompletionSync: true, projectId: 'project-a' });
+    expect(skies()).toEqual([]);
+    await open('project-a');
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(calls('/status')).toEqual([]);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(theJob()).toMatchObject({ status: 'completed', needsCompletionSync: false });
+  });
+
+  it('does not import twice when remount discovers a saved terminal row during a provider download', async () => {
+    let deliver!: () => void;
+    useGenerationStore.setState({ jobs: {
+      'live-row': {
+        id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+        provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1',
+      },
+    } });
+    server.mockImplementation((url) => {
+      if (url === '/api/jobs?status=active') return Response.json({ jobs: [{
+        id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'completed',
+        progress: 100, createdAt: '2026-12-01T00:00:00Z', tokenUsageId: 'use-1', parameters: { projectId: 'project-a', durable: true },
+      }] });
+      if (url === '/api/jobs/row-1') return Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null });
+      if (url === SKY && calls(SKY).length === 1) return new Promise((resolve) => { deliver = () => resolve(answer(SKY)); });
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(calls(SKY)).toHaveLength(1));
+    await act(async () => { await useGenerationStore.getState().hydrateFromServer(); await vi.advanceTimersByTimeAsync(0); });
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(Object.keys(useGenerationStore.getState().jobs)).toEqual(['live-row']);
+    expect(theJob()).toMatchObject({ status: 'completed', needsCompletionSync: false });
+    await act(async () => { deliver(); await vi.advanceTimersByTimeAsync(3100); });
+    expect(skies()).toHaveLength(1);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(theJob()).toMatchObject({ status: 'completed', needsCompletionSync: false });
+  });
+
   it('does not start a second poll while the original project status read remains in flight', async () => {
     let deliver!: () => void;
     server.mockImplementation((url) => url.includes('/status') && calls('/status').length === 1

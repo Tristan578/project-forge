@@ -187,8 +187,13 @@ export function useGenerationPolling() {
     const poll = async () => {
       // Focus/visibility and the safety interval can fire together. Serialize
       // reads per job so two completed responses cannot import the same asset.
-      const ownedJob = useGenerationStore.getState().jobs[id];
-      if (!ownedJob || !isJobOfProject(ownedJob, useEditorStore.getState().projectId) || inFlightPollsRef.current[id]) return;
+      const livePollCurrent = () => {
+        const current = useGenerationStore.getState().jobs[id];
+        return !!current && current.needsCompletionSync !== true
+          && current.status !== 'completed' && current.status !== 'failed'
+          && isJobOfProject(current, useEditorStore.getState().projectId);
+      };
+      if (!livePollCurrent() || inFlightPollsRef.current[id]) return;
       inFlightPollsRef.current[id] = true;
       try {
       // Synchronous providers (the DALL-E sprite path, #9734) return the
@@ -248,10 +253,10 @@ export function useGenerationPolling() {
         if (durableJob?.dbId) {
           try {
             const dbRes = await fetch(`/api/jobs/${encodeURIComponent(durableJob.dbId)}`);
-            if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
+            if (!livePollCurrent()) return;
             if (dbRes.ok) {
               const dbJob = (await dbRes.json()) as DurableJobRow;
-              if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
+              if (!livePollCurrent()) return;
               const settlement = await settleFromDurableRow(id, type, jobId, dbJob);
               if (settlement !== 'active') {
                 stopPolling(id);
@@ -264,6 +269,7 @@ export function useGenerationPolling() {
         }
       }
 
+      if (!livePollCurrent()) return;
       try {
         const endpoint = getStatusEndpoint(type);
         // Encode the jobId: the status route reads it via
@@ -272,13 +278,13 @@ export function useGenerationPolling() {
         // corrupted or truncated. Provider prediction ids are url-safe today,
         // but encoding is the correct contract and defends any id shape (#9734).
         const response = await fetch(`${endpoint}?jobId=${encodeURIComponent(jobId)}`);
-        if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
+        if (!livePollCurrent()) return;
 
         if (!response.ok) {
           // Read the body BEFORE throwing. The route's message is written for
           // the user and is the only place that says what actually went wrong.
           const body: unknown = await response.json().catch(() => null);
-          if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
+          if (!livePollCurrent()) return;
           const message = statusErrorText(body);
 
           // A 404 is TERMINAL, not transient (#10262). The only 404 a status
@@ -311,7 +317,7 @@ export function useGenerationPolling() {
 
         delete lastStatusErrorRef.current[id];
         const data: StatusResponse = await response.json();
-        if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
+        if (!livePollCurrent()) return;
 
         if (data.status === 'completed') {
           updateJob(id, { status: 'downloading', progress: 100 });
@@ -376,6 +382,10 @@ export function useGenerationPolling() {
     jobId: string,
     dbJob: DurableJobRow,
   ): Promise<'settled' | 'active' | 'deferred'> {
+    const current = useGenerationStore.getState().jobs[id];
+    if (!current) return 'deferred';
+    if ((current.status === 'completed' || current.status === 'failed')
+        && current.needsCompletionSync !== true) return 'settled';
     if (dbJob.status === 'completed') {
       // A hydrated row is already 'downloading' (hydrateFromServer). Writing it
       // again would change nothing on screen and would PATCH the finalized row
@@ -456,9 +466,17 @@ export function useGenerationPolling() {
   ): Promise<'settled' | 'deferred'> {
     const job = useGenerationStore.getState().jobs[id];
     if (!job) return 'deferred';
-    const inItsProject = () => isJobOfProject(job, useEditorStore.getState().projectId);
+    const canImport = () => {
+      const current = useGenerationStore.getState().jobs[id];
+      if (!current || !isJobOfProject(current, useEditorStore.getState().projectId)) return false;
+      const terminal = current.status === 'completed' || current.status === 'failed';
+      // A hydrated terminal row is only a server verdict until local import or
+      // failure/refund reconciliation clears its needs-sync marker.
+      return (!terminal || (fromDurableRow && current.needsCompletionSync === true))
+        && (fromDurableRow || current.needsCompletionSync !== true);
+    };
     const requireItsProject = () => {
-      if (!inItsProject()) throw new Error('Another project was opened');
+      if (!canImport()) throw new Error('Generation import was deferred or superseded');
     };
     const downloadBinary = async (url: string): Promise<Blob> => {
       const blob = await fetchBlob(url);
@@ -820,7 +838,14 @@ export function useGenerationPolling() {
       }
       return 'settled';
     } catch (err) {
-      if (!inItsProject()) {
+      if (!canImport()) {
+        const current = useGenerationStore.getState().jobs[id];
+        // A saved-row hydration, or another already-reflected import, has
+        // superseded this provider response. Do not requeue or refund it.
+        if (!current) return 'deferred';
+        const terminal = current.status === 'completed' || current.status === 'failed';
+        if ((terminal && current.needsCompletionSync !== true)
+          || (!fromDurableRow && current.needsCompletionSync === true)) return 'deferred';
         // No failure: retry in the owner project. A saved terminal result
         // remains authoritative even if QStash is now disabled or the provider
         // no longer knows the original job. Preserve it locally without a
@@ -1126,7 +1151,7 @@ export function useGenerationPolling() {
   useEffect(() => {
     // The job of another project waits until that one is open: its result belongs there.
     const activeJobs = Object.values(jobs).filter(
-      (j) => (j.status === 'pending' || j.status === 'processing') && isJobOfProject(j, projectId)
+      (j) => (j.status === 'pending' || j.status === 'processing') && j.needsCompletionSync !== true && isJobOfProject(j, projectId)
     );
 
     for (const job of activeJobs) {
