@@ -88,7 +88,7 @@ use crate::core::{
 // NOT editor-only: `apply_reverb_zone_commands` is registered in the
 // always-active block, so this import cannot ride the `runtime`-gated group
 // below. The set carries ordering only, never a run condition.
-use crate::core::engine_mode::{AnimationStepSet, ComponentResyncSet, ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
+use crate::core::engine_mode::{AnimationStepSet, ComponentResyncSet, ModeFollowSet, ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
 
 // Editor-only imports
 #[cfg(not(feature = "runtime"))]
@@ -743,6 +743,8 @@ impl Plugin for SelectionPlugin {
                 skeleton2d::compute_bone_world_transforms_2d,
                 skeleton2d::apply_vertex_skinning_2d,
             ).chain().in_set(AnimationStepSet))
+            // The skeleton can go with a command, with undo or redo, and with Stop.
+            .add_systems(Update, skeleton2d::remove_meshes_without_skeleton.in_set(ModeFollowSet))
             // LOD runtime: distance-based LOD level switching + performance metrics
             .add_systems(Update, performance::update_lod_levels.in_set(AnimationStepSet))
             .add_systems(Update, performance::regenerate_missing_lod_meshes)
