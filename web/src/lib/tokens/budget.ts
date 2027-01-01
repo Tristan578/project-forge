@@ -11,7 +11,7 @@
  * Spec: specs/2026-04-12-e1-pipeline-integration.md (Deliverable 3)
  */
 
-import { deductTokens, refundTokenAmount, getTokenBalance } from './service';
+import { deductTokens, getTokenBalance } from './service';
 import type { TokenBalance } from './service';
 
 // ---------------------------------------------------------------------------
@@ -96,9 +96,10 @@ export async function reserveTokenBudget(
  * Release unused tokens after pipeline completes or cancels.
  *
  * Calculates (reserved - actualUsed) and refunds the difference.
- * Uses refundTokenAmount() with a reservationId, so the refund is idempotent: its
- * INSERT is guarded by ON CONFLICT DO NOTHING against the UNIQUE partial index
- * uq_token_usage_refund_idempotent (#8662), crediting at most once even on retry.
+ * Close, insert the idempotent partial-refund row and credit the correct pools
+ * in one statement. A later release cannot choose a different actualUsed, even
+ * when the first release did not need a refund. A per-invocation identifier
+ * recovers a committed credit if the database response was lost.
  */
 export async function releaseUnusedBudget(
   userId: string,
@@ -110,42 +111,64 @@ export async function releaseUnusedBudget(
     return { refunded: 0, remaining };
   }
 
-  // Look up the original reservation to find reserved amount
-  // We use getTokenBalance to get current state, but the reserved amount
-  // is tracked via metadata on the original usage record
   const { getNeonSql, queryWithResilience } = await import('../db/client');
   const neonSql = getNeonSql();
+  const releaseId = crypto.randomUUID();
+  const used = Math.max(0, actualUsed);
 
+  // The guarded row UPDATE serializes competing releases and establishes the
+  // compatibility contract for any later reservation-debit feature.
   const rows = await queryWithResilience(() =>
     neonSql`
-      SELECT tokens, metadata
-      FROM token_usage
-      WHERE id = ${reservationId}::uuid
-        AND user_id = ${userId}::uuid
-        AND operation = 'pipeline_reserve'
-      LIMIT 1
+      WITH closed AS (
+        UPDATE token_usage
+        SET metadata = COALESCE(metadata, '{}'::jsonb) ||
+          jsonb_build_object('released', true, 'releaseId', ${releaseId}::text)
+        WHERE id = ${reservationId}::uuid
+          AND user_id = ${userId}::uuid
+          AND operation = 'pipeline_reserve'
+          AND NOT COALESCE(metadata, '{}'::jsonb) ? 'released'
+        RETURNING tokens, source, metadata
+      ), amounts AS (
+        SELECT source, GREATEST(tokens - ${used}::integer, 0) AS amount,
+          CASE WHEN source = 'monthly' THEN GREATEST(tokens - ${used}::integer, 0)
+            WHEN source = 'mixed' AND tokens > 0 AND metadata ? '_split' THEN
+              ROUND((metadata #>> '{_split,monthly}')::numeric *
+                GREATEST(tokens - ${used}::integer, 0) / tokens)::integer
+            ELSE 0 END AS monthly
+        FROM closed
+      ), ins AS (
+        INSERT INTO token_usage (user_id, operation, tokens, source, metadata)
+        SELECT ${userId}::uuid, 'partial_refund', -amount, source,
+          jsonb_build_object('reason', 'pipeline_unused_budget',
+            'refundedUsageId', ${reservationId}::text, 'releaseId', ${releaseId}::text)
+        FROM amounts WHERE amount > 0
+        ON CONFLICT (user_id, operation, (metadata->>'refundedUsageId'))
+          WHERE operation IN ('refund','partial_refund') DO NOTHING
+        RETURNING id
+      ), credited AS (
+        UPDATE users SET monthly_tokens_used = GREATEST(0, monthly_tokens_used - amounts.monthly),
+          addon_tokens = addon_tokens + amounts.amount - amounts.monthly, updated_at = NOW()
+        FROM amounts WHERE users.id = ${userId}::uuid AND EXISTS (SELECT 1 FROM ins)
+        RETURNING amounts.amount
+      )
+      SELECT COALESCE((SELECT amount FROM credited), 0) AS refunded
     `
   );
-
-  if (rows.length === 0) {
-    const remaining = await getTokenBalance(userId);
-    return { refunded: 0, remaining };
+  let refunded = Number((rows[0] as { refunded?: number } | undefined)?.refunded ?? 0);
+  if (!refunded) {
+    // A resilience retry after a committed response loss sees no open row.
+    // Only this invocation's actual refund, not another caller's, is returned.
+    const prior = await queryWithResilience(() => neonSql`
+      SELECT -tokens AS refunded FROM token_usage
+      WHERE user_id = ${userId}::uuid AND operation = 'partial_refund'
+        AND metadata->>'refundedUsageId' = ${reservationId}::text
+        AND metadata->>'releaseId' = ${releaseId}::text
+    `);
+    refunded = Number((prior[0] as { refunded?: number } | undefined)?.refunded ?? 0);
   }
-
-  const reserved = (rows[0] as { tokens: number }).tokens;
-  const refundAmount = Math.max(0, reserved - actualUsed);
-
-  if (refundAmount > 0) {
-    await refundTokenAmount(
-      userId,
-      refundAmount,
-      'pipeline_unused_budget',
-      reservationId,
-    );
-  }
-
   const remaining = await getTokenBalance(userId);
-  return { refunded: refundAmount, remaining };
+  return { refunded, remaining };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,7 @@
+# Pipeline reservation release compatibility
+
+Release closes the reservation and writes its partial-refund ledger row and balance adjustment in one database statement. The first settlement wins even when no refund is necessary. A retry of the same database invocation can recover its committed refund; a separate release cannot amend the first result. Monthly and add-on allocation follows the existing token service policy, and no database schema or provider behavior changes in this compatibility release.
+
+The new sound-step reservation debit protocol is a separate feature, not enabled here. Before introducing it, verify this compatibility release is fully serving all production traffic, with the pre-compatibility release handler no longer reachable. A rolling deployment that mixes an old release handler with a new reservation debit cannot serialize both operations. This prerequisite is not satisfied merely by a green preview build or a canary response. Later rollback must retain the compatible release handler or keep build debits disabled.
+
+Existing historical records that were released with zero refund before this compatibility change have no reliable closure marker. A later debit feature must require explicit versioned eligibility rather than treating those records as open. This change does not alter client-reported non-generation step accounting or billing-cycle allocation rules.

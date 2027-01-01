@@ -1,0 +1,127 @@
+// @vitest-environment node
+/** Actual synthetic PostgreSQL settlement regressions; no live token accounts. */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TestHarness, SeedUserOverrides } from '@/lib/db/__tests__/pgliteHarness';
+
+const harnessRef = vi.hoisted(() => ({ current: null as TestHarness | null }));
+const lost = vi.hoisted(() => ({ current: false }));
+const harness = () => harnessRef.current!;
+vi.mock('@/lib/db/client', () => ({
+  getNeonSql: () => harness().neonSql,
+  getDb: () => harness().db,
+  queryWithResilience: async <T>(operation: () => Promise<T>): Promise<T> => {
+    if (lost.current) await operation();
+    return operation();
+  },
+}));
+
+import { createTestHarness, getUserRow, seedUser } from '@/lib/db/__tests__/pgliteHarness';
+import { releaseUnusedBudget, reserveTokenBudget } from '../budget';
+import { refundTokenAmount } from '../service';
+
+beforeAll(async () => { harnessRef.current = await createTestHarness(); });
+afterAll(async () => { await harnessRef.current?.close(); });
+beforeEach(async () => { lost.current = false; await harness().truncateAll(); });
+
+async function user(tokens: SeedUserOverrides = { monthlyTokens: 100 }) {
+  return (await seedUser(harness().neonSql, { tier: 'creator', ...tokens })).id;
+}
+async function reserve(userId: string, tokens = 30) {
+  const result = await reserveTokenBudget(userId, tokens);
+  if (!result.success) throw new Error('reservation failed');
+  return result.reservationId;
+}
+async function pools(userId: string) {
+  const row = (await getUserRow(harness().neonSql, userId))!;
+  return { monthlyUsed: Number(row.monthly_tokens_used), addon: Number(row.addon_tokens) };
+}
+async function ledger(userId: string): Promise<number> {
+  const [row] = await harness().neonSql`SELECT COALESCE(SUM(tokens), 0) AS spent FROM token_usage WHERE user_id = ${userId}::uuid`;
+  return Number(row!.spent);
+}
+
+describe('reservation compatibility settlement', () => {
+  it('makes a zero-credit release final rather than allowing a changed replay', async () => {
+    const id = await user(); const reservation = await reserve(id);
+    expect((await releaseUnusedBudget(id, reservation, 30)).refunded).toBe(0);
+    expect(await pools(id)).toEqual({ monthlyUsed: 30, addon: 0 });
+    expect((await releaseUnusedBudget(id, reservation, 0)).refunded).toBe(0);
+    expect(await pools(id)).toEqual({ monthlyUsed: 30, addon: 0 });
+    expect(await ledger(id)).toBe(30);
+  });
+
+  it('reports only an actual credit, not an idempotently rejected duplicate', async () => {
+    const id = await user(); const reservation = await reserve(id);
+    expect((await releaseUnusedBudget(id, reservation, 10)).refunded).toBe(20);
+    expect((await releaseUnusedBudget(id, reservation, 10)).refunded).toBe(0);
+    expect(await pools(id)).toEqual({ monthlyUsed: 10, addon: 0 });
+    expect(await ledger(id)).toBe(10);
+  });
+
+  it('preserves exact monthly/addon allocation and recovers its committed credit after response loss', async () => {
+    const id = await user({ monthlyTokens: 10, addonTokens: 90 }); const reservation = await reserve(id);
+    lost.current = true;
+    const result = await releaseUnusedBudget(id, reservation, 0);
+    lost.current = false;
+    expect(result.refunded).toBe(30);
+    expect(await pools(id)).toEqual({ monthlyUsed: 0, addon: 90 });
+    expect(await ledger(id)).toBe(0);
+    expect((await releaseUnusedBudget(id, reservation, 0)).refunded).toBe(0);
+  });
+
+  it('settles concurrent conflicting release requests at most once', async () => {
+    const id = await user(); const reservation = await reserve(id);
+    const results = await Promise.all([releaseUnusedBudget(id, reservation, 10), releaseUnusedBudget(id, reservation, 20)]);
+    const refunds = results.map(r => r.refunded);
+    expect(refunds.filter(amount => amount > 0)).toHaveLength(1);
+    const credited = refunds[0] + refunds[1];
+    expect([10, 20]).toContain(credited);
+    expect(await pools(id)).toEqual({ monthlyUsed: 30 - credited, addon: 0 });
+    expect(await ledger(id)).toBe(30 - credited);
+  });
+
+  it('preserves the existing proportional mixed-pool and add-on-only allocation policy', async () => {
+    const mixed = await user({ monthlyTokens: 10, addonTokens: 90 });
+    const mixedReservation = await reserve(mixed);
+    expect((await releaseUnusedBudget(mixed, mixedReservation, 15)).refunded).toBe(15);
+    expect(await pools(mixed)).toEqual({ monthlyUsed: 5, addon: 80 });
+    expect(await ledger(mixed)).toBe(15);
+    const addon = await user({ monthlyTokens: 0, addonTokens: 100 });
+    const addonReservation = await reserve(addon);
+    expect((await releaseUnusedBudget(addon, addonReservation, 15)).refunded).toBe(15);
+    expect(await pools(addon)).toEqual({ monthlyUsed: 0, addon: 85 });
+    expect(await ledger(addon)).toBe(15);
+  });
+
+  it('does not take credit for a refund previously committed by legacy code', async () => {
+    const id = await user(); const reservation = await reserve(id);
+    await refundTokenAmount(id, 30, 'pipeline_unused_budget', reservation);
+    expect((await releaseUnusedBudget(id, reservation, 0)).refunded).toBe(0);
+    expect(await pools(id)).toEqual({ monthlyUsed: 0, addon: 0 });
+    expect(await ledger(id)).toBe(0);
+  });
+
+  it('rolls back closure on refund write failure and can settle after recovery', async () => {
+    const id = await user(); const reservation = await reserve(id);
+    await harness().neonSql`ALTER TABLE token_usage ADD CONSTRAINT test_fail_refund CHECK (operation <> 'partial_refund')`;
+    try {
+      await expect(releaseUnusedBudget(id, reservation, 0)).rejects.toThrow();
+      expect(await pools(id)).toEqual({ monthlyUsed: 30, addon: 0 });
+      expect(await ledger(id)).toBe(30);
+      const [row] = await harness().neonSql`SELECT metadata FROM token_usage WHERE id = ${reservation}::uuid`;
+      expect(row?.metadata).not.toMatchObject({ released: true });
+    } finally {
+      await harness().neonSql`ALTER TABLE token_usage DROP CONSTRAINT test_fail_refund`;
+    }
+    expect((await releaseUnusedBudget(id, reservation, 0)).refunded).toBe(30);
+    expect(await pools(id)).toEqual({ monthlyUsed: 0, addon: 0 });
+  });
+
+  it('does not close or refund reservations owned by another user', async () => {
+    const owner = await user(); const other = await user(); const reservation = await reserve(owner);
+    expect((await releaseUnusedBudget(other, reservation, 0)).refunded).toBe(0);
+    expect(await pools(other)).toEqual({ monthlyUsed: 0, addon: 0 });
+    expect(await pools(owner)).toEqual({ monthlyUsed: 30, addon: 0 });
+    expect((await releaseUnusedBudget(owner, reservation, 0)).refunded).toBe(30);
+  });
+});

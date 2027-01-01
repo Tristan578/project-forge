@@ -3,12 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // ---------- Mocks ----------
 
 const mockDeductTokens = vi.fn();
-const mockRefundTokenAmount = vi.fn();
 const mockGetTokenBalance = vi.fn();
 
 vi.mock('@/lib/tokens/service', () => ({
   deductTokens: (...args: unknown[]) => mockDeductTokens(...args),
-  refundTokenAmount: (...args: unknown[]) => mockRefundTokenAmount(...args),
   getTokenBalance: (...args: unknown[]) => mockGetTokenBalance(...args),
 }));
 
@@ -39,7 +37,6 @@ function resetMocks() {
   vi.clearAllMocks();
   mockNeonSqlResults.length = 0;
   mockGetTokenBalance.mockResolvedValue(MOCK_BALANCE);
-  mockRefundTokenAmount.mockResolvedValue(undefined);
 }
 
 // ---------- Tests ----------
@@ -119,46 +116,50 @@ describe('releaseUnusedBudget', () => {
   beforeEach(resetMocks);
 
   it('refunds the difference between reserved and actual', async () => {
-    // Mock DB query returning the reservation record
-    mockNeonSqlResults.push([{ tokens: 200, metadata: { estimatedTotal: 200 } }]);
+    // The real CTE calculates 200 - 120; synthetic PostgreSQL tests exercise
+    // the actual balance/ledger and rollback rather than mocking that arithmetic.
+    mockNeonSqlResults.push([{ refunded: 80 }]);
 
     const result = await releaseUnusedBudget('user-1', 'res-123', 120);
 
     expect(result.refunded).toBe(80);
-    expect(mockRefundTokenAmount).toHaveBeenCalledWith(
-      'user-1',
-      80,
-      'pipeline_unused_budget',
-      'res-123',
-    );
+    expect(mockNeonSql).toHaveBeenCalledTimes(1);
+    const [sql, ...params] = mockNeonSql.mock.calls[0];
+    expect(sql.join('?')).toContain('WITH closed AS');
+    expect(sql.join('?')).toContain('ON CONFLICT');
+    expect(sql.join('?')).toContain('UPDATE users');
+    expect(params).toEqual(expect.arrayContaining(['user-1', 'res-123', 120]));
   });
 
   it('does not refund when actual equals reserved', async () => {
-    mockNeonSqlResults.push([{ tokens: 100, metadata: {} }]);
+    mockNeonSqlResults.push([{ refunded: 0 }], []);
 
     const result = await releaseUnusedBudget('user-1', 'res-123', 100);
 
     expect(result.refunded).toBe(0);
-    expect(mockRefundTokenAmount).not.toHaveBeenCalled();
+    expect(mockNeonSql).toHaveBeenCalledTimes(2);
+    expect(mockNeonSql.mock.calls[0][0].join('?')).toContain('GREATEST(tokens -');
+    expect(mockNeonSql.mock.calls[1][0].join('?')).toContain("metadata->>'releaseId'");
   });
 
   it('does not refund when actual exceeds reserved', async () => {
-    mockNeonSqlResults.push([{ tokens: 100, metadata: {} }]);
+    mockNeonSqlResults.push([{ refunded: 0 }], []);
 
     const result = await releaseUnusedBudget('user-1', 'res-123', 150);
 
     expect(result.refunded).toBe(0);
-    expect(mockRefundTokenAmount).not.toHaveBeenCalled();
+    expect(mockNeonSql.mock.calls[0].slice(1)).toContain(150);
+    expect(mockNeonSql).toHaveBeenCalledTimes(2);
   });
 
   it('handles missing reservation record gracefully', async () => {
     // No rows returned
-    mockNeonSqlResults.push([]);
+    mockNeonSqlResults.push([{ refunded: 0 }], []);
 
     const result = await releaseUnusedBudget('user-1', 'nonexistent', 50);
 
     expect(result.refunded).toBe(0);
-    expect(mockRefundTokenAmount).not.toHaveBeenCalled();
+    expect(mockNeonSql).toHaveBeenCalledTimes(2);
   });
 
   it('is a no-op for free reservations', async () => {
@@ -169,7 +170,7 @@ describe('releaseUnusedBudget', () => {
   });
 
   it('returns current balance after release', async () => {
-    mockNeonSqlResults.push([{ tokens: 200, metadata: {} }]);
+    mockNeonSqlResults.push([{ refunded: 80 }]);
     const updatedBalance = { ...MOCK_BALANCE, total: 780 };
     mockGetTokenBalance.mockResolvedValue(updatedBalance);
 
