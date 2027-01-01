@@ -264,8 +264,8 @@ fn undo_does_not_add_a_second_copy_of_an_object_that_is_there() {
 
 #[test]
 fn redo_keeps_an_object_that_was_moved_under_the_tree_after_the_undo() {
-    // Moving an object in the hierarchy is not an undo step, so nothing could
-    // bring the chair back if redo removed it.
+    // A move that was not recorded: nothing could bring the chair back if redo
+    // removed it. The author's own moves are steps (#10680).
     let mut world = furnished();
     delete(&mut world, &["table"]);
     undo(&mut world);
@@ -408,4 +408,66 @@ fn a_very_deep_tree_survives_delete_and_undo() {
     undo(&mut world);
     assert_eq!(ids(&mut world).len(), 10_000);
     assert_eq!(parent_of(&mut world, "9999").as_deref(), Some("9998"));
+}
+
+/// An imported model has a hidden first child. The move is a step of its own (#10680), and
+/// both steps have to count the places alike.
+#[test]
+fn an_object_moved_out_of_a_model_comes_back_to_its_place_after_the_model_was_deleted() {
+    use crate::core::pending_commands::ReparentRequest;
+    let mut world = base_world();
+    let model = spawn(&mut world, "model", 0.0, None);
+    let hidden = world.spawn(ChildOf(model)).id();
+    for (x, id) in [(1.0, "a"), (2.0, "b"), (3.0, "c")] {
+        spawn(&mut world, id, x, Some("model"));
+    }
+    let order = |world: &mut World| -> Vec<Option<String>> {
+        let Some(model) = find(world, "model") else { return Vec::new() };
+        let children: Vec<Entity> = world.get::<Children>(model).map(|c| c.to_vec()).unwrap_or_default();
+        children.iter().map(|e| world.get::<EntityId>(*e).map(|id| id.0.clone())).collect()
+    };
+    let named = |ids: &[&str]| ids.iter().map(|id| Some(id.to_string())).collect::<Vec<_>>();
+    world.resource_mut::<PendingCommands>().queue_reparent(ReparentRequest {
+        entity_id: "a".into(), new_parent_id: None, insert_index: None, request_id: None,
+    });
+    world.run_system_cached(crate::core::reparent::apply_reparent_requests).unwrap();
+    assert!(world.get_entity(hidden).is_ok());
+
+    delete(&mut world, &["model"]);
+    undo(&mut world);
+    assert_eq!(order(&mut world), named(&["b", "c"]));
+    undo(&mut world);
+    assert_eq!(order(&mut world), named(&["a", "b", "c"]));
+    redo(&mut world);
+    redo(&mut world);
+    assert_eq!(ids(&mut world), ["a"]);
+
+    // A child of a parent that stays goes back to its own place, behind the hidden one.
+    undo(&mut world);
+    undo(&mut world);
+    let model = find(&mut world, "model").unwrap();
+    let hidden = world.spawn_empty().id();
+    world.entity_mut(model).insert_children(0, &[hidden]);
+    delete(&mut world, &["b"]);
+    undo(&mut world);
+    assert_eq!(order(&mut world), [vec![None], named(&["a", "b", "c"])].concat());
+}
+
+#[test]
+fn undo_survives_a_parent_that_is_removed_before_the_children_are_attached() {
+    use crate::core::entity_tree::attach_restored;
+    use crate::core::history::DeletedEntity;
+    let mut world = base_world();
+    let parent = spawn(&mut world, "parent", 0.0, None);
+    let child = spawn(&mut world, "child", 0.0, None);
+    let mut snapshot = EntitySnapshot::new(
+        "child".into(), EntityType::Cube, "child".into(), TransformSnapshot::from(&Transform::default()),
+    );
+    snapshot.parent_id = Some("parent".into());
+    let deleted = [DeletedEntity { snapshot, sibling_index: Some(0), world_transform: None }];
+    world.commands().entity(parent).despawn();
+    attach_restored(&mut world.commands(), &deleted, &[], &[("child", child)].into(), |_| Some(parent));
+    world.flush();
+    assert_eq!(ids(&mut world), ["child"]);
+    assert_eq!(parent_of(&mut world, "child"), None);
 }
