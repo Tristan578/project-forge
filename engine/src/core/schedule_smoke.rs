@@ -1182,6 +1182,11 @@ fn the_history_follows_the_engine_mode() {
     ));
     // A group holds what the systems between `First` and `Last` record.
     assert!(bridge_code_without_comments().contains(".add_systems(Last, core::history::close_history_group)"));
+    // What it does not record is a change that Undo leaves out without a word (#10844).
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(
+        "add_systems(Last,core::scene_settings::record_setting_changes.before(core::history::close_history_group))"
+    ));
     // A scene that is loaded during Play must not make the history forget the game.
     let scene_io = include_str!("../bridge/scene_io.rs");
     assert!(!scene_io.contains("*history = "), "use `HistoryStack::clear`");
@@ -1319,7 +1324,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
         &[
             "render_errors::emit_render_error_reports", "render_errors::emit_command_error_reports", "scripts::emit_play_tick_system", "game::emit_game_events_system",
             "game::emit_character_grounded_system", "game::emit_character_controller_diagnostics_system",
-            "query::emit_quality_on_change", "skeleton2d::emit_skeletal_animation2d_changes", "audio::apply_audio_playback",
+            "query::emit_quality_on_change", "query::emit_settings_on_change", "skeleton2d::emit_skeletal_animation2d_changes", "audio::apply_audio_playback",
             "performance::collect_performance_metrics", "edit_mode::emit_edit_mode_selection",
             "core_systems::emit_scene_graph_updates", "core_systems::emit_history_updates",
             "animation::poll_animation_state", "core_systems::process_pick_buffer", "core_systems::emit_selection_events",

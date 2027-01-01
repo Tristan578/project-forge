@@ -23,6 +23,7 @@ use super::pending_commands::EntityType;
 use super::physics::{JointData, PhysicsData};
 use super::physics_2d::{PhysicsJoint2d, Physics2dData};
 use super::quality::QualitySettings;
+use super::scene_settings::SceneSettings;
 use super::scripting::ScriptData;
 use super::shader_effects::ShaderEffectData;
 use super::lod::LodData;
@@ -549,6 +550,11 @@ pub enum UndoableAction {
         old_settings: QualitySettings,
         new_settings: QualitySettings,
     },
+    /// Settings of the whole scene changed. See [`super::scene_settings`].
+    SettingsChange {
+        old: Box<SceneSettings>,
+        new: Box<SceneSettings>,
+    },
     /// Physics was switched on or off. `None`: the object had no physics data yet.
     PhysicsToggle {
         entity_id: String,
@@ -632,6 +638,7 @@ impl UndoableAction {
             UndoableAction::GameCameraChange { new_camera: None, .. } => "Remove Game Camera".to_string(),
             UndoableAction::ActiveGameCameraChange { .. } => "Active Camera Change".to_string(),
             UndoableAction::QualityChange { .. } => "Quality Change".to_string(),
+            UndoableAction::SettingsChange { old, new } => SceneSettings::name_of_change(old, new).to_string(),
             UndoableAction::PhysicsToggle { new_enabled: true, .. } => "Turn Physics On".to_string(),
             UndoableAction::PhysicsToggle { new_enabled: false, .. } => "Turn Physics Off".to_string(),
             UndoableAction::Group { label, .. } => label.clone(),
@@ -654,6 +661,8 @@ pub struct HistoryStack {
     playing: bool,
     /// Collects what is pushed until the group ends.
     open_group: Option<OpenGroup>,
+    /// The settings of the scene as of the newest step. `None` right after a scene was opened.
+    pub(super) known_settings: Option<SceneSettings>,
 }
 
 /// A group that has begun and not ended.
@@ -678,6 +687,7 @@ impl Default for HistoryStack {
             dirty: false,
             playing: false,
             open_group: None,
+            known_settings: None,
         }
     }
 }
@@ -693,10 +703,10 @@ impl HistoryStack {
     ///
     /// While a game runs this does nothing. Stop puts the scene back, so the step
     /// would describe a change that is not there: redoing the delete of a script
-    /// would delete the authored object (#10608). The quality profile is not part
-    /// of the scene and stays changed, so that step is kept.
+    /// would delete the authored object (#10608). Stop leaves the quality profile and
+    /// the settings of the scene as they are, so those steps are kept.
     pub fn push(&mut self, action: UndoableAction) {
-        if self.playing && !matches!(action, UndoableAction::QualityChange { .. }) {
+        if self.playing && !matches!(action, UndoableAction::QualityChange { .. } | UndoableAction::SettingsChange { .. }) {
             return;
         }
         self.redo_stack.clear();

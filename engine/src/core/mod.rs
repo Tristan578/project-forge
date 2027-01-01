@@ -83,6 +83,7 @@ pub mod shader_effects;
 pub mod scene;
 pub mod scene_file;
 pub mod scene_graph;
+pub mod scene_settings;
 pub mod scripting;
 pub mod simulation_clock;
 pub mod selection;
