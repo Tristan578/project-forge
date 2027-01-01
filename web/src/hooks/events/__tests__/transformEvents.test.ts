@@ -396,6 +396,7 @@ describe('handleTransformEvent', () => {
      */
     it('applies a transform for an entity that becomes primary on the next microtask', async () => {
       actions.primaryId = 'old-entity';
+      Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new-entity' });
 
       handleTransformEvent(
         'TRANSFORM_CHANGED',

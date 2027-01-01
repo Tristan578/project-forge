@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
-import { cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
+import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
 import { TUTORIALS } from '@/data/tutorials';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { GameDetailModal } from '../community/GameDetailModal';
@@ -64,12 +64,12 @@ describe('the page behind an overlay', () => {
   });
 
   it.each(OPEN_FROM_STORE)('is held by %s only while it is open', (_name, overlay, open) => {
-    const { unmount } = render(overlay);
-    expect(pageOverflow()).toBe('');
-    unmount();
-    useOnboardingStore.setState(open);
     render(overlay);
+    expect(pageOverflow()).toBe('');
+    act(() => { useOnboardingStore.setState(open); });
     expect(pageOverflow()).toBe('hidden');
+    act(() => { useOnboardingStore.setState({ ...initialOnboarding, isNewUser: false }); });
+    expect(pageOverflow()).toBe('');
   });
 
   it('is held by NewProjectDialog only while it is open', () => {
@@ -87,5 +87,53 @@ describe('the page behind an overlay', () => {
     expect(pageOverflow()).toBe('hidden');
     fireEvent.click(menuButton);
     expect(pageOverflow()).toBe('');
+  });
+
+  it('keeps the page locked when the project menu becomes a delete confirmation and Cancel never deletes', () => {
+    const project = { id: 'p', name: 'Cave', thumbnail: null, entityCount: 1, updatedAt: new Date().toISOString() };
+    const onDelete = vi.fn();
+    render(<ProjectCard project={project} onOpen={noop} onDelete={onDelete} onRename={noop} />);
+    fireEvent.click(screen.getAllByRole('button')[0]);
+    expect(pageOverflow()).toBe('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByText('Delete this project?')).toBeVisible();
+    expect(pageOverflow()).toBe('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(pageOverflow()).toBe('');
+  });
+
+  it('releases the project confirmation lock only after the explicit delete action', () => {
+    const project = { id: 'p', name: 'Cave', thumbnail: null, entityCount: 1, updatedAt: new Date().toISOString() };
+    const onDelete = vi.fn();
+    render(<ProjectCard project={project} onOpen={noop} onDelete={onDelete} onRename={noop} />);
+    fireEvent.click(screen.getAllByRole('button')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(pageOverflow()).toBe('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith('p');
+    expect(pageOverflow()).toBe('');
+  });
+
+  it('preserves another overlay lock and restores the original inline styles only after final close', () => {
+    const root = document.documentElement;
+    const original = root.getAttribute('style');
+    root.style.overflow = 'scroll';
+    root.style.paddingRight = '7px';
+    try {
+      const outer = render(<GameDetailModal gameId="g" onClose={noop} />);
+      const inner = render(<UpgradePrompt feature="AI" requiredTier="creator" onClose={noop} />);
+      expect(pageOverflow()).toBe('hidden');
+      inner.unmount();
+      expect(pageOverflow()).toBe('hidden');
+      outer.unmount();
+      expect(pageOverflow()).toBe('scroll');
+      expect(root.style.paddingRight).toBe('7px');
+    } finally {
+      cleanup();
+      if (original === null) root.removeAttribute('style');
+      else root.setAttribute('style', original);
+    }
   });
 });

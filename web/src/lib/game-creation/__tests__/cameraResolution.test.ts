@@ -16,7 +16,8 @@ import {
   normalizeCameraMode,
   resolveCameraEntityId,
 } from '../cameraResolution';
-import { MODE_READS_DAMPING } from '@/lib/game/gameCameraPayload';
+import { MODE_READS_DAMPING, NUMERIC_CAMERA_FIELDS } from '@/lib/game/gameCameraPayload';
+import type { NumericCameraField } from '@/lib/game/gameCameraPayload';
 import type { GameCameraMode } from '@/stores/slices/types';
 
 /**
@@ -146,11 +147,11 @@ describe('filterCameraNumerics', () => {
 
   describe('GDD spellings', () => {
     it('maps altitude onto topDownHeight', () => {
-      expect(filterCameraNumerics({ altitude: 18 }, FOLLOW)).toEqual({ topDownHeight: 18 });
+      expect(filterCameraNumerics({ altitude: 18 }, 'topDown')).toEqual({ topDownHeight: 18 });
     });
 
     it('lets an explicit engine field win over the alias', () => {
-      expect(filterCameraNumerics({ altitude: 18, topDownHeight: 25 }, FOLLOW)).toEqual({
+      expect(filterCameraNumerics({ altitude: 18, topDownHeight: 25 }, 'topDown')).toEqual({
         topDownHeight: 25,
       });
     });
@@ -159,13 +160,13 @@ describe('filterCameraNumerics', () => {
       // The direct key is dropped by the finite check, so the field is still
       // unset when the alias pass runs — matching what a user would expect from
       // "I gave you one number that works and one that does not".
-      expect(filterCameraNumerics({ altitude: 18, topDownHeight: Number.NaN }, FOLLOW)).toEqual({
+      expect(filterCameraNumerics({ altitude: 18, topDownHeight: Number.NaN }, 'topDown')).toEqual({
         topDownHeight: 18,
       });
     });
 
     it('drops an unsendable alias value', () => {
-      expect(filterCameraNumerics({ altitude: 'high' }, FOLLOW)).toEqual({});
+      expect(filterCameraNumerics({ altitude: 'high' }, 'topDown')).toEqual({});
     });
   });
 
@@ -200,22 +201,22 @@ describe('filterCameraNumerics', () => {
     });
 
     it.each([
-      ['followDistance', -5],
-      ['followHeight', -2],
-      ['followOffsetX', -3],
-      ['firstPersonHeight', -1.7],
-      ['firstPersonMouseSensitivity', -0.1],
-      ['sideScrollerDistance', -10],
-      ['topDownHeight', -15],
-      ['orbitalDistance', -8],
-      ['orbitalAutoRotateSpeed', -15],
-    ])('keeps a negative %s, which is a framing and not a fault', (field, value) => {
+      ['followDistance', -5, FOLLOW],
+      ['followHeight', -2, FOLLOW],
+      ['followOffsetX', -3, FOLLOW],
+      ['firstPersonHeight', -1.7, 'firstPerson'],
+      ['firstPersonMouseSensitivity', -0.1, 'firstPerson'],
+      ['sideScrollerDistance', -10, 'sideScroller'],
+      ['topDownHeight', -15, 'topDown'],
+      ['orbitalDistance', -8, 'orbital'],
+      ['orbitalAutoRotateSpeed', -15, 'orbital'],
+    ] as const)('keeps a negative %s, which is a framing and not a fault', (field, value, mode) => {
       // A negative distance frames from the front (`offset[2] = -distance`), a
       // negative sensitivity is inverted look, a negative orbital radius is a
       // 180-degree phase shift, a negative rotate speed orbits the other way.
       // Refusing these would substitute this module's taste for the author's —
       // the same silent substitution the policy exists to prevent.
-      expect(filterCameraNumerics({ [field]: value }, FOLLOW)).toEqual({ [field]: value });
+      expect(filterCameraNumerics({ [field]: value }, mode)).toEqual({ [field]: value });
     });
 
     it('applies the policy to the field an alias maps ONTO, not to the alias name', () => {
@@ -223,7 +224,7 @@ describe('filterCameraNumerics', () => {
       // negative survives. The assertion that matters is which side the lookup
       // happens on: keying the policy by the written name would let any future
       // aliased field be set past its own guard by spelling it the GDD's way.
-      expect(filterCameraNumerics({ altitude: -18 }, FOLLOW)).toEqual({ topDownHeight: -18 });
+      expect(filterCameraNumerics({ altitude: -18 }, 'topDown')).toEqual({ topDownHeight: -18 });
     });
   });
 
@@ -429,7 +430,7 @@ describe('classifyCameraConfigKeys', () => {
    * reason looks for the wrong fix.
    */
   it('separates a real field carrying a value that cannot be sent', () => {
-    expect(classifyCameraConfigKeys({ topDownHeight: '25' }, FOLLOW)).toEqual({
+    expect(classifyCameraConfigKeys({ topDownHeight: '25' }, 'topDown')).toEqual({
       unknown: [],
       unusable: [{ key: 'topDownHeight', reason: 'not a finite number' }],
       unusedByMode: [],
@@ -453,7 +454,8 @@ describe('classifyCameraConfigKeys', () => {
   });
 
   it('says nothing about keys that reached the engine', () => {
-    expect(classifyCameraConfigKeys({ followDistance: 7, altitude: 18 }, FOLLOW)).toEqual(EMPTY);
+    expect(classifyCameraConfigKeys({ followDistance: 7 }, FOLLOW)).toEqual(EMPTY);
+    expect(classifyCameraConfigKeys({ altitude: 18 }, 'topDown')).toEqual(EMPTY);
     expect(classifyCameraConfigKeys({ followHeight: 0 }, FOLLOW)).toEqual(EMPTY);
     expect(classifyCameraConfigKeys({ followSmoothing: 0 }, FOLLOW)).toEqual(EMPTY);
   });
@@ -462,7 +464,7 @@ describe('classifyCameraConfigKeys', () => {
     // Accepted-then-overridden is still "this key did nothing" from the user's
     // side, but the fix is to delete one of the two spellings — a different act
     // from correcting a name or a value, so it gets its own bucket.
-    expect(classifyCameraConfigKeys({ altitude: 18, topDownHeight: 25 }, FOLLOW)).toEqual({
+    expect(classifyCameraConfigKeys({ altitude: 18, topDownHeight: 25 }, 'topDown')).toEqual({
       unknown: [],
       unusable: [],
       unusedByMode: [],
@@ -470,7 +472,7 @@ describe('classifyCameraConfigKeys', () => {
     });
     // It only loses to a SENDABLE value, mirroring `filterCameraNumerics`: the
     // explicit NaN is dropped, so the alias is what actually applied.
-    expect(classifyCameraConfigKeys({ altitude: 18, topDownHeight: Number.NaN }, FOLLOW)).toEqual({
+    expect(classifyCameraConfigKeys({ altitude: 18, topDownHeight: Number.NaN }, 'topDown')).toEqual({
       unknown: [],
       unusable: [{ key: 'topDownHeight', reason: 'not a finite number' }],
       unusedByMode: [],
@@ -478,7 +480,7 @@ describe('classifyCameraConfigKeys', () => {
     });
   });
 
-  it('sorts a mixed config into all three buckets at once', () => {
+  it('sorts a mixed config into all four buckets at once', () => {
     expect(
       classifyCameraConfigKeys({
         tilt: 30,
@@ -486,11 +488,16 @@ describe('classifyCameraConfigKeys', () => {
         altitude: 18,
         topDownHeight: 25,
         followDistance: 7,
-      }, FOLLOW),
+      }, 'topDown'),
     ).toEqual({
       unknown: ['tilt'],
       unusable: [{ key: 'followSmoothing', reason: 'must not be negative' }],
-      unusedByMode: [],
+      unusedByMode: [
+        {
+          key: 'followDistance',
+          reason: 'a camera in topDown mode has no such setting — only thirdPersonFollow does',
+        },
+      ],
       overridden: [{ key: 'altitude', field: 'topDownHeight' }],
     });
   });
@@ -541,6 +548,40 @@ describe('classifyCameraConfigKeys', () => {
       const landed = Object.values(applied).includes(config[key] as number);
       expect(landed || reported.has(key)).toBe(true);
     }
+  });
+});
+
+/**
+ * #10324: a field that the mode does not read is dropped by the builder, so it is
+ * named here. Written out rather than derived, so that the table under test
+ * cannot vouch for itself.
+ */
+describe('a setting of another camera mode', () => {
+  const FIELDS_OF: Record<GameCameraMode, readonly NumericCameraField[]> = {
+    thirdPersonFollow: ['followDistance', 'followHeight', 'followOffsetX', 'followSmoothing'],
+    firstPerson: ['firstPersonHeight', 'firstPersonMouseSensitivity'],
+    sideScroller: ['sideScrollerDistance', 'followSmoothing'],
+    topDown: ['topDownHeight', 'followSmoothing'],
+    orbital: ['orbitalDistance', 'orbitalAutoRotateSpeed'],
+    fixed: [],
+  };
+
+  it.each(Object.keys(FIELDS_OF) as GameCameraMode[])('is dropped and named on a %s camera', (mode) => {
+    const everything = Object.fromEntries(NUMERIC_CAMERA_FIELDS.map((field) => [field, 1]));
+
+    expect(Object.keys(filterCameraNumerics(everything, mode)).sort()).toEqual([...FIELDS_OF[mode]].sort());
+
+    const { unusedByMode } = classifyCameraConfigKeys(everything, mode);
+    expect(unusedByMode.map((u) => u.key)).toEqual(
+      NUMERIC_CAMERA_FIELDS.filter((field) => !FIELDS_OF[mode].includes(field)),
+    );
+    for (const { reason } of unusedByMode) expect(reason).toContain(`a camera in ${mode} mode`);
+  });
+
+  it('is named in the words of the design, with the mode that has it', () => {
+    expect(classifyCameraConfigKeys({ altitude: 18 }, 'sideScroller').unusedByMode).toEqual([
+      { key: 'altitude', reason: 'a camera in sideScroller mode has no such setting — only topDown does' },
+    ]);
   });
 });
 
@@ -597,8 +638,7 @@ describe('smoothing on a mode that does not ease toward its target', () => {
     ['firstPerson', { firstPersonHeight: 1.8 }],
     ['orbital', { orbitalDistance: 12 }],
   ] as const)('still passes the fields a %s camera does read', (mode, own) => {
-    // The mode check is scoped to `followSmoothing`: the field beside it that
-    // this mode reads must survive the same call.
+    // The field beside it that this mode reads must survive the same call.
     expect(MODE_READS_DAMPING[mode]).toBe(false);
     expect(filterCameraNumerics({ ...own, smoothing: 0.1 }, mode)).toEqual(own);
   });

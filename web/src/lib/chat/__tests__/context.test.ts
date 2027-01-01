@@ -18,6 +18,7 @@ function baseState(overrides: Partial<ContextState> = {}): ContextState {
     sceneGraph: { nodes: {}, rootIds: [] },
     selectedIds: new Set<string>(),
     primaryId: null,
+    describedId: overrides.primaryId ?? null,
     primaryTransform: null,
     primaryMaterial: null,
     primaryLight: null,
@@ -273,6 +274,21 @@ describe('buildSceneContext', () => {
       expect(ctx).toContain('Position: [1, 2, 3]');
       expect(ctx).toContain('Scale: [2, 2, 2]');
       expect(ctx).toContain('Rotation:');
+    });
+
+    it('labels a pending selection without reusing the previous object’s component details', () => {
+      const ctx = buildSceneContext(stateWithSelectedEntity({
+        describedId: 'old',
+        primaryPhysics: makePhysicsData({ density: 8 }),
+        physicsEnabled: true,
+        primaryLight: makeLightData('point', { intensity: 750 }),
+      }));
+      expect(ctx).toContain('SelectedCube');
+      expect(ctx).toContain('Selected-object engine details are pending');
+      expect(ctx).not.toContain('Position: [1, 2, 3]');
+      expect(ctx).not.toContain('metallic=0.8');
+      expect(ctx).not.toContain('intensity=750');
+      expect(ctx).not.toContain('density=8');
     });
 
     it('shows material data', () => {

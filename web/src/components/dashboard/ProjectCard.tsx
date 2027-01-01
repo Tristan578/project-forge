@@ -22,7 +22,7 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(project.name);
   const [showConfirm, setShowConfirm] = useState(false);
-  useScrollLock(showMenu);
+  useScrollLock(showMenu || showConfirm);
 
   const relativeTime = useMemo(() => {
     const then = new Date(project.updatedAt).getTime();
