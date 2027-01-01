@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "tsx scripts/generate-mcp-docs.ts && next dev -p 3001",
-    "build": "tsx scripts/generate-mcp-docs.ts && next build",
+    "build": "node --import tsx scripts/generate-mcp-docs.ts && node scripts/verify-mdx-source.mjs --prepare && next build && node scripts/verify-mdx-source.mjs",
     "start": "next start -p 3001",
     "test": "vitest run",
     "test:e2e": "playwright test"
@@ -22,7 +22,8 @@
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwindcss": "^4"
+    "tailwindcss": "^4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",

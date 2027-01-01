@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { createMDX } from 'fumadocs-mdx/next';
 import { assertClerkPublishableKeyShape } from './lib/clerk';
 
 // Fail the build on a Clerk configuration that cannot work. A MISSING pair is
@@ -21,4 +22,12 @@ if (process.env.INCLUDE_INTERNAL === 'true' && !process.env.IS_INTERNAL_DOCS_BUI
 }
 
 const nextConfig: NextConfig = {};
-export default nextConfig;
+
+// Configure compilation of the MDX under `content/` and generate the `.source` loader index for
+// a future route consumer. The generated command pages and index pages need
+// this foundation before they can be navigable (#9061). The
+// Clerk and INCLUDE_INTERNAL guards above stay in force — they run at module
+// load, before this wrapper is applied.
+const withMDX = createMDX();
+
+export default withMDX(nextConfig);
