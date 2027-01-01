@@ -25,16 +25,22 @@ use super::events;
 pub(super) fn apply_audio_updates(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&AudioData>)>,
+    query: Query<(Entity, &EntityId, Option<&AudioData>, Has<AudioEnabled>)>,
     mut history: ResMut<HistoryStack>,
 ) {
+    // Commands are deferred: later updates in this batch must record the
+    // preceding update, not the same pre-frame audio and enablement.
+    let mut changed: std::collections::HashMap<Entity, AudioData> = Default::default();
     for update in pending.audio_updates.drain(..) {
-        for (entity, entity_id, current_audio) in query.iter() {
+        for (entity, entity_id, current_audio, enabled) in query.iter() {
             if entity_id.0 == update.entity_id {
-                let old_audio = current_audio.cloned();
+                let (old_audio, old_enabled) = match changed.get(&entity) {
+                    Some(previous) => (Some(previous.clone()), true),
+                    None => (current_audio.cloned(), enabled),
+                };
 
                 // Merge partial update with existing data or defaults
-                let base = current_audio.cloned().unwrap_or_default();
+                let base = old_audio.clone().unwrap_or_default();
                 let new_audio = AudioData {
                     asset_id: update.asset_id.or(base.asset_id),
                     volume: update.volume.unwrap_or(base.volume),
@@ -58,10 +64,13 @@ pub(super) fn apply_audio_updates(
                     entity_id: update.entity_id.clone(),
                     old_audio,
                     new_audio: Some(new_audio.clone()),
+                    old_enabled,
+                    new_enabled: true,
                 });
 
                 // Emit change event
                 events::emit_audio_changed(&update.entity_id, Some(&new_audio));
+                changed.insert(entity, new_audio);
                 break;
             }
         }
@@ -72,13 +81,20 @@ pub(super) fn apply_audio_updates(
 pub(super) fn apply_audio_removals(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&AudioData>)>,
+    query: Query<(Entity, &EntityId, Option<&AudioData>, Has<AudioEnabled>)>,
     mut history: ResMut<HistoryStack>,
 ) {
+    let mut removed: std::collections::HashSet<Entity> = Default::default();
     for removal in pending.audio_removals.drain(..) {
-        for (entity, entity_id, current_audio) in query.iter() {
+        for (entity, entity_id, current_audio, enabled) in query.iter() {
             if entity_id.0 == removal.entity_id {
-                let old_audio = current_audio.cloned();
+                // A second removal in the same batch follows an empty state,
+                // even though the first command has not yet been applied.
+                let (old_audio, old_enabled) = if removed.insert(entity) {
+                    (current_audio.cloned(), enabled)
+                } else {
+                    (None, false)
+                };
 
                 // Remove audio components
                 commands.entity(entity)
@@ -90,6 +106,8 @@ pub(super) fn apply_audio_removals(
                     entity_id: removal.entity_id.clone(),
                     old_audio,
                     new_audio: None,
+                    old_enabled,
+                    new_enabled: false,
                 });
 
                 // Emit change event
