@@ -212,28 +212,6 @@ export function useGenerationPolling() {
 
       const startedAt = startedAtRef.current[id] ?? Date.now();
       startedAtRef.current[id] = startedAt;
-      // Keep the existing five-minute overall cap independent of focus events
-      // or the selected safety interval.
-      if (Date.now() - startedAt >= MAX_POLL_DURATION_MS) {
-        await triggerRefund(id);
-        // Prefer whatever the status route last told us. "Generation timed
-        // out" is accurate but useless when the real story is "the status
-        // route has been returning 500 for five minutes".
-        //
-        // The FALLBACK carries `RETRY_GUIDANCE`, because this is the common
-        // case, not an edge one: `lastStatusErrorRef` is deleted on every
-        // successful poll, so an ordinary slow provider that never reaches a
-        // terminal state lands here with nothing but the bare sentence. That is
-        // the exact defect `retryGuidance.ts` was written for — a message that
-        // names the condition and gives someone whose five-minute generation
-        // just ended in an indefinite red toast nothing to do about it. A
-        // status route's own message already carries its guidance, so it is
-        // passed through unchanged.
-        failJob(id, lastStatusErrorRef.current[id] ?? withRetryGuidance('Generation timed out'));
-        delete lastStatusErrorRef.current[id];
-        stopPolling(id);
-        return;
-      }
 
       // DURABLE COMPLETION, DB FIRST (#8892). When the QStash callback path is
       // configured, the job's own row is finalized server-side with no tab
@@ -332,6 +310,31 @@ export function useGenerationPolling() {
       } catch (err) {
         console.error('Poll error:', err);
         // Continue polling unless we've maxed out
+      }
+
+      // Keep the existing five-minute overall cap independent of focus events
+      // or the selected safety interval. Only after the look above, because the
+      // job can have finished since the last one: a tab in the background, or a
+      // computer that slept, comes back long after the cap. A job that is
+      // settled has no timer any more.
+      if (timersRef.current[id] && Date.now() - startedAt >= MAX_POLL_DURATION_MS) {
+        await triggerRefund(id);
+        // Prefer whatever the status route last told us. "Generation timed
+        // out" is accurate but useless when the real story is "the status
+        // route has been returning 500 for five minutes".
+        //
+        // The FALLBACK carries `RETRY_GUIDANCE`, because this is the common
+        // case, not an edge one: `lastStatusErrorRef` is deleted on every
+        // successful poll, so an ordinary slow provider that never reaches a
+        // terminal state lands here with nothing but the bare sentence. That is
+        // the exact defect `retryGuidance.ts` was written for — a message that
+        // names the condition and gives someone whose five-minute generation
+        // just ended in an indefinite red toast nothing to do about it. A
+        // status route's own message already carries its guidance, so it is
+        // passed through unchanged.
+        failJob(id, lastStatusErrorRef.current[id] ?? withRetryGuidance('Generation timed out'));
+        delete lastStatusErrorRef.current[id];
+        stopPolling(id);
       }
       } finally {
         delete inFlightPollsRef.current[id];
