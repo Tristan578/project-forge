@@ -80,7 +80,7 @@ use crate::core::{
     scene,
     scene_file::SceneName,
     scene_graph::{self, SceneGraphCache},
-    selection::{Selection, SelectionChangedEvent},
+    selection::{Selection, SelectionChangedEvent, SelectionReported},
     shader_effects::ShaderEffectsPlugin,
     custom_wgsl::CustomWgslPlugin,
 };
@@ -389,7 +389,8 @@ impl Plugin for SelectionPlugin {
             .init_resource::<core::sprite::SortingLayerConfig>()
             .init_resource::<core::terrain::TerrainChangeEvents>()
             .init_resource::<scripts::PlayTickCache>()
-            .add_message::<SelectionChangedEvent>();
+            .add_message::<SelectionChangedEvent>()
+            .add_message::<SelectionReported>();
 
         #[cfg(not(feature = "runtime"))]
         app.init_resource::<PickBuffer>();
@@ -549,7 +550,7 @@ impl Plugin for SelectionPlugin {
                 core::physics::apply_physics_updates,
             ).chain().in_set(PlayCommandSet).before(ResyncDrainSet))
             .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
-            .add_systems(Update, scripts::apply_script_updates.in_set(PlayCommandSet))
+            .add_systems(Update, scripts::apply_script_changes.in_set(PlayCommandSet))
             // 2D Physics systems (always-active, metadata-only).
             //
             // The toggle/update pair is `.chain()`ed, and the order is load-bearing:
@@ -599,7 +600,6 @@ impl Plugin for SelectionPlugin {
             ))
             // Script and audio systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
-                scripts::apply_script_removals.in_set(PlayCommandSet),
                 audio::apply_audio_updates.in_set(PlayCommandSet),
                 audio::apply_audio_removals.in_set(PlayCommandSet),
             ))
@@ -624,7 +624,10 @@ impl Plugin for SelectionPlugin {
             // ordering against the preset/undo/load systems.
             .add_systems(Update, query::emit_quality_on_change)
             // Entity factory and particle systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, entity_factory::apply_spawn_requests.in_set(PlayCommandSet))
+            // Before every other command, with the sync point that the edge inserts: the
+            // assistant makes an object and places it at once. A command that runs first
+            // finds no object, and is lost.
+            .add_systems(Update, entity_factory::apply_spawn_requests.before(PlayCommandSet))
             // Before undo, with the sync point that the edge inserts: undo skips an
             // object that is still there, so a delete and its undo in one frame
             // would do nothing while the despawn is queued (#10579).
@@ -902,7 +905,9 @@ impl Plugin for SelectionPlugin {
                     material::apply_shader_removals,
                     entity_factory::apply_undo_requests,
                     entity_factory::apply_redo_requests,
-                    core_systems::apply_selection_requests,
+                    // Selected and deleted at once: the other way round nothing is
+                    // selected, and the editor is never told that the object is gone.
+                    core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests),
                 ).in_set(EditorApplySet))
                 // The assistant makes an object and moves it at once. These are the systems
                 // that make objects under an id which the caller has chosen, so that a move
@@ -988,7 +993,8 @@ impl Plugin for SelectionPlugin {
                 .add_systems(Update, scene_io::apply_new_scene
                     .before(audio::apply_audio_bus_changes)
                     .before(ModeRestoreSet)
-                    .before(PlayCommandSet))
+                    .before(PlayCommandSet)
+                    .before(entity_factory::apply_spawn_requests))
                 .add_systems(Update, (
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,

@@ -497,6 +497,45 @@ fn every_resync_drain_is_ordered_after_the_undo_arms() {
     );
 }
 
+/// Every report about the selected object must come after the browser was told which
+/// object that is (#10665).
+///
+/// The browser empties the Inspector when it hears of a new selection, so a report that
+/// came first would be lost: the object would show no physics though it has some. The
+/// reports therefore listen to `SelectionReported`, which only `emit_selection_events`
+/// writes, and they stand after it in the same chained tuple.
+///
+/// The roster is every `fn emit_*_on_selection` in `bridge/`.
+#[test]
+fn every_selection_report_follows_the_selection_event() {
+    let bridge_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bridge");
+    let first = BRIDGE_SRC
+        .find("core_systems::emit_selection_events,")
+        .expect("`emit_selection_events` is not registered in a tuple in bridge/mod.rs");
+    let end = first + BRIDGE_SRC[first..].find(").chain().in_set(EditorEmitSet)")
+        .expect("the selection tuple is no longer chained in `EditorEmitSet`");
+    let tuple = &BRIDGE_SRC[first..end];
+    assert!(!tuple.contains(".add_systems("), "the slice runs past its own registration:\n{tuple}");
+
+    let mut found = 0;
+    for entry in std::fs::read_dir(&bridge_dir).expect("cannot read src/bridge") {
+        let src = std::fs::read_to_string(entry.expect("unreadable dir entry").path()).expect("unreadable source");
+        for function in src.split("pub(super) fn ").skip(1) {
+            let name = function.split('(').next().unwrap_or_default();
+            if !(name.starts_with("emit_") && name.ends_with("_on_selection")) {
+                continue;
+            }
+            found += 1;
+            let parameters = function.split("\n) {").next().unwrap_or_default();
+            assert!(parameters.contains("MessageReader<SelectionReported>"),
+                "`{name}` must listen to `SelectionReported`, not `SelectionChangedEvent`");
+            assert!(tuple.contains(&format!("::{name},")),
+                "`{name}` must stand after `emit_selection_events` in the chained tuple");
+        }
+    }
+    assert!(found >= 14, "found only {found} selection reports: the scan is broken");
+}
+
 /// The scene-graph emit must be ordered after the scene-graph build.
 ///
 /// `build_scene_graph` (core) rebuilds `SceneGraphCache::data` and raises
@@ -1059,7 +1098,6 @@ fn skybox_appliers_are_chained_with_the_creators_before_the_mutators() {
 fn script_commands_are_applied_before_the_mode_restore() {
     let code = bridge_code_without_comments();
     for system in [
-        "entity_factory::apply_spawn_requests",
         "entity_factory::apply_delete_requests",
         "entity_factory::apply_material_updates",
         "core_systems::apply_pending_transforms",
@@ -1099,6 +1137,22 @@ fn script_commands_are_applied_before_the_mode_restore() {
              the frame of Stop can be applied to the authored scene",
         );
     }
+}
+
+/// Every command of a frame can name an object that is made in it. A new scene is cleared
+/// before that, or it takes the new objects with it.
+#[test]
+fn objects_are_made_before_the_commands_that_change_them() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(".add_systems(Update,entity_factory::apply_spawn_requests.before(PlayCommandSet))"));
+    assert!(code.contains(".before(ModeRestoreSet).before(PlayCommandSet).before(entity_factory::apply_spawn_requests)"));
+}
+
+/// An object that is selected and deleted in one frame must not stay selected in the editor.
+#[test]
+fn selections_are_applied_before_deletes() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains("core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests)"));
 }
 
 /// Undo skips an object that is still there, so a delete must be flushed first.
