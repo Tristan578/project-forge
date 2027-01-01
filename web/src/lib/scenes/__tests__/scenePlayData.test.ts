@@ -44,7 +44,7 @@ describe('readPlayDataFromSceneData', () => {
   });
 
   it.each([
-    [{ ThirdPersonFollow: { offset: [1, 3, -6], damping: 4, min_distance: 1 } }, { mode: 'thirdPersonFollow', followHeight: 3, followDistance: 6, followSmoothing: 4 }],
+    [{ ThirdPersonFollow: { offset: [1, 3, 6], damping: 4, min_distance: 1 } }, { mode: 'thirdPersonFollow', followHeight: 3, followDistance: 6, followSmoothing: 4 }],
     [{ FirstPerson: { eye_height: 2, mouse_sensitivity: 0.3 } }, { mode: 'firstPerson', firstPersonHeight: 2, firstPersonMouseSensitivity: 0.3 }],
     [{ SideScroller: { z_offset: 12, follow_y: true, y_bounds: null, damping: 2 } }, { mode: 'sideScroller', sideScrollerDistance: 12, followSmoothing: 2 }],
     [{ TopDown: { height: 20, damping: 3, follow_rotation: true } }, { mode: 'topDown', topDownHeight: 20, followSmoothing: 3 }],

@@ -276,7 +276,7 @@ export function handleLocalScriptCommand(
     // The same store path the `camera_set_target` / `camera_set_mode` worker
     // MESSAGES already use. `offset` maps onto the three follow fields exactly as
     // `lib/game/gameCameraPayload.ts` reads them back out of the engine's single
-    // vector: x → followOffsetX, y → followHeight, z → -followDistance.
+    // vector: x → followOffsetX, y → followHeight, z → followDistance.
     case 'camera_follow': {
       const store = getStore();
       const cameraId = activeCameraId(store);
@@ -298,7 +298,7 @@ export function handleLocalScriptCommand(
           ? {
               followOffsetX: follow[0],
               followHeight: follow[1],
-              followDistance: -follow[2],
+              followDistance: follow[2],
             }
           : {}),
       });

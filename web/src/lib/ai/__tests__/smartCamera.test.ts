@@ -214,7 +214,7 @@ describe('cameraToCommands', () => {
       entityId: 'e1',
       mode: 'thirdPersonFollow',
       targetEntity: null,
-      offset: [0, 4, -8],
+      offset: [0, 4, 8],
       damping: 5,
     });
   });

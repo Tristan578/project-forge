@@ -85,7 +85,7 @@ Set global gravity (default: [0, -9.81, 0]):
 - Turn physics on for a Plane, or for a wide flat box or cylinder, and it becomes a **Fixed** ground that stays in place. Everything else starts as **Dynamic** and falls. You can change the body type of either
 - Use **Kinematic** bodies for objects you move via script — they push dynamic bodies without being pushed back
 - **Sensors** are great for trigger zones (detect when player enters an area)
-- `forge.setPosition` puts an object back: a jump of more than half a unit also stops its movement. To send it off again, set a velocity or an impulse in the same frame
+- `forge.setPosition` puts an object back: a jump of more than half a unit also takes its speed away, and in the air it then falls. To send it off again, apply an impulse in the same frame
 - All physics changes support **undo/redo**
 
 ## Related

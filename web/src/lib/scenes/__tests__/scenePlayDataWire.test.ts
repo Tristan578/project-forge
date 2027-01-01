@@ -115,7 +115,7 @@ describe('game cameras', () => {
   const source = rust('game_camera.rs');
   const modes = body(source, 'pub enum GameCameraMode');
   const samples: Record<string, Record<string, unknown>> = {
-    ThirdPersonFollow: { offset: [1, 3, -6], damping: 4, min_distance: 1, max_distance: 20, look_at_target: false, collision_avoidance: false },
+    ThirdPersonFollow: { offset: [1, 3, 6], damping: 4, min_distance: 1, max_distance: 20, look_at_target: false, collision_avoidance: false },
     FirstPerson: { eye_height: 2, mouse_sensitivity: 0.3, fov: 90, pitch_clamp: [-45, 45] },
     SideScroller: { z_offset: 12, follow_y: false, y_bounds: [1, 9], damping: 2 },
     TopDown: { height: 20, damping: 3, follow_rotation: true },

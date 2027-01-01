@@ -115,12 +115,11 @@ describe('set_music_stems — object in, array out', () => {
 });
 
 describe('camera_follow — offset vector to the three follow fields', () => {
-  // `x -> followOffsetX, y -> followHeight, z -> -followDistance`. The NEGATION
-  // is the part worth pinning: a script passes a camera-space offset where the
-  // camera sits behind the target at negative z, and the store keeps distance as
-  // a positive magnitude. Getting the sign wrong puts the camera in front.
-  it('maps the offset onto the follow fields, negating z into a distance', () => {
-    const { store } = run('camera_follow', { entityId: 'player', offset: [1, 5, -10] });
+  // `x -> followOffsetX, y -> followHeight, z -> followDistance`. The sign is the
+  // part worth pinning: the camera stands behind the target at positive z. On the other
+  // side, left and right are the wrong way round (#10692).
+  it('maps the offset onto the follow fields, with z as the distance', () => {
+    const { store } = run('camera_follow', { entityId: 'player', offset: [1, 5, 10] });
     expect(store.setGameCamera).toHaveBeenCalledWith(
       'cam-primary',
       expect.objectContaining({

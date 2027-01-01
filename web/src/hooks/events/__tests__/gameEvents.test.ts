@@ -400,7 +400,7 @@ describe('handleGameEvent', () => {
     it('translates a thirdPersonFollow payload into the authoring vocabulary', () => {
       const result = handleGameEvent(
         'GAME_CAMERA_CHANGED',
-        { entityId: 'cam-1', mode: 'thirdPersonFollow', targetEntity: 'player-entity', offset: [1.5, 3, -8], damping: 0.9 },
+        { entityId: 'cam-1', mode: 'thirdPersonFollow', targetEntity: 'player-entity', offset: [1.5, 3, 8], damping: 0.9 },
         mockSetGet.set,
         mockSetGet.get
       );

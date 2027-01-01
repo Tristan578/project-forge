@@ -106,7 +106,7 @@ describe('buildCommand', () => {
       entityId: 'cam1',
       mode: 'thirdPersonFollow',
       targetEntity: null,
-      offset: [0, 3, -8],
+      offset: [0, 3, 8],
       damping: 4,
     });
   });

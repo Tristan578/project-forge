@@ -249,6 +249,14 @@ pub(super) fn apply_selection_requests(
                 primary_id: selection.primary_id.clone(),
                 primary_name: name,
             });
+        } else {
+            // The browser shows its choice at once. Deleted in the same frame, the object is
+            // gone already or not yet, as the order of the systems has it: say what is selected.
+            selection_events.write(SelectionChangedEvent {
+                selected_ids: selection.selected_ids(),
+                primary_id: selection.primary_id.clone(),
+                primary_name: None,
+            });
         }
     }
 }

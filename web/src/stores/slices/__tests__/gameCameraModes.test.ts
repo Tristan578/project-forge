@@ -50,7 +50,7 @@ describe('gameCameraModes', () => {
         entityId: 'cam-1',
         mode: 'thirdPersonFollow',
         targetEntity: 'player-1',
-        offset: [0, 3.0, -8.0],
+        offset: [0, 3.0, 8.0],
         damping: 0.9,
       });
     });

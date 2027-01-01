@@ -27,7 +27,7 @@ const SCENE = {
   entities: [
     { entityId: 'hero', name: 'Hero', scriptData: { source: 'run()', enabled: true } },
     { entityId: 'quiet', name: 'Quiet', scriptData: { source: 'never()', enabled: false } },
-    { entityId: 'cam', name: 'Camera', activeGameCamera: true, gameCameraData: { mode: { ThirdPersonFollow: { offset: [0, 2, -5], damping: 5 } }, target_entity: 'hero' } },
+    { entityId: 'cam', name: 'Camera', activeGameCamera: true, gameCameraData: { mode: { ThirdPersonFollow: { offset: [0, 2, 5], damping: 5 } }, target_entity: 'hero' } },
   ],
 };
 const inputState = { pressed: {}, justPressed: {}, justReleased: {}, axes: {} };
@@ -165,7 +165,7 @@ describe('scripts of a published game', () => {
 
     worker().say({ type: 'camera_set_property', property: 'followDistance', value: 9 });
     // The rest of the camera stays as it was published.
-    expect(sent('set_game_camera')).toEqual([expect.objectContaining({ entityId: 'cam', mode: 'thirdPersonFollow', offset: [0, 2, -9], targetEntity: 'hero' })]);
+    expect(sent('set_game_camera')).toEqual([expect.objectContaining({ entityId: 'cam', mode: 'thirdPersonFollow', offset: [0, 2, 9], targetEntity: 'hero' })]);
     worker().say({ type: 'camera_shake', intensity: 1, duration: 2 });
     expect(sent('camera_shake')).toEqual([{ entityId: 'cam', intensity: 1, duration: 2 }]);
 
