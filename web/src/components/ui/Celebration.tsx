@@ -6,7 +6,7 @@ import { Sparkles, X } from 'lucide-react';
 export interface CelebrationProps {
   /** What is on show. Give it always, with null for nothing. */
   celebration: { id: string; title: string; message: string } | null;
-  onDismiss: () => void;
+  onDismiss: (id: string) => void;
 }
 
 const AUTO_DISMISS_MS = 5000;
@@ -25,7 +25,7 @@ export function Celebration({ celebration, onDismiss }: CelebrationProps) {
   const id = celebration?.id;
   useEffect(() => {
     if (id === undefined) return;
-    const timer = setTimeout(onDismiss, AUTO_DISMISS_MS);
+    const timer = setTimeout(() => onDismiss(id), AUTO_DISMISS_MS);
     return () => clearTimeout(timer);
   }, [id, onDismiss]);
 
@@ -40,16 +40,16 @@ export function Celebration({ celebration, onDismiss }: CelebrationProps) {
         {celebration && (
           <>
             <p className="font-medium">{celebration.title}</p>
-            <p className="mt-0.5 text-xs text-[var(--sf-text-secondary)]">{celebration.message}</p>
+            <p className="mt-0.5 text-xs text-[var(--sf-text)]">{celebration.message}</p>
           </>
         )}
       </div>
       {celebration && (
         <button
           type="button"
-          onClick={onDismiss}
+          onClick={() => onDismiss(celebration.id)}
           aria-label="Close"
-          className="rounded p-1 text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-[var(--sf-text)] hover:bg-[var(--sf-bg-overlay)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-text)]"
         >
           <X size={14} aria-hidden="true" />
         </button>

@@ -53,7 +53,7 @@ describe('useCelebrations', () => {
       expect(result.current.activeCelebration).not.toBeNull();
 
       act(() => {
-        result.current.dismissCelebration();
+        result.current.dismissCelebration(result.current.activeCelebration!.id);
       });
 
       expect(result.current.activeCelebration).toBeNull();
@@ -74,11 +74,40 @@ describe('useCelebrations', () => {
       expect(result.current.activeCelebration?.title).toBe('First');
 
       act(() => {
-        result.current.dismissCelebration();
+        result.current.dismissCelebration(result.current.activeCelebration!.id);
       });
 
       expect(result.current.activeCelebration?.title).toBe('Second');
     });
+  });
+
+  it('ignores a duplicate dismissal for the previous note', () => {
+    mockCheckMilestone
+      .mockReturnValueOnce({ title: 'First', message: 'Msg 1' })
+      .mockReturnValueOnce({ title: 'Second', message: 'Msg 2' });
+    const { result } = renderHook(() => useCelebrations());
+    act(() => {
+      result.current.triggerMilestone('FIRST_SCENE');
+      result.current.triggerMilestone('ENTITY_COUNT_50');
+    });
+    const first = result.current.activeCelebration!.id;
+    act(() => {
+      result.current.dismissCelebration(first);
+      result.current.dismissCelebration(first);
+    });
+    expect(result.current.activeCelebration?.title).toBe('Second');
+  });
+
+  it('does not dequeue a hidden note if its old timeout fires while a dialog opens', () => {
+    mockCheckMilestone.mockReturnValue({ title: 'Keep me', message: 'Full interval' });
+    const { result } = renderHook(() => useCelebrations());
+    act(() => { result.current.triggerMilestone('FIRST_SCENE'); });
+    const id = result.current.activeCelebration!.id;
+    let dialog: ReturnType<typeof openDialogLayer>;
+    act(() => { dialog = openDialogLayer(); });
+    act(() => { result.current.dismissCelebration(id); });
+    act(() => { dialog.close(); });
+    expect(result.current.activeCelebration?.id).toBe(id);
   });
 
   describe('triggerMilestone', () => {

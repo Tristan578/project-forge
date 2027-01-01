@@ -7,7 +7,7 @@
  * so with nothing placed there is nothing to win with, and the system drops
  * every step and warns instead. `briefSchema.ts` reports a progression system
  * in a goal-free mode (`sandbox`, `endless`) as `COMPLETION_MODE_CONFLICT` —
- * but only when progression would actually plan the goal the mode refuses. A
+ * but only when progression would have planned the goal the mode refuses. A
  * sandbox brief with no entities and a progression system is fine as it
  * stands, and saying otherwise would send the author to fix a contradiction
  * the build never produces.

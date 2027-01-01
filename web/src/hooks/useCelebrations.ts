@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import { useIsDialogOpen } from '@spawnforge/ui';
+import { isAnyDialogOpen, useIsDialogOpen } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
 import { checkMilestone, recordMilestone, type MilestoneId, type QuietMilestoneId } from '@/lib/celebrations/milestones';
 
@@ -15,7 +15,7 @@ export interface UseCelebrationsReturn {
   /** The currently visible celebration, or null if none is active. */
   activeCelebration: ActiveCelebration | null;
   /** Dismiss the current celebration and advance the queue. */
-  dismissCelebration: () => void;
+  dismissCelebration: (id: string) => void;
   /** Manually trigger a milestone check (for external event sources). */
   triggerMilestone: (milestone: Exclude<MilestoneId, QuietMilestoneId>) => void;
 }
@@ -61,8 +61,11 @@ export function useCelebrations(): UseCelebrationsReturn {
     [enqueueData],
   );
 
-  const dismissCelebration = useCallback(() => {
-    setQueue((prev) => prev.slice(1));
+  const dismissCelebration = useCallback((id: string) => {
+    // A timer from the previous note, or one firing as a dialog/game opens,
+    // must not dismiss a newer or currently hidden note.
+    if (useEditorStore.getState().engineMode !== 'edit' || isAnyDialogOpen()) return;
+    setQueue((prev) => prev[0]?.id === id ? prev.slice(1) : prev);
   }, []);
 
   // Subscribe to entity count changes outside of render (Zustand subscribe API).
