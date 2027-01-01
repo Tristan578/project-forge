@@ -137,6 +137,13 @@ describe('ThemeEditor', () => {
     expect(screen.getByRole('option', { name: 'Sans-serif' })).toBeDefined();
   });
 
+  it.each(['', '-3'])('sends nothing for the size "%s"', (value) => {
+    setupStore(DARK_THEME);
+    render(<ThemeEditor />);
+    for (const field of screen.getAllByRole('spinbutton')) fireEvent.change(field, { target: { value } });
+    expect(mockApplyTheme).not.toHaveBeenCalled();
+  });
+
   it('changes only the font family when it is changed', () => {
     setupStore(DARK_THEME);
     render(<ThemeEditor />);

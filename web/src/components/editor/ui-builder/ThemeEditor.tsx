@@ -63,6 +63,11 @@ export function ThemeEditor() {
     applyTheme({ [field]: value });
   };
 
+  // An emptied field is no number yet, and no widget can have a negative size.
+  const handleSize = (field: 'fontSize' | 'borderRadius', size: number) => {
+    if (size >= 0) handleChange(field, size);
+  };
+
   const handlePresetSelect = (name: string) => {
     applyTheme(THEME_PRESETS[name]);
     setShowPresets(false);
@@ -162,7 +167,7 @@ export function ThemeEditor() {
             type="number"
             min="0"
             value={currentTheme.fontSize}
-            onChange={(e) => handleChange('fontSize', parseFloat(e.target.value))}
+            onChange={(e) => handleSize('fontSize', e.target.valueAsNumber)}
             className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300"
           />
         </label>
@@ -173,7 +178,7 @@ export function ThemeEditor() {
             type="number"
             min="0"
             value={currentTheme.borderRadius}
-            onChange={(e) => handleChange('borderRadius', parseFloat(e.target.value))}
+            onChange={(e) => handleSize('borderRadius', e.target.valueAsNumber)}
             className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300"
           />
         </label>
