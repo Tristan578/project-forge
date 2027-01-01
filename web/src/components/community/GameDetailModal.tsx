@@ -2,6 +2,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { showError } from '@/lib/toast';
 import { X, Play, Heart, GitFork, ExternalLink, Share2, Check } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { StarRating } from './StarRating';
@@ -149,7 +150,7 @@ export function GameDetailModal({ gameId, onClose }: GameDetailModalProps) {
       router.push(`/editor/${encodeURIComponent(projectId)}${quarantineQuery}`);
       onClose();
     } catch (err) {
-      console.error('Failed to fork game:', err);
+      showError(err instanceof Error ? err.message : 'The game could not be copied. Try again.');
     }
   };
 

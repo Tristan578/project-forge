@@ -59,7 +59,7 @@ export function SceneToolbar() {
   const newScene = useEditorStore((s) => s.newScene);
   const newSceneRefusal = useEditorStore((s) => s.newSceneRefusal);
   const sceneLoadRefusal = useEditorStore((s) => s.sceneLoadRefusal);
-  const setSceneName = useEditorStore((s) => s.setSceneName);
+  const renameOpenScene = useEditorStore((s) => s.renameOpenScene);
   const engineMode = useEditorStore((s) => s.engineMode);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
@@ -106,7 +106,11 @@ export function SceneToolbar() {
       if (downloadId !== null && isSceneExportResponseFor(downloadId, e.detail)) {
         pendingDownloadRef.current = null;
         downloadSceneFile(e.detail.json, e.detail.name);
-        if (!projectId) setOpenSceneModified(false);
+        // Without a project the file is the author's only save. The copy that auto-save makes is not one.
+        if (!projectId) {
+          setCloudModified(false);
+          setOpenSceneModified(false);
+        }
       }
 
       const cloudSaveId = pendingCloudSaveRef.current;
@@ -286,13 +290,19 @@ export function SceneToolbar() {
     if (accepted === false) reportNewSceneFailure();
   }, [newScene, reportNewSceneFailure]);
 
+  const rename = () => {
+    const name = editValue.trim();
+    if (name !== '' && name !== sceneName) renameOpenScene(name);
+  };
+
   const handleNew = useCallback(async () => {
     // Other scenes, menus and conversations stay, so only the open scene counts.
-    if (sceneModified || openSceneModified || hasScriptDrafts() || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
+    // A save that is under way can still fail, and then the scene is in no other place.
+    if (sceneModified || openSceneModified || hasScriptDrafts() || cloudSaveStatus === 'saving' || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
       if (!await confirm('Replace the open scene with a new one? Its unsaved changes will be lost.')) return;
     }
     runNewScene();
-  }, [runNewScene, sceneModified, openSceneModified, projectId, confirm]);
+  }, [runNewScene, sceneModified, openSceneModified, cloudSaveStatus, projectId, confirm]);
 
   // The save may run a moment after the key press or the click, and must see the state of then.
   const saveRef = useRef(handleSave);
@@ -353,12 +363,12 @@ export function SceneToolbar() {
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onBlur={() => {
-            if (editValue.trim()) setSceneName(editValue.trim());
+            rename();
             setEditing(false);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              if (editValue.trim()) setSceneName(editValue.trim());
+              rename();
               setEditing(false);
             }
             if (e.key === 'Escape') setEditing(false);
@@ -376,7 +386,7 @@ export function SceneToolbar() {
           title="Click to rename scene"
         >
           {sceneName}
-          {(sceneModified || (projectId !== null && cloudModified)) && <span className="ml-0.5 text-yellow-500">*</span>}
+          {(sceneModified || cloudModified) && <span className="ml-0.5 text-yellow-500">*</span>}
         </button>
       )}
 

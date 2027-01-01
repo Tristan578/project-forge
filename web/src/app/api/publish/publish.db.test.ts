@@ -656,6 +656,11 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     };
     // Without a list the project has one scene, whatever the editor calls it.
     expect(await shown({ thumbnail: picture('only') })).toBe(picture('only'));
+    expect(await shown({ thumbnail: picture('same'), thumbnailSceneId: 'a' })).toBe(picture('same'));
+    // Unless both say which one it is, and they differ.
+    await harness().neonSql`UPDATE projects SET scene_data = '{"entities":[],"sceneId":"a"}'::jsonb WHERE id = ${projectId}::uuid`;
+    expect(await shown({ thumbnail: picture('a'), thumbnailSceneId: 'a' })).toBe(picture('a'));
+    expect(await shown({ thumbnail: picture('b'), thumbnailSceneId: 'b' })).toBe(picture('a'));
     await harness().neonSql`UPDATE projects SET scene_data = '{"entities":[],"sceneId":"a"}'::jsonb,
       scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
     await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, '{"entities":[]}'::jsonb, 15)`;
@@ -678,7 +683,7 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], sceneId: 'a', dialogue: half })}::jsonb,
       scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
     await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, ${JSON.stringify({ entities: [half] })}::jsonb, 2300015)`;
-    expect(await publish(owner, validBody({ projectId }))).toMatchObject({ status: 413, json: { code: 'GAME_TOO_BIG', error: expect.stringContaining('4.4 MB') } });
+    expect(await publish(owner, validBody({ projectId }))).toMatchObject({ status: 413, json: { code: 'GAME_TOO_BIG', error: expect.stringMatching(/4\.4 MB.*or shorten its menus and conversations/) } });
     expect(await stored(owner.id)).toEqual([]);
     expect((await publish(owner, validBody({ projectId, sceneId: 'a' }))).status).toBe(200);
   });

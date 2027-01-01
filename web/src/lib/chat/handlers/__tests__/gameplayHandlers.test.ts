@@ -1072,7 +1072,9 @@ describe('delete_prefab', () => {
 
   it('returns success when prefab is deleted', async () => {
     mockDeletePrefab.mockReturnValue(true);
-    const { result } = await invokeHandler(gameplayHandlers, 'delete_prefab', { prefabId: 'p1' });
+    const setSceneModified = vi.fn();
+    const { result } = await invokeHandler(gameplayHandlers, 'delete_prefab', { prefabId: 'p1' }, { setSceneModified });
+    expect(setSceneModified).toHaveBeenCalledExactlyOnceWith(true);
     expect(result.success).toBe(true);
     const data = result.result as { message: string };
     expect(data.message).toBe('Prefab deleted');

@@ -10,6 +10,7 @@ import { create } from 'zustand';
 import { trackCommandDispatched } from '@/lib/analytics/events';
 import { addBreadcrumb, captureException } from '@/lib/monitoring/sentry-client';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
+import { endSceneExport, noteCommand, noteRequest, resumeSceneExport, scheduleSceneExport } from '@/lib/scenes/sceneEdits';
 import { showError, showInfo } from '@/lib/toast';
 import { dropScriptDrafts, useScriptDraftStore } from './scriptDraftStore';
 // Namespace import so partial test mocks of `@/hooks/useEngine` (which omit
@@ -141,6 +142,9 @@ useEditorStore.subscribe((state, previous) => {
       state.engineMode !== previous.engineMode) {
     notifyCaptureWorkloadChange();
   }
+  // Whoever set the mark (#10628).
+  if (state.sceneModified && !previous.sceneModified) scheduleSceneExport();
+  if (state.engineMode === 'edit' && previous.engineMode !== 'edit') resumeSceneExport();
 });
 
 // E2E store exposure (__EDITOR_STORE, __CHAT_STORE, __FORGE_DISPATCH) is done
@@ -433,6 +437,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
       return { success: false, error: tooBig };
     }
     let response: CommandResponse | void = undefined;
+    noteRequest(command);
     try {
       response = dispatcher(command, withEditorMode(command, payload));
     } finally {
@@ -459,6 +464,9 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
     } else {
       observeCaptureCommand(command);
     }
+    // The engine can have acted before it threw.
+    if (!isEngineRefusal(response)) noteCommand(command);
+    else if (command === 'export_scene') endSceneExport();
     return response;
   };
   _dispatchCommand = tracked;
@@ -528,6 +536,7 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
       commands.forEach(({ command }, index) => {
         // Successful items still invalidate a capture when another batch item fails.
         if (result?.results[index]?.success !== false) observeCaptureCommand(command);
+        if (result?.threw || (result?.results[index] ? result.results[index].success : result?.success)) noteCommand(command);
       });
       return result;
     } finally {

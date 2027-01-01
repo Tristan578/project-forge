@@ -86,7 +86,8 @@ export async function storeSceneVersion(
       ON CONFLICT (project_id, version) DO NOTHING
       RETURNING version`,
   ]));
-  if (!results[0].some(({ id }) => id === projectId)) return 'not_found';
+  // The database writes ids in lower case, and an address can have them in any.
+  if (!results[0].some(({ id }) => id === projectId.toLowerCase())) return 'not_found';
   return results[1].length > 0 || results[3].length > 0 ? 'stored' : 'storage_full';
 }
 

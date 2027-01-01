@@ -192,7 +192,7 @@ describe('saving and reopening', () => {
   });
 
   describe('recovery copies while a project opens', () => {
-    /** The engine reports entities as it spawns them, like any edit. */
+    /** The engine sends its graph after it has put a scene in place. */
     const graph = () => handleTransformEvent('SCENE_GRAPH_UPDATE', { nodes: {}, rootIds: [] }, vi.fn(), vi.fn() as never);
     const copies = () => idb.mock.calls.map((call) => JSON.parse(JSON.parse(call[1]).sceneJson));
     let exported: string;
@@ -215,13 +215,15 @@ describe('saving and reopening', () => {
       expect(useEditorStore.getState().sceneModified).toBe(false);
       expect(idb).not.toHaveBeenCalled();
       ui().createScreen('HUD');
-      graph();
+      // The engine knows nothing about menus: `EditorLayout` marks the scene for them.
+      useEditorStore.getState().setSceneModified(true);
       vi.advanceTimersByTime(5_000);
       expect(copies()).toHaveLength(1);
     });
 
     it('keeps UI edits made before the project has settled', () => {
       ui().createScreen('HUD');
+      useEditorStore.getState().setSceneModified(true);
       vi.advanceTimersByTime(5_000);
       expect(copies()).toMatchObject([{ gameUi: expect.stringContaining('HUD') }]);
     });

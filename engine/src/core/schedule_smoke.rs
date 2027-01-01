@@ -597,6 +597,21 @@ fn scene_graph_emit_is_ordered_after_the_build() {
     );
 }
 
+/// Nothing takes the scene graph in a published game, so nothing would clear the mark that it
+/// changed, and it would be built again in every frame (#10628). And the browser waits for a
+/// graph after each load, which `send_graph_of_next_scene` has sent.
+#[test]
+fn the_scene_graph_is_only_built_in_the_editor() {
+    let source = bridge_code_without_comments();
+    let editor = source
+        .rfind("#[cfg(not(feature = \"runtime\"))]\n        {")
+        .expect("bridge/mod.rs has no editor-only block");
+    for system in ["scene_graph::build_scene_graph)", "scene_graph::send_graph_of_next_scene"] {
+        let first = source.find(system).unwrap_or_else(|| panic!("`{system}` is not registered"));
+        assert!(first > editor, "`{system}` is registered outside of the editor-only block");
+    }
+}
+
 /// A move must run after every system that makes objects under a chosen id (#10629). Without
 /// the edge Bevy may run it first, and it is refused: the object is not there yet.
 #[test]
@@ -1098,7 +1113,6 @@ fn skybox_appliers_are_chained_with_the_creators_before_the_mutators() {
 fn script_commands_are_applied_before_the_mode_restore() {
     let code = bridge_code_without_comments();
     for system in [
-        "entity_factory::apply_spawn_requests",
         "entity_factory::apply_delete_requests",
         "entity_factory::apply_material_updates",
         "core_systems::apply_pending_transforms",
@@ -1138,6 +1152,22 @@ fn script_commands_are_applied_before_the_mode_restore() {
              the frame of Stop can be applied to the authored scene",
         );
     }
+}
+
+/// Every command of a frame can name an object that is made in it. A new scene is cleared
+/// before that, or it takes the new objects with it.
+#[test]
+fn objects_are_made_before_the_commands_that_change_them() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(".add_systems(Update,entity_factory::apply_spawn_requests.before(PlayCommandSet))"));
+    assert!(code.contains(".before(ModeRestoreSet).before(PlayCommandSet).before(entity_factory::apply_spawn_requests)"));
+}
+
+/// An object that is selected and deleted in one frame must not stay selected in the editor.
+#[test]
+fn selections_are_applied_before_deletes() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains("core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests)"));
 }
 
 /// Undo skips an object that is still there, so a delete must be flushed first.
@@ -1181,7 +1211,7 @@ fn bridge_system_body(file: &str, name: &str) -> String {
 #[test]
 fn an_export_during_play_takes_the_authored_scene() {
     let body = bridge_system_body("scene_io.rs", "apply_scene_export");
-    assert!(body.contains("snapshot.authored(*mode,requests.iter().any(|request|request.editing))"), "apply_scene_export does not look at the engine mode");
+    assert!(body.contains("snapshot.authored(*mode,mode_changed,requests.iter().any(|request|request.editing))"), "apply_scene_export does not look at the engine mode");
     // The live objects and buses may only be read on the other branch.
     for live in ["entity_query.iter()", "&*bus_config"] {
         assert_eq!(body.matches(live).count(), 1, "`{live}` must be read once in apply_scene_export");
@@ -1190,14 +1220,16 @@ fn an_export_during_play_takes_the_authored_scene() {
     assert!(body.contains("authored.map_or(&*bus_config,|scene|&scene.audio_buses)"), "live buses are read during Play");
 }
 
-/// Between a scene load and the mode change, after what the author sent before it.
-/// Later, the restore of Stop is still queued and half of the game would be saved.
+/// After all of `Update`, so that a save holds every edit of its frame, also one sent
+/// just before it (#10628). `the_type_drain_runs_after_the_load_and_before_the_export` pins
+/// the place. A save together with Stop or Play therefore finds the new mode and a scene that
+/// was just put back or that has run for a frame, and must take the author's scene (#10615).
 #[test]
-fn an_export_runs_before_the_mode_change() {
+fn an_export_together_with_a_mode_change_takes_the_authored_scene() {
+    let body = bridge_system_body("scene_io.rs", "apply_scene_export");
+    // A resource that was just added counts as changed. No game has run then.
+    assert!(body.contains("letmode_changed=mode.is_changed()&&!mode.is_added();"), "apply_scene_export does not see a mode change");
     let code: String = bridge_code_without_comments().split_whitespace().collect();
-    assert!(code.contains(
-        "scene_io::apply_scene_export.after(sprite::apply_project_type_changes).after(PlayCommandSet).before(ModeRestoreSet)"
-    ));
     assert!(code.contains("scene_io::apply_scene_load.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
     assert!(code.contains("scene_io::apply_new_scene.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
 }
@@ -1319,9 +1351,12 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
             "material::sync_forge_shader_time", "sprite::sync_sprite_sheet_atlas", "sprite::sync_tilemap_rendering",
             "sprite::sync_camera_2d_rendering", "skeleton2d::init_skinned_meshes_2d", "skeleton2d::render_skeleton_bones",
             "sprite::render_2d_grid", "performance::regenerate_missing_lod_meshes", "particles::sync_hanabi_effects",
-            "scene_graph::detect_entity_added", "scene_graph::detect_entity_removed", "scene_graph::detect_name_changed",
-            "scene_graph::detect_visibility_changed", "scene_graph::detect_parent_changed", "scene_graph::build_scene_graph",
+            "scene_graph::build_scene_graph", "scene_graph::send_graph_of_next_scene",
         ],
+    ),
+    (
+        "runs at the end of the frame, and takes the scene of the author when the mode has changed in it",
+        &["scene_io::apply_scene_export"],
     ),
     (
         "writes the depth of a sprite, and leaves a `JustRestored` one alone",

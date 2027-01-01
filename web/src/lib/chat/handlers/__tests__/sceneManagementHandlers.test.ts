@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { invokeHandler } from './handlerTestUtils';
 import { sceneManagementHandlers } from '../sceneManagementHandlers';
@@ -259,6 +260,16 @@ describe('load_scene', () => {
     );
     // Loading over an intact current scene must not strand the editor (#10056).
     expect(store.loadScene).toHaveBeenCalledWith(json, { rejectionStrandsEditor: false, projectSet: 'both' });
+  });
+
+  // `scriptToolApproval.test.ts` lets this tool turn scripts off without asking, because nothing here turns them on.
+  it('tells about the scripts of the scene without a button that turns them on', async () => {
+    const warning = vi.spyOn(toast, 'warning').mockReturnValue('');
+    const json = JSON.stringify({ entities: [{ entityId: 'a', name: 'Coin', scriptData: { source: 'a()', enabled: true } }] });
+    await invokeHandler(sceneManagementHandlers, 'load_scene', { json }, { sceneSetOutcome: () => ({ kind: 'unchanged' }) });
+    expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('1 script in this scene'), expect.anything());
+    expect(warning.mock.calls[0][1]).not.toHaveProperty('action');
+    warning.mockRestore();
   });
 
   it('returns failure when json parameter is missing', async () => {
@@ -663,7 +674,7 @@ describe('switch_scene', () => {
     // A rejected switch target must not strand the outgoing scene (#10056),
     // but a THROWN dispatch must (`strandOnThrow: true`) so saving locks over
     // a viewport the throw may have wrecked (#10079).
-    expect(store.loadScene).toHaveBeenCalledWith(JSON.stringify(sceneData), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' });
+    expect(store.loadScene).toHaveBeenCalledWith(JSON.stringify(sceneData), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore', isSwitch: true });
     expect(store.setScenes).toHaveBeenCalled();
   });
 
@@ -873,7 +884,7 @@ describe('switch_scene', () => {
     expect(result.error).not.toContain('unchanged');
     expect(store.loadScene).toHaveBeenCalledWith(
       JSON.stringify(sceneData),
-      { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' },
+      { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore', isSwitch: true },
     );
     // The pre-switch (outgoing) project is persisted rather than discarded.
     expect(mockSaveProjectScenes).toHaveBeenCalledWith(baseProject, undefined);
@@ -1110,6 +1121,15 @@ describe('rename_scene', () => {
       updatedProject.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),
       updatedProject.activeSceneId
     );
+  });
+
+  it.each([true, false])('renames the open scene as the author does (stored: %s)', async (isStored) => {
+    mockRenameScene.mockClear();
+    const renameOpenScene = vi.fn(() => isStored);
+    const { result } = await invokeHandler(sceneManagementHandlers, 'rename_scene', { sceneId: 'scene_1', name: 'Intro' }, { activeSceneId: 'scene_1', renameOpenScene });
+    expect(renameOpenScene).toHaveBeenCalledExactlyOnceWith('Intro');
+    expect(result.success).toBe(isStored);
+    expect(mockRenameScene).not.toHaveBeenCalled();
   });
 });
 

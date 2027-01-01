@@ -624,7 +624,10 @@ impl Plugin for SelectionPlugin {
             // ordering against the preset/undo/load systems.
             .add_systems(Update, query::emit_quality_on_change)
             // Entity factory and particle systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, entity_factory::apply_spawn_requests.in_set(PlayCommandSet))
+            // Before every other command, with the sync point that the edge inserts: the
+            // assistant makes an object and places it at once. A command that runs first
+            // finds no object, and is lost.
+            .add_systems(Update, entity_factory::apply_spawn_requests.before(PlayCommandSet))
             // Before undo, with the sync point that the edge inserts: undo skips an
             // object that is still there, so a delete and its undo in one frame
             // would do nothing while the despawn is queued (#10579).
@@ -714,7 +717,7 @@ impl Plugin for SelectionPlugin {
             // first, leaving the loaded scene's dimension unapplied for a
             // frame — long enough for the SCENE_LOADED handler's follow-up
             // export (`checkpointRecovery.matchesExpected`) to read the OLD
-            // type. `apply_scene_export` is ordered after this system below
+            // type. `apply_scene_export` runs after this system, in `PostUpdate`,
             // for the same reason. Pinned by `scene_file.rs`'s
             // `project_type_persistence_tests`.
             .add_systems(Update, sprite::apply_project_type_changes.after(scene_io::apply_scene_load))
@@ -723,14 +726,6 @@ impl Plugin for SelectionPlugin {
             // 2D play-mode systems: camera bounds clamping + pixel-perfect snapping
             .add_systems(Update, sprite::clamp_camera_2d_bounds.in_set(PlaySystemSet))
             .add_systems(Update, sprite::apply_pixel_perfect_snapping.in_set(PlaySystemSet))
-            .add_systems(PostUpdate, (
-                scene_graph::detect_entity_added,
-                scene_graph::detect_entity_removed,
-                scene_graph::detect_name_changed,
-                scene_graph::detect_visibility_changed,
-                scene_graph::detect_parent_changed,
-                scene_graph::build_scene_graph,
-            ).chain())
             // Skeletal 2D: init skinned meshes (runs when SkinnedMeshInitialized marker absent).
             // [Copilot mod.rs :399] Explicitly ordered before the skinning chain so that
             // newly-inserted SkinnedMesh2d and BoneWorldTransforms2d components are visible
@@ -901,7 +896,9 @@ impl Plugin for SelectionPlugin {
                     material::apply_shader_removals,
                     entity_factory::apply_undo_requests,
                     entity_factory::apply_redo_requests,
-                    core_systems::apply_selection_requests,
+                    // Selected and deleted at once: the other way round nothing is
+                    // selected, and the editor is never told that the object is gone.
+                    core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests),
                 ).in_set(EditorApplySet))
                 // The assistant makes an object and moves it at once. These are the systems
                 // that make objects under an id which the caller has chosen, so that a move
@@ -967,23 +964,13 @@ impl Plugin for SelectionPlugin {
                     core::terrain::collect_terrain_changes,
                     procedural::emit_terrain_changes,
                 ).chain().in_set(EditorSystemSet).in_set(PlayCommandSet))
-                // `.after(apply_project_type_changes)` is load-bearing (#10227):
-                // the export writes `Res<ProjectType>` into `metadata.projectType`,
-                // and a load queued in the same frame must have been applied by
-                // the drain before the export reads the resource, or the
-                // exported scene carries the type of the scene it REPLACED.
-                //
-                // After `PlayCommandSet`, so that a save holds the edits sent before it.
-                // Before `ModeRestoreSet`, because the restore of Stop is queued: an
-                // export later in that frame would find half of what the game left
-                // (#10615). Before it, the mode still says that a game is running.
-                .add_systems(Update, scene_io::apply_scene_export
-                    .after(sprite::apply_project_type_changes)
-                    .after(PlayCommandSet)
-                    .before(ModeRestoreSet))
+                // Before the commands, because the assistant sends the new scene and what goes
+                // into it in one frame. Later, it would reset the light that they have set.
                 .add_systems(Update, scene_io::apply_new_scene
                     .before(audio::apply_audio_bus_changes)
-                    .before(ModeRestoreSet))
+                    .before(ModeRestoreSet)
+                    .before(PlayCommandSet)
+                    .before(entity_factory::apply_spawn_requests))
                 .add_systems(Update, (
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,
@@ -1028,10 +1015,13 @@ impl Plugin for SelectionPlugin {
                     performance::apply_performance_budget_commands,
                 ).in_set(PlayCommandSet))
                 .add_systems(Update, sprite::render_2d_grid)
+                // Only the editor reads the graph. In a published game nothing would take it, so it
+                // would be built again in every frame (#10628).
+                .add_systems(PostUpdate, scene_graph::build_scene_graph)
                 // `.after(build_scene_graph)` is load-bearing, not tidiness.
                 //
-                // `build_scene_graph` rebuilds `cache.data` and sets
-                // `cache.dirty`; `emit_scene_graph_updates` emits when dirty.
+                // `build_scene_graph` rebuilds `cache.data` and sets `cache.dirty` when
+                // something changed; `emit_scene_graph_updates` emits when dirty.
                 // The two live in SEPARATE `add_systems(PostUpdate, ...)` calls
                 // and `.chain()` orders only within its own tuple, so nothing
                 // ordered the groups against each other. Bevy was free to run
@@ -1048,7 +1038,18 @@ impl Plugin for SelectionPlugin {
                 .add_systems(PostUpdate, (
                     core_systems::emit_scene_graph_updates,
                     core_systems::emit_history_updates,
-                ).chain().after(scene_graph::build_scene_graph));
+                    // Last, so that the export holds every edit of its frame, and no event
+                    // about such an edit follows it: the browser takes the scene as saved
+                    // when the export arrives (#10628). It also has to follow
+                    // `apply_project_type_changes` (#10227), which runs in `Update`. The mode has
+                    // changed already when a save comes with Play or Stop: see
+                    // `SceneSnapshot::authored` (#10615).
+                    scene_io::apply_scene_export,
+                ).chain().after(scene_graph::build_scene_graph))
+                // Before these two take their requests.
+                .add_systems(Update, scene_graph::send_graph_of_next_scene
+                    .before(scene_io::apply_scene_load)
+                    .before(scene_io::apply_new_scene));
         }
     }
 }

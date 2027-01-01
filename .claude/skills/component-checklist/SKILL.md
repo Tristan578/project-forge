@@ -31,7 +31,10 @@ When adding a **new ECS component**, update these domain-scoped files:
 9. `engine/src/bridge/query.rs` — Query handler (if component has query support)
 
 ## Web Layer (4 required files)
-10. `web/src/stores/slices/<domain>Slice.ts` — State + actions (+ re-export from `slices/index.ts`)
+10. `web/src/stores/slices/<domain>Slice.ts` — State + actions (+ re-export from `slices/index.ts`).
+    An action that sends the engine a command marks the scene as unsaved by itself. If the command
+    changes nothing that is saved (a view, a preview, a query), add its name to `NOT_AN_EDIT` in
+    `web/src/lib/scenes/sceneEdits.ts`. If an edit sends no command, set `sceneModified: true` (#10628)
 11. `web/src/hooks/events/<domain>Events.ts` — Event handler(s). Any handler that
     writes a `primary*` store field must go through `applyWhenPrimary(entityId, ...)`
     (`hooks/events/primaryGate.ts`) — the resync drain emits for non-selected

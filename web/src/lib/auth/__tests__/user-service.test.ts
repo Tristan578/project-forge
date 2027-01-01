@@ -514,6 +514,10 @@ describe('deleteUserAccount', () => {
 
     await expect(deleteUserAccount('user-uuid-1')).resolves.not.toThrow();
     expect(mockNeonSql.transaction).toHaveBeenCalledTimes(1);
+    // Locked first, in the order in which saves and uploads lock them.
+    const statements = mockNeonSql.mock.calls.map(([strings]) => (strings as unknown as string[]).join('?'));
+    const deletes = statements.findIndex((text) => text.startsWith('DELETE FROM projects'));
+    expect(statements[deletes - 1]).toBe('SELECT id FROM projects WHERE user_id = ? ORDER BY id FOR UPDATE');
   });
 
   it('completes without error when user has no associated data', async () => {
