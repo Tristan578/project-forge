@@ -706,15 +706,16 @@ export function useGenerationPolling() {
         const shouldPlace = !!entityId && job.autoPlace !== false;
 
         // A sheet aimed at a 2D sprite goes to the sprite's own slot (#10399).
-        // It is still not cut into frames: the sheet names its texture by
-        // `assetName`, while the engine registers the texture under a fresh id
-        // that the atlas builder never sees (#10408).
+        // The id is made here, because the sheet has to name the texture by it:
+        // the engine cuts the texture that it has under that id (#10408).
+        const textureId = crypto.randomUUID();
         const placement = shouldPlace
           ? placementOf(useEditorStore.getState().loadTexture(
               base64,
               assetName,
               entityId,
               defaultTextureSlot(entityId, useEditorStore.getState().sprites),
+              textureId,
             ))
           : { autoPlaced: false };
 
@@ -723,7 +724,7 @@ export function useGenerationPolling() {
         const grid = detectGridDimensions(imgDims.width, imgDims.height);
         const frames = sliceSheet(imgDims.width, imgDims.height, grid.rows, grid.columns);
         const sheetData = buildSpriteSheetData(
-          assetName,
+          textureId,
           { width: imgDims.width, height: imgDims.height, grid, frames },
           assetName,
         );
