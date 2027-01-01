@@ -14,7 +14,7 @@ use bevy::animation::transition::AnimationTransitions;
 // Editor-only: consumed solely by the selection-emit systems below, which
 // already carry `#[cfg(not(feature = "runtime"))]`.
 #[cfg(not(feature = "runtime"))]
-use crate::core::selection::{Selection, SelectionChangedEvent};
+use crate::core::selection::{Selection, SelectionReported};
 use super::events;
 use bevy::gltf::Gltf;
 
@@ -459,7 +459,7 @@ pub(super) fn apply_animation_clip_removals(
 pub(super) fn emit_animation_clip_on_selection(
     selection: Res<Selection>,
     clip_query: Query<(&EntityId, Option<&AnimationClipData>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     for _event in selection_events.read() {
         let Some(primary) = selection.primary else { continue };
@@ -478,7 +478,7 @@ pub(super) fn emit_animation_on_selection(
     animation_registry: Res<AnimationRegistry>,
     player_query: Query<&AnimationPlayer>,
     entity_id_query: Query<&EntityId>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     for _event in selection_events.read() {
         if let Some(primary) = selection.primary {

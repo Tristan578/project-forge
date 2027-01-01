@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { invokeHandler } from './handlerTestUtils';
 import { REPARENT_ANSWER_TIMEOUT_MS, settleReparent } from '@/lib/engine/reparentResults';
 import { transformHandlers } from '../transformHandlers';
@@ -139,6 +141,24 @@ describe('transformHandlers', () => {
     expect(result.success).toBe(true);
     expect(store.updateTransform).toHaveBeenCalledWith('ent3', 'rotation', [0, Math.PI / 2, 0]);
     expect(store.updateTransform).toHaveBeenCalledTimes(1);
+  });
+
+  it('executes the documented MCP transform example as 45 degrees, not raw radians', async () => {
+    const text = readFileSync(join(__dirname, '../../../../../../docs/features/transforms.md'), 'utf8');
+    const section = text.split('## MCP Commands')[1]?.split('## Script API')[0] ?? '';
+    const snippet = section.match(/\{"command": "update_transform", "params": \{[\s\S]*?\n\}\}/)?.[0];
+    expect(snippet).toBeDefined();
+    const { command, params } = JSON.parse(snippet!) as { command: string; params: Record<string, unknown> };
+
+    // The public manifest and actual handler define the tool boundary; the
+    // store receives radians only after the handler's degree conversion.
+    const manifest = JSON.parse(readFileSync(join(__dirname, '../../../../../../mcp-server/manifest/commands.json'), 'utf8')) as {
+      commands: { name: string; parameters: { properties: { rotation?: { description: string } } } }[];
+    };
+    expect(manifest.commands.find((entry) => entry.name === command)?.parameters.properties.rotation?.description).toContain('in degrees');
+    const { result, store } = await invokeHandler(transformHandlers, command, params);
+    expect(result.success).toBe(true);
+    expect(store.updateTransform).toHaveBeenCalledWith('entity_1', 'rotation', [0, Math.PI / 4, 0]);
   });
 
   it('update_transform calls updateTransform with all three axes', async () => {
