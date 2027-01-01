@@ -426,6 +426,20 @@ fn sync_gravity2d(
     }
 }
 
+/// A script can change the gravity, and the scene does not hold it. So Stop puts back the
+/// one from before Play.
+fn restore_gravity2d_after_stop(
+    mode: Res<EngineMode>,
+    mut gravity: ResMut<Gravity2d>,
+    mut authored: Local<Option<Gravity2d>>,
+) {
+    if !mode.is_edit() {
+        authored.get_or_insert_with(|| gravity.clone());
+    } else if let Some(authored) = authored.take() {
+        *gravity = authored;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Joint lifecycle
 // ---------------------------------------------------------------------------
@@ -578,6 +592,7 @@ impl Plugin for Physics2dPlugin {
                     .chain()
                     .in_set(ModeFollowSet),
             )
+            .add_systems(Update, restore_gravity2d_after_stop.in_set(ModeFollowSet))
             .add_systems(Update, report_physics2d_after_stop.after(ModeRestoreSet).before(ComponentResyncSet));
     }
 }

@@ -4,10 +4,13 @@
 //! resource that maps entities to their available animation clips.
 
 use bevy::prelude::*;
-use bevy::animation::RepeatAnimation;
+use bevy::animation::{AnimationTargetId, RepeatAnimation};
+use bevy::mesh::morph::MorphWeights;
 use bevy::animation::graph::AnimationNodeIndex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+use super::engine_mode::{EngineMode, ModeFollowSet};
 
 /// Information about a single animation clip available on an entity.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,11 +172,53 @@ pub struct AnimationRegistry {
 #[derive(Component)]
 pub struct HasAnimations;
 
-/// Plugin that registers the AnimationRegistry resource.
+/// The animations of imported models, and the parts that they move, before Play.
+#[derive(Default)]
+struct AuthoredAnimations {
+    players: HashMap<Entity, (AnimationPlayer, Option<AnimationTransitions>)>,
+    parts: HashMap<Entity, (Transform, Option<MorphWeights>)>,
+}
+
+/// The parts of an imported model are not saved with the scene, so the snapshot of Play does
+/// not hold them. Bevy's own player moves them, also in Edit mode. So Stop puts both back.
+#[allow(clippy::type_complexity)]
+fn restore_animations_after_stop(
+    mode: Res<EngineMode>,
+    mut players: Query<(Entity, &mut AnimationPlayer, Option<&mut AnimationTransitions>)>,
+    mut parts: Query<(Entity, &mut Transform, Option<&mut MorphWeights>), With<AnimationTargetId>>,
+    mut authored: Local<Option<AuthoredAnimations>>,
+) {
+    if !mode.is_edit() {
+        authored.get_or_insert_with(|| AuthoredAnimations {
+            players: players.iter().map(|(e, player, fades)| (e, (player.clone(), fades.cloned()))).collect(),
+            parts: parts.iter().map(|(e, pose, morph)| (e, (*pose, morph.cloned()))).collect(),
+        });
+        return;
+    }
+    let Some(mut authored) = authored.take() else { return };
+    for (entity, mut player, fades) in &mut players {
+        // One that came during Play has nothing to go back to, and only stops.
+        let (was, faded) = authored.players.remove(&entity).unwrap_or_default();
+        *player = was;
+        if let Some(mut fades) = fades {
+            *fades = faded.unwrap_or_default();
+        }
+    }
+    for (entity, mut pose, morph) in &mut parts {
+        let Some((was, shape)) = authored.parts.remove(&entity) else { continue };
+        *pose = was;
+        if let (Some(mut morph), Some(shape)) = (morph, shape) {
+            *morph = shape;
+        }
+    }
+}
+
+/// Plugin that registers the AnimationRegistry resource, and the way back at Stop.
 pub struct AnimationPlugin;
 
 impl Plugin for AnimationPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<AnimationRegistry>();
+        app.init_resource::<AnimationRegistry>()
+            .add_systems(Update, restore_animations_after_stop.in_set(ModeFollowSet));
     }
 }

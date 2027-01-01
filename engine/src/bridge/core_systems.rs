@@ -110,23 +110,21 @@ pub(super) fn apply_mode_change_requests(
     mut selection_events: MessageWriter<SelectionChangedEvent>,
     // Cleared on every accepted transition OUT of Play below. The emit system
     // clears it too, but only on a frame it runs outside Play — a pause and a
-    // resume (or a stop and a play) applied in this one drain never give it
+    // resume applied in this one drain never give it
     // such a frame, and the editor's hub has already forgotten its snapshot on
     // the mode events, so the next delta would omit every unmoved entity
     // (#10375; `core/play_tick_delta.rs`).
     mut play_tick_cache: ResMut<super::scripts::PlayTickCache>,
 ) {
-    let requests: Vec<ModeChangeRequest> = pending.mode_change_requests.drain(..).collect();
-    // A restore in this run is still queued, so the live scene is not the author's yet.
-    let mut restored = false;
+    let now = ModeChangeRequest::for_this_update(&pending.mode_change_requests);
+    let requests: Vec<ModeChangeRequest> = pending.mode_change_requests.drain(..now).collect();
     for request in requests {
         let current = *mode;
         match request {
             ModeChangeRequest::Play => {
                 if current != EngineMode::Edit { continue; }
-                // Snapshot the scene (uses read-only query p0). After a Stop in this same
-                // run, the last snapshot still is the author's scene.
-                if !restored {
+                // Snapshot the scene (uses read-only query p0)
+                {
                     let snapshot_query = queries.p0();
                     *snapshot = crate::core::engine_mode::snapshot_scene(&snapshot_query, &script_audio_query, &reverb_particle_shader_query, &csg_sprite_physics2d_query, &procedural_joint_game_query, &tilemap_skeleton2d_query, &selection, &bus_config);
                 }
@@ -143,7 +141,6 @@ pub(super) fn apply_mode_change_requests(
             }
             ModeChangeRequest::Stop => {
                 if current == EngineMode::Edit { continue; }
-                restored = true;
                 // Scripts can change the mixer, and it is saved with the scene (#10615).
                 *bus_config = snapshot.audio_buses.clone();
                 events::emit_audio_buses_changed(&bus_config);

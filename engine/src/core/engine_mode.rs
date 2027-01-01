@@ -266,6 +266,15 @@ pub enum ModeChangeRequest {
     Resume,
 }
 
+impl ModeChangeRequest {
+    /// How many of these to handle in this update: up to the first Stop. What comes after it
+    /// waits for the next update, because all that takes the game down (bodies, contacts,
+    /// animations) has to see Edit mode.
+    pub fn for_this_update(requests: &[Self]) -> usize {
+        requests.iter().position(|request| *request == Self::Stop).map_or(requests.len(), |at| at + 1)
+    }
+}
+
 /// Take a snapshot of all forge entities.
 pub fn snapshot_scene(
     query: &Query<(

@@ -474,8 +474,8 @@ impl Plugin for SelectionPlugin {
                 physics::apply_update_joint2d_requests,
                 physics::apply_remove_joint2d_requests,
             ).chain().in_set(Physics2dWriteSet))
+            .add_systems(Update, physics::apply_gravity2d_updates.in_set(PlayCommandSet))
             .add_systems(Update, (
-                physics::apply_gravity2d_updates,
                 physics::apply_debug_physics2d_toggle,
                 physics::handle_physics2d_query,
             ))
@@ -658,7 +658,7 @@ impl Plugin for SelectionPlugin {
             // Animation systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
                 animation::register_gltf_animations,
-                animation::apply_animation_requests,
+                animation::apply_animation_requests.in_set(PlayCommandSet),
             ))
             // Shader sync systems (always-active)
             .add_systems(Update, material::sync_extended_material_data)
