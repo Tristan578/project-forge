@@ -14,6 +14,7 @@ use super::entity_tree::{
 use super::game_camera::ActiveGameCamera;
 use super::terrain::{self, TerrainEnabled};
 use super::tilemap::TilemapEnabled;
+use super::prefab_objects::write_parts;
 // Re-export history types for backward compatibility (bridge/mod.rs accesses these via entity_factory::)
 pub use super::history::{DeletedEntity, EntitySnapshot, HistoryStack, MovedChild, TransformSnapshot, UndoableAction};
 use super::lighting::LightData;
@@ -1679,7 +1680,7 @@ pub fn apply_redo_requests(world: &mut World) {
     world.resource_mut::<HistoryStack>().push_undo_only(action);
 }
 
-fn redo_step(
+pub(super) fn redo_step(
     InRef(action): InRef<UndoableAction>,
     mut commands: Commands,
     mut query: Query<(Entity, &EntityId, &mut Transform, &mut EntityName, &mut EntityVisible)>,
@@ -1780,7 +1781,7 @@ pub fn apply_ambient_light_updates(
 /// the browser's mirror would keep stale state with nothing in the log to say
 /// why. Checked here once rather than at 30-odd call sites, which is how the
 /// check stays honest as arms are added.
-fn queue_resync(resync: ComponentResync, direction: &str) {
+pub(super) fn queue_resync(resync: ComponentResync, direction: &str) {
     let kind = resync.kind();
     let entity_id = resync.entity_id().to_string();
     if !super::pending_commands::queue_component_resync_pending(resync) {
@@ -2446,6 +2447,10 @@ fn execute_undo(
                 );
             }
         }
+        UndoableAction::PrefabParts { entity_id, old, .. } => {
+            let (id, parts) = (entity_id.clone(), old.clone());
+            commands.queue(move |world: &mut World| { write_parts(world, &id, &parts); });
+        }
         // Taken apart by `single_steps`.
         UndoableAction::Group { .. } => {}
     }
@@ -2530,7 +2535,11 @@ fn execute_redo(
         }
         UndoableAction::Spawn { snapshot } => {
             // Respawn the entity with its original ID
-            spawn_from_snapshot(commands, meshes, materials, snapshot, ResyncReport::Each);
+            let entity = spawn_from_snapshot(commands, meshes, materials, snapshot, ResyncReport::Each);
+            // Only a prefab's object is made inside another one.
+            if let Some(parent) = snapshot.parent_id.as_ref().and_then(|id| query.iter().find(|row| &row.1 .0 == id)) {
+                commands.entity(parent.0).add_child(entity);
+            }
         }
         UndoableAction::Delete { deleted } => {
             // Delete the same objects again
@@ -3027,6 +3036,10 @@ fn execute_redo(
                     "redo",
                 );
             }
+        }
+        UndoableAction::PrefabParts { entity_id, new, .. } => {
+            let (id, parts) = (entity_id.clone(), new.clone());
+            commands.queue(move |world: &mut World| { write_parts(world, &id, &parts); });
         }
         // Taken apart by `single_steps`.
         UndoableAction::Group { .. } => {}

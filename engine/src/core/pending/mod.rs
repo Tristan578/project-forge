@@ -20,6 +20,8 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
+use super::prefab_objects::PrefabObjectsRequest;
+
 pub mod animation;
 pub mod audio;
 pub mod edit_mode;
@@ -287,6 +289,7 @@ pub struct PendingCommands {
     pub audio_import_requests: Vec<AudioImportRequest>,
     pub quality_preset_requests: Vec<QualityPresetRequest>,
     pub instantiate_prefab_requests: Vec<InstantiatePrefabRequest>,
+    pub prefab_objects_requests: Vec<PrefabObjectsRequest>,
     // query domain
     pub query_requests: Vec<QueryRequest>,
     // edit_mode domain

@@ -72,6 +72,8 @@ pub mod procedural_mesh;
 pub mod project_type;
 pub mod quality;
 pub mod render_errors;
+pub mod prefab_objects;
+mod prefab_objects_tests;
 pub mod reparent;
 pub mod reverb_zone;
 /// Native `App` schedule smoke test for B0002-class (Res+ResMut of the same

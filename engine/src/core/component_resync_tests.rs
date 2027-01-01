@@ -754,7 +754,8 @@ const OWN_QUEUE_ARMS: [(&str, &str); 2] = [
 ///   `spawn_from_snapshot` moves the whole entity, and the scene-graph event
 ///   plus `resyncs_for_snapshot` cover it — the latter pinned by
 ///   [`spawn_from_snapshot_queues_re_reports`] below.
-const EXEMPT_ARMS: [(&str, &str); 14] = [
+const EXEMPT_ARMS: [(&str, &str); 15] = [
+    ("PrefabParts", "writes through prefab_objects::write_parts, which reports each part; tested in prefab_objects_tests"),
     ("Group", "never reaches execute_undo/execute_redo: `single_steps` takes it apart, and each part reports itself"),
     (
         "Reparent",

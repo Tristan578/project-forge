@@ -20,6 +20,7 @@ use super::lighting::LightData;
 use super::material::MaterialData;
 use super::particles::ParticleData;
 use super::pending_commands::EntityType;
+use super::prefab_objects::PrefabPart;
 use super::physics::{JointData, PhysicsData};
 use super::physics_2d::{PhysicsJoint2d, Physics2dData};
 use super::quality::QualitySettings;
@@ -557,6 +558,12 @@ pub enum UndoableAction {
         old_enabled: bool,
         new_enabled: bool,
     },
+    /// An object follows its prefab. Each part with what was in its place.
+    PrefabParts {
+        entity_id: String,
+        old: Vec<PrefabPart>,
+        new: Vec<PrefabPart>,
+    },
     /// Several steps that the person sees as one. See [`HistoryStack::begin_group`].
     Group {
         label: String,
@@ -634,6 +641,7 @@ impl UndoableAction {
             UndoableAction::QualityChange { .. } => "Quality Change".to_string(),
             UndoableAction::PhysicsToggle { new_enabled: true, .. } => "Turn Physics On".to_string(),
             UndoableAction::PhysicsToggle { new_enabled: false, .. } => "Turn Physics Off".to_string(),
+            UndoableAction::PrefabParts { .. } => "Follow Prefab".to_string(),
             UndoableAction::Group { label, .. } => label.clone(),
         }
     }

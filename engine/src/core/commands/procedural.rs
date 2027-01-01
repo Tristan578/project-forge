@@ -18,7 +18,9 @@ use crate::core::pending::scene::{
     queue_instantiate_prefab_from_bridge, queue_quality_preset_from_bridge,
     InstantiatePrefabRequest, QualityPresetRequest,
 };
+use crate::core::pending::with_pending;
 use crate::core::pending_commands::QueryRequest;
+use crate::core::prefab_objects::PrefabObjectsRequest;
 
 /// Dispatch procedural commands.
 pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::CommandResult> {
@@ -41,6 +43,7 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
         "array_entity" => Some(handle_array_entity(payload.clone())),
         "combine_meshes" => Some(handle_combine_meshes(payload.clone())),
         "instantiate_prefab" => Some(handle_instantiate_prefab(payload.clone())),
+        "write_prefab_objects" => Some(handle_write_prefab_objects(payload.clone())),
         "set_quality_preset" => Some(handle_set_quality_preset(payload.clone())),
         "get_quality_settings" => Some(super::handle_query(QueryRequest::QualitySettings)),
         _ => None,
@@ -482,6 +485,16 @@ fn handle_instantiate_prefab(payload: serde_json::Value) -> super::CommandResult
     } else {
         Err("PendingCommands resource not initialized".to_string())
     }
+}
+
+/// Make objects from a prefab, or change them to follow it. All of it or none.
+/// Payload: { label, objects: [{ entityId, entityType?, parentId?, parts: [{ material: {..} }, { physics: null }, ..] }] }
+fn handle_write_prefab_objects(payload: serde_json::Value) -> super::CommandResult {
+    let request: PrefabObjectsRequest =
+        serde_json::from_value(payload).map_err(|e| format!("Invalid write_prefab_objects payload: {e}"))?;
+    request.check()?;
+    with_pending(|pending| pending.prefab_objects_requests.push(request))
+        .ok_or_else(|| "PendingCommands resource not initialized".to_string())
 }
 
 /// Handle set_quality_preset command.

@@ -156,7 +156,7 @@ fn route_domain(command: &str) -> u8 {
         "csg_union" | "csg_subtract" | "csg_intersect"
         | "spawn_terrain" | "update_terrain" | "sculpt_terrain" | "get_terrain"
         | "extrude_shape" | "lathe_shape" | "array_entity" | "combine_meshes"
-        | "instantiate_prefab" | "set_quality_preset" | "get_quality_settings" => 7,
+        | "instantiate_prefab" | "write_prefab_objects" | "set_quality_preset" | "get_quality_settings" => 7,
 
         // --- scene domain ---
         "export_scene" | "load_scene" | "validate_scene" | "new_scene" | "import_gltf"
