@@ -127,6 +127,7 @@ export function createMockActions() {
     get describedId(): string | null {
       return this.primaryId;
     },
+    descriptionRevision: 0,
     skeletons2d: {} as Record<string, unknown>,
     // Read back through the getter the audio import handler passes to the graph
     entityAudio: {} as Record<string, unknown>,

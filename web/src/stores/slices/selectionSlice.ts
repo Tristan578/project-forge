@@ -17,6 +17,8 @@ export interface SelectionSlice {
    * So a null `primary*` field means "has none" only while this equals the object asked about.
    */
   describedId: string | null;
+  /** Changes on every description boundary, including another report of the same ID. */
+  descriptionRevision: number;
   hierarchyFilter: string;
 
   // Actions
@@ -59,7 +61,7 @@ function describeSelectionOutsideEdit(
 ): void {
   const state = get();
   if (state.engineMode !== undefined && state.engineMode !== 'edit' && state.primaryId !== state.describedId) {
-    set(unreportedObject(state.primaryId, state));
+    set({ ...unreportedObject(state.primaryId, state), descriptionRevision: state.descriptionRevision + 1 });
   }
 }
 
@@ -74,6 +76,7 @@ export const createSelectionSlice: StateCreator<
   primaryId: null,
   primaryName: null,
   describedId: null,
+  descriptionRevision: 0,
   hierarchyFilter: '',
 
   // Actions
@@ -196,9 +199,12 @@ export const createSelectionSlice: StateCreator<
       primaryId,
       primaryName,
     });
+    describeSelectionOutsideEdit(set, get);
   },
 
-  describeObject: (entityId) => set(unreportedObject(entityId, get())),
+  describeObject: (entityId) => set((state) => ({
+    ...unreportedObject(entityId, state), descriptionRevision: state.descriptionRevision + 1,
+  })),
 
   setHierarchyFilter: (filter) => {
     set({ hierarchyFilter: filter });

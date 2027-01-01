@@ -5,10 +5,12 @@
  * selection, then one for each component the object HAS, all in one task.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { useEditorStore } from '@/stores/editorStore';
 import { useEngineEvents } from '@/hooks/useEngineEvents';
 import { PhysicsInspector } from '@/components/editor/PhysicsInspector';
+import { InspectorPanel } from '@/components/editor/InspectorPanel';
+import { useComplexityStore } from '@/stores/complexitySlice';
 import { unreportedObject } from '../selectedObject';
 
 const PHYSICS = {
@@ -106,7 +108,7 @@ describe('the selected object', () => {
     const left = Object.entries(useEditorStore.getState())
       .filter(([key, value]) => typeof value !== 'function' && JSON.stringify(value) !== JSON.stringify(initial[key]))
       .map(([key]) => key);
-    expect(left.filter((key) => !/^(selectedIds|primaryId|primaryName|describedId|all[A-Z]\w+)$/.test(key))).toEqual([]);
+    expect(left.filter((key) => !/^(selectedIds|primaryId|primaryName|describedId|descriptionRevision|all[A-Z]\w+)$/.test(key))).toEqual([]);
   });
 
   it.each([
@@ -156,6 +158,83 @@ describe('the selected object', () => {
     expect(useEditorStore.getState().primaryPhysics).toBe(before);
     await engineSelects('bare', []);
     expect(values()).toEqual(EMPTY);
+  });
+
+  it('does not resurrect an old pre-description report after a same-task acknowledgement', async () => {
+    await engineSelects('full', everyReport('full'));
+    useEditorStore.getState().selectEntity('bare', 'replace');
+    // Undo/authoring can report a non-selected entity before the selection emitter.
+    send(about('bare', 'PHYSICS_CHANGED', { ...PHYSICS, density: 8, enabled: true }));
+    await engineSelects('bare', []);
+    expect(useEditorStore.getState().primaryPhysics).toBeNull();
+    expect(useEditorStore.getState().physicsEnabled).toBe(false);
+
+    useEditorStore.getState().selectEntity('full', 'replace');
+    send(about('full', 'PHYSICS_CHANGED', { ...PHYSICS, density: 8, enabled: true }));
+    await engineSelects('full', [about('full', 'PHYSICS_CHANGED', { ...PHYSICS, density: 2, enabled: true })]);
+    expect(useEditorStore.getState().primaryPhysics?.density).toBe(2);
+  });
+
+  it('does not apply deferred reports from an earlier description of the same ID', async () => {
+    await engineSelects('full', everyReport('full'));
+    // Viewport selection is batched; two descriptions of B can arrive before the batch flushes.
+    send({ type: 'SELECTION_CHANGED', payload: { selectedIds: ['bare'], primaryId: 'bare', primaryName: 'bare' } });
+    send(about('bare', 'PHYSICS_CHANGED', { ...PHYSICS, density: 8, enabled: true }));
+    send({ type: 'SELECTION_CHANGED', payload: { selectedIds: ['full'], primaryId: 'full', primaryName: 'full' } });
+    await engineSelects('bare', []);
+    expect(useEditorStore.getState().primaryPhysics).toBeNull();
+    expect(useEditorStore.getState().physicsEnabled).toBe(false);
+  });
+
+  it('retains per-object script and game records without overwriting a pending primary buffer', async () => {
+    await engineSelects('full', everyReport('full'));
+    const before = useEditorStore.getState();
+    before.selectEntity('bare', 'replace');
+    send(about('bare', 'SCRIPT_CHANGED', { script: { source: 'bare script', enabled: true, template: null } }));
+    send(about('bare', 'GAME_COMPONENT_CHANGED', { components: [{ type: 'collectible', value: 7, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 }] }));
+    expect(useEditorStore.getState().primaryScript).toEqual(before.primaryScript);
+    expect(useEditorStore.getState().primaryGameComponents).toEqual(before.primaryGameComponents);
+    expect(useEditorStore.getState().allScripts.bare.source).toBe('bare script');
+    expect(useEditorStore.getState().allGameComponents.bare).toHaveLength(1);
+    await engineSelects('bare', []);
+    expect(useEditorStore.getState().primaryScript?.source).toBe('bare script');
+    expect(useEditorStore.getState().primaryGameComponents).toEqual(useEditorStore.getState().allGameComponents.bare);
+  });
+
+  it('keeps explicit edits to the new entity from optimistically replacing the old description', async () => {
+    await engineSelects('full', everyReport('full'));
+    const before = useEditorStore.getState();
+    before.selectEntity('bare', 'replace');
+    before.updatePhysics('bare', { ...PHYSICS, density: 7 } as Parameters<typeof before.updatePhysics>[1]);
+    before.updateMaterial('bare', { baseColor: [0, 0, 1, 1] } as Parameters<typeof before.updateMaterial>[1]);
+    before.updateLight('bare', { lightType: 'spot' } as Parameters<typeof before.updateLight>[1]);
+    expect(useEditorStore.getState().primaryPhysics).toBe(before.primaryPhysics);
+    expect(useEditorStore.getState().primaryMaterial).toBe(before.primaryMaterial);
+    expect(useEditorStore.getState().primaryLight).toBe(before.primaryLight);
+    expect(handleCommand).toHaveBeenCalledWith('update_physics', expect.objectContaining({ entityId: 'bare', density: 7 }));
+  });
+
+  it('renders no stale editable physics controls while waiting for the selected object', async () => {
+    const level = useComplexityStore.getState().level;
+    useComplexityStore.getState().setLevel('intermediate');
+    try {
+      const transform = (id: string) => about(id, 'TRANSFORM_CHANGED', { position: [1, 2, 3], rotation: [0, 0, 0], scale: [1, 1, 1] });
+      await engineSelects('full', [transform('full'), about('full', 'PHYSICS_CHANGED', { ...PHYSICS, density: 8, enabled: true })]);
+      render(<InspectorPanel />);
+      expect(screen.getByLabelText(/Body Type/)).toHaveValue('fixed');
+      await act(async () => { useEditorStore.getState().selectEntity('bare', 'replace'); });
+      handleCommand.mockClear();
+      expect(screen.queryByLabelText(/Body Type/)).toBeNull();
+      expect(screen.getByRole('status')).toHaveTextContent(/waiting for engine/i);
+      expect(handleCommand).not.toHaveBeenCalledWith('update_physics', expect.anything());
+
+      await act(async () => { await engineSelects('bare', [transform('bare'), about('bare', 'PHYSICS_CHANGED', { ...PHYSICS, density: 2, enabled: true })]); });
+      fireEvent.change(screen.getByLabelText(/Body Type/), { target: { value: 'dynamic' } });
+      expect(handleCommand).toHaveBeenCalledWith('update_physics', expect.objectContaining({ entityId: 'bare', bodyType: 'dynamic', density: 2 }));
+      expect(handleCommand).not.toHaveBeenCalledWith('update_physics', expect.objectContaining({ entityId: 'bare', density: 8 }));
+    } finally {
+      useComplexityStore.getState().setLevel(level);
+    }
   });
 
   it('keeps its own name after a Ctrl+click took another object out of the selection', async () => {

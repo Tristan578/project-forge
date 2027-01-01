@@ -127,6 +127,7 @@ describe('handleAnimationEvent', () => {
   describe('same-tick SELECTION_CHANGED race', () => {
     it('ANIMATION_CLIP_CHANGED applies once the entity becomes primary', async () => {
       actions.primaryId = 'old';
+      Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new' });
 
       handleAnimationEvent(
         'ANIMATION_CLIP_CHANGED',
@@ -147,6 +148,7 @@ describe('handleAnimationEvent', () => {
     // here: the CHANGED payload is a clip, so it cannot say none.
     it('ANIMATION_CLIP_REMOVED clears once the entity becomes primary', async () => {
       actions.primaryId = 'old';
+      Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new' });
 
       handleAnimationEvent(
         'ANIMATION_CLIP_REMOVED',

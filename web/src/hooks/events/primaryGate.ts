@@ -16,16 +16,14 @@
  * is the same corruption `applyPrimaryPhysics` in `physicsEvents.ts` already
  * guards against; this is that guard, generalized.
  *
- * The microtask deferral is not optional. Selection resolves one microtask late
+ * Viewport selection resolves one microtask late
  * — `useEngineEvents` routes SELECTION_CHANGED through `createSelectionBatcher`,
  * which coalesces via `queueMicrotask`, while these events are handled
  * synchronously in the same tick — so on a viewport pick the store still reports
  * the PREVIOUS primary when the newly-selected entity's state arrives. Re-check
- * on a microtask of our own, queued after the batcher's.
- *
- * "No selection" is handled by the same deferral rather than written through:
- * `primaryMaterial` survives in the store, so writing it with no reader would
- * simply defer the corruption until the user selects something.
+ * on a microtask of our own, queued after the batcher's, but only when the
+ * synchronous description boundary already names this entity. A foreign or
+ * pre-description event must never be deferred into a later description.
  */
 
 import { useEditorStore } from '@/stores/editorStore';
@@ -36,24 +34,44 @@ import { useEditorStore } from '@/stores/editorStore';
  * comes in between is dropped, because the engine's answer to the click reports everything
  * again (#10665).
  */
-function isDescribed(entityId: string): boolean {
-  const { primaryId, describedId } = useEditorStore.getState();
-  return primaryId === entityId && describedId === entityId;
+interface PendingDescription {
+  entityId: string;
+  revision: number;
+  reports: Array<() => void>;
 }
 
+let pending: PendingDescription | null = null;
+
 /**
- * Run `apply` only if `entityId` is (or becomes, this microtask) the primary
- * selection.
+ * Run `apply` only for the current description and matching primary selection.
+ * Queue reports for that description in arrival order while the viewport's
+ * selection batch catches up; a newer description, even of the same entity,
+ * invalidates the older queue.
  */
 export function applyWhenPrimary(entityId: string, apply: () => void): void {
-  if (isDescribed(entityId)) {
+  const { primaryId, describedId, descriptionRevision } = useEditorStore.getState();
+  if (describedId !== entityId) return;
+  if (pending?.entityId === entityId && pending.revision === descriptionRevision) {
+    pending.reports.push(apply);
+    return;
+  }
+  if (primaryId === entityId) {
     apply();
     return;
   }
 
+  const batch = { entityId, revision: descriptionRevision, reports: [apply] };
+  pending = batch;
   queueMicrotask(() => {
-    if (isDescribed(entityId)) {
-      apply();
+    if (pending !== batch) return;
+    try {
+      for (const report of batch.reports) {
+        const now = useEditorStore.getState();
+        if (now.primaryId !== entityId || now.describedId !== entityId || now.descriptionRevision !== batch.revision) break;
+        report();
+      }
+    } finally {
+      if (pending === batch) pending = null;
     }
   });
 }

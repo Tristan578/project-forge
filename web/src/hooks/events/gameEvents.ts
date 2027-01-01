@@ -46,8 +46,6 @@ export function handleGameEvent(
       const state = useEditorStore.getState();
       // Update allGameComponents
       const newAll = { ...state.allGameComponents, [payload.entityId]: payload.components };
-      // Update primaryGameComponents if this entity is selected
-      const primary = state.primaryId === payload.entityId ? payload.components : state.primaryGameComponents;
       // An adjustment marker (PF-1148) says "this field holds X because you asked
       // for Y". Undo, a play session and a collab sync move values through the
       // engine without the store action that clears markers, so the engine's own
@@ -59,16 +57,13 @@ export function handleGameEvent(
       const adjustments = pruneEntityAdjustments(state.gameComponentAdjustments, payload.entityId, components);
       useEditorStore.setState({
         allGameComponents: newAll,
-        primaryGameComponents: primary,
         // Written only when something was dropped, so an echo of the values the
         // store already holds does not re-render every marker's reader.
         ...(adjustments !== state.gameComponentAdjustments ? { gameComponentAdjustments: adjustments } : {}),
       });
-      if (state.primaryId !== payload.entityId) {
-        applyWhenPrimary(payload.entityId, () => {
-          useEditorStore.setState({ primaryGameComponents: payload.components });
-        });
-      }
+      applyWhenPrimary(payload.entityId, () => {
+        useEditorStore.setState({ primaryGameComponents: payload.components });
+      });
       return true;
     }
 
