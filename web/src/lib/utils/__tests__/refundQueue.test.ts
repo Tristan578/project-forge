@@ -52,7 +52,33 @@ describe('enqueueFailedRefund', () => {
     enqueueFailedRefund(makeRefund('provider-1', { providerFailure: true, generationJobId: 'row-1' }));
     mockFetch.mockResolvedValueOnce({ ok: false, status: 409 });
     await processFailedRefunds();
+    expect(mockFetch.mock.calls[0][1].method).toBe('PUT');
     expect(JSON.parse(String(mockFetch.mock.calls[0][1].body))).toEqual({ usageId: 'provider-1', providerFailure: true, generationJobId: 'row-1' });
+    expect(getFailedRefunds()).toEqual([]);
+  });
+
+  it('does not fall back to legacy refund on a server without the guarded method', async () => {
+    const entry = makeRefund('provider-1', { providerFailure: true, generationJobId: 'row-1' });
+    enqueueFailedRefund(entry);
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 405 });
+    await processFailedRefunds();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][1].method).toBe('PUT');
+    expect(getFailedRefunds()).toEqual([entry]);
+  });
+
+  it('requires an explicit claim receipt before removing a guarded retry', async () => {
+    const entry = makeRefund('provider-1', { providerFailure: true, generationJobId: 'row-1' });
+    enqueueFailedRefund(entry);
+    vi.useFakeTimers();
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+    const unconfirmed = processFailedRefunds();
+    await vi.runAllTimersAsync();
+    await unconfirmed;
+    expect(getFailedRefunds()).toEqual([entry]);
+    expect(mockFetch.mock.calls.every(call => call[1].method === 'PUT')).toBe(true);
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ claimed: true, status: 'failed', refunded: false }) });
+    await processFailedRefunds();
     expect(getFailedRefunds()).toEqual([]);
   });
 

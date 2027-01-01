@@ -80,7 +80,8 @@ export function removeFailedRefund(jobId: string): void {
 /** Attempt to process all queued refunds.
  *
  *  For each entry:
- *  - Calls POST /api/generate/refund with { usageId: jobId }
+ *  - Calls legacy POST with { usageId: jobId } or guarded PUT with the exact
+ *    saved row and usage ID; a guarded entry never falls back to legacy POST.
  *  - On success, or 409 (the job did finish, nothing is due): removes from the queue
  *  - On failure: leaves the entry in the queue for the next session
  */
@@ -94,15 +95,21 @@ export async function processFailedRefunds(): Promise<void> {
       await retryWithBackoff(
         () =>
           fetch('/api/generate/refund', {
-            method: 'POST',
+            method: refund.providerFailure === true ? 'PUT' : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ usageId: refund.jobId, ...(refund.providerFailure === true && { providerFailure: true, generationJobId: refund.generationJobId }) }),
-          }).then((res) => {
+          }).then(async (res) => {
             if (!res.ok && res.status !== 409) {
               const err = new Error(`Refund failed: ${res.status}`);
               // Attach status for isRetryable filter
               (err as Error & { status: number }).status = res.status;
               throw err;
+            }
+            if (refund.providerFailure === true && res.ok) {
+              const receipt = await res.json() as { claimed?: boolean; status?: string; refunded?: boolean };
+              if (receipt.claimed !== true || (receipt.status !== 'failed' && receipt.status !== 'cancelled') || typeof receipt.refunded !== 'boolean') {
+                throw new Error('Saved failure claim receipt missing');
+              }
             }
           }),
         {

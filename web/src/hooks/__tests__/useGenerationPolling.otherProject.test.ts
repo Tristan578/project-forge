@@ -12,10 +12,16 @@ import { useGenerationPolling } from '../useGenerationPolling';
 import { generationHandlers } from '@/lib/chat/handlers/generationHandlers';
 import { cancelDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { handleTransformEvent } from '../events/transformEvents';
+import { showPersistentError, showSuccess } from '@/lib/toast';
+
+vi.mock('@/lib/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/toast')>()),
+  showPersistentError: vi.fn(), showSuccess: vi.fn(),
+}));
 
 const SKY = 'https://cdn.example.com/sky.png';
 const engine = vi.fn();
-const server = vi.fn<(url: string, body?: string) => Response | Promise<Response>>();
+const server = vi.fn<(url: string, body?: string, method?: string) => Response | Promise<Response>>();
 const openReady = (projectId: string) => {
   useEditorStore.getState().setProjectId(projectId);
   useEditorStore.getState().loadScene(JSON.stringify({ name: projectId, entities: [] }), { deferUntilEngineAttaches: true, projectSet: 'own' });
@@ -48,7 +54,10 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   engine.mockReset();
   server.mockReset().mockImplementation(answer);
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => server(String(url), init?.body as string | undefined));
+  vi.mocked(showSuccess).mockClear();
+  vi.mocked(showPersistentError).mockClear();
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => server(String(url), init?.body as string | undefined, init?.method));
+  localStorage.removeItem('forge-failed-refunds');
   setCommandDispatcher(engine);
   useGenerationStore.setState({ jobs: {}, durableCompletionEnabled: false });
   openReady('project-a');
@@ -511,6 +520,187 @@ describe('a generation of a project that is no longer open', () => {
     expect(theJob()?.status).toBe('completed');
     expect(calls('/api/generate/refund')).toHaveLength(1);
     expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).status === 'failed')).toEqual([]);
+  });
+
+  it.each(['transport', 'server', 'missing-receipt'])('recovers completion after an unconfirmed guarded claim (%s), without hydration or failed PATCH', async (failure) => {
+    let rowCompleted = false;
+    useGenerationStore.setState({ durableCompletionEnabled: false, jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+    } } });
+    server.mockImplementation((url, body) => {
+      if (url === '/api/jobs/row-1' && body === undefined) return Response.json(rowCompleted
+        ? { status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null }
+        : { status: 'processing', resultUrl: null, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider unavailable' }, { status: 404 });
+      if (url === '/api/generate/refund') {
+        rowCompleted = true; // callback commits independently; no hydration
+        if (failure === 'transport') return Promise.reject(new Error('network failure before claim'));
+        if (failure === 'missing-receipt') return Response.json({ success: true });
+        return Response.json({ error: 'unconfirmed claim' }, { status: 503 });
+      }
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(calls('/api/generate/refund')).toHaveLength(3);
+    expect(calls('/api/generate/refund').every(([, , method]) => method === 'PUT')).toBe(true);
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).status === 'failed')).toEqual([]);
+    expect(skies()).toHaveLength(1);
+    expect(theJob()?.status).toBe('completed');
+    expect(showSuccess).not.toHaveBeenCalledWith('Tokens refunded for the failed generation.');
+  });
+
+  it('defers an active saved row after an unconfirmed claim with no hot loop, then recovers on reopen', async () => {
+    let rowCompleted = false;
+    useGenerationStore.setState({ durableCompletionEnabled: false, jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+    } } });
+    server.mockImplementation((url, body) => {
+      if (url === '/api/jobs/row-1' && body === undefined) return Response.json(rowCompleted
+        ? { status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null }
+        : { status: 'processing', resultUrl: null, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider unavailable' }, { status: 404 });
+      if (url === '/api/generate/refund') return Response.json({ error: 'Old deployment has no claim method' }, { status: 405 });
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(theJob()).toMatchObject({ status: 'pending', needsCompletionSync: true }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6 * 60 * 1000); });
+    expect(calls('/status')).toHaveLength(1);
+    expect(calls('/api/generate/refund')).toHaveLength(1);
+    expect(calls('/api/generate/refund')[0][2]).toBe('PUT');
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).status === 'failed')).toEqual([]);
+    expect(showSuccess).not.toHaveBeenCalledWith('Tokens refunded for the failed generation.');
+    expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('A refund has not been confirmed'), expect.anything());
+    rowCompleted = true;
+    await open('project-b');
+    await open('project-a');
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(theJob()?.status).toBe('completed');
+  });
+
+  it('accepts a later authoritative terminal hydration in the same open scene after deferral', async () => {
+    let rowCompleted = false;
+    useGenerationStore.setState({ durableCompletionEnabled: false, jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+    } } });
+    server.mockImplementation((url, body) => {
+      if (url === '/api/jobs?status=active') return Response.json({ jobs: [{
+        id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'completed',
+        progress: 100, createdAt: '2026-12-01T00:00:00Z', tokenUsageId: 'use-1', parameters: { projectId: 'project-a', durable: true },
+      }] });
+      if (url === '/api/jobs/row-1' && body === undefined) return Response.json(rowCompleted
+        ? { status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null }
+        : { status: 'processing', resultUrl: null, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider unavailable' }, { status: 404 });
+      if (url === '/api/generate/refund') return Response.json({ error: 'Unconfirmed claim' }, { status: 405 });
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(theJob()).toMatchObject({ status: 'pending', needsCompletionSync: true }));
+    rowCompleted = true;
+    await act(async () => { await useGenerationStore.getState().hydrateFromServer(); });
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(theJob()).toMatchObject({ status: 'completed', needsCompletionSync: false });
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).status === 'failed')).toEqual([]);
+    expect(showSuccess).not.toHaveBeenCalledWith('Tokens refunded for the failed generation.');
+  });
+
+  it('arbitrates live-provider artifact failure before refunding when a saved completion wins', async () => {
+    const liveUrl = 'https://cdn.example.com/live-expired.png';
+    let rowCompleted = false;
+    let unguardedRefund = false;
+    useGenerationStore.setState({ durableCompletionEnabled: false, jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+    } } });
+    server.mockImplementation((url, body) => {
+      if (url === '/api/jobs/row-1' && body === undefined) return Response.json(rowCompleted
+        ? { status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null }
+        : { status: 'processing', resultUrl: null, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ status: 'completed', progress: 100, resultUrl: liveUrl });
+      if (url === liveUrl) return new Response('expired', { status: 404 });
+      if (url === '/api/generate/refund') {
+        rowCompleted = true;
+        if (JSON.parse(body!).providerFailure === true) return Response.json({ error: 'saved result completed' }, { status: 409 });
+        unguardedRefund = true;
+        return Response.json({ success: true });
+      }
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(unguardedRefund).toBe(false);
+    expect(calls('/api/generate/refund')[0][2]).toBe('PUT');
+    expect(skies()).toHaveLength(1);
+    expect(theJob()?.status).toBe('completed');
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).status === 'failed')).toEqual([]);
+    expect(showSuccess).not.toHaveBeenCalledWith('Tokens refunded for the failed generation.');
+  });
+
+  it('arbitrates a known no-charge durable row, rather than writing a failed status from an absent usage ID', async () => {
+    let claimBody: unknown;
+    useGenerationStore.setState({ durableCompletionEnabled: false, jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', durable: true,
+    } } });
+    server.mockImplementation((url, body) => {
+      if (url === '/api/jobs/row-1' && body === undefined) return Response.json({ status: 'processing', resultUrl: null, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider unavailable' }, { status: 404 });
+      if (url === '/api/generate/refund') {
+        claimBody = JSON.parse(body!);
+        return Response.json({ success: true, claimed: true, refunded: false, status: 'failed' });
+      }
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(claimBody).toEqual({ usageId: null, providerFailure: true, generationJobId: 'row-1' });
+    expect(calls('/api/generate/refund')[0][2]).toBe('PUT');
+    expect(theJob()?.status).toBe('failed');
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).status === 'failed')).toEqual([]);
+    expect(showSuccess).not.toHaveBeenCalledWith('Tokens refunded for the failed generation.');
+  });
+
+  it('reflects a confirmed paid saved-row claim locally without a terminal PATCH', async () => {
+    useGenerationStore.setState({ durableCompletionEnabled: false, jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+    } } });
+    server.mockImplementation((url, body) => {
+      if (url === '/api/jobs/row-1' && body === undefined) return Response.json({ status: 'processing', resultUrl: null, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider unavailable' }, { status: 404 });
+      if (url === '/api/generate/refund') return Response.json({ success: true, claimed: true, refunded: true, status: 'failed' });
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(theJob()?.status).toBe('failed'));
+    expect(calls('/api/generate/refund')[0][2]).toBe('PUT');
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).status === 'failed')).toEqual([]);
+    expect(showSuccess).toHaveBeenCalledWith('Tokens refunded for the failed generation.');
+  });
+
+  it('keeps legacy artifact refund for an actual authoritative saved artifact that cannot be downloaded', async () => {
+    useGenerationStore.setState({ durableCompletionEnabled: false, jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'downloading', progress: 100,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true, needsCompletionSync: true,
+    } } });
+    server.mockImplementation((url, body) => {
+      if (url === '/api/jobs/row-1' && body === undefined) return Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null });
+      if (url === SKY) return new Response('saved bytes missing', { status: 404 });
+      if (url === '/api/generate/refund') return Response.json({ success: true });
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(theJob()?.status).toBe('failed'));
+    expect(calls('/api/generate/refund')).toHaveLength(1);
+    expect(calls('/api/generate/refund')[0][2]).toBe('POST');
+    expect(JSON.parse(calls('/api/generate/refund')[0][1]!)).toEqual({ usageId: 'use-1' });
+    expect(showSuccess).toHaveBeenCalledWith('Tokens refunded for the failed generation.');
+    expect(skies()).toEqual([]);
   });
 
   it('prepares both texture maps before applying either across a project switch', async () => {

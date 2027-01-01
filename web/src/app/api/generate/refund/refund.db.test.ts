@@ -30,7 +30,7 @@ vi.mock('@/lib/api/middleware', () => ({
 
 import { createTestHarness, getUserRow, seedUser } from '@/lib/db/__tests__/pgliteHarness';
 import { deductTokens } from '@/lib/tokens/service';
-import { POST } from './route';
+import { POST, PUT } from './route';
 
 const COST = 100;
 
@@ -40,13 +40,22 @@ async function charge(): Promise<string> {
   return result.usageId;
 }
 
-async function addJob(usageId: string, status: string, imported: number, userId = ref.userId): Promise<string> {
+async function addJob(usageId: string | null, status: string, imported: number, userId = ref.userId): Promise<string> {
   const [row] = await harness().neonSql`
     INSERT INTO generation_jobs (user_id, provider, provider_job_id, type, prompt, status, imported, token_usage_id)
     VALUES (${userId}::uuid, 'meshy', 'task-1', 'model', 'a chair', ${status}::job_status, ${imported}, ${usageId})
     RETURNING id
   `;
   return String(row.id);
+}
+
+async function requestClaim(usageId: string | null, generationJobId: string) {
+  const res = await PUT(new NextRequest('http://test/api/generate/refund', {
+    method: 'PUT',
+    body: JSON.stringify({ usageId, providerFailure: true, generationJobId }),
+  }));
+  const user = await getUserRow(harness().neonSql, ref.userId);
+  return { status: res.status, addon: Number(user?.addon_tokens), body: await res.json() };
 }
 
 async function requestRefund(usageId: string, generationJobId?: string): Promise<{ status: number; addon: number }> {
@@ -128,5 +137,47 @@ describe('POST /api/generate/refund', () => {
     const other = (await seedUser(harness().neonSql)).id;
     await addJob(usageId, 'completed', 1, other);
     expect(await requestRefund(usageId)).toEqual({ status: 200, addon: 500 });
+  });
+});
+
+describe('PUT /api/generate/refund saved failure claim', () => {
+  it('confirms actual new credit, and does not report a second credit on replay', async () => {
+    const usageId = await charge();
+    const id = await addJob(usageId, 'processing', 0);
+    expect(await requestClaim(usageId, id)).toEqual({ status: 200, addon: 500,
+      body: { success: true, claimed: true, status: 'failed', refunded: true } });
+    expect(await requestClaim(usageId, id)).toEqual({ status: 200, addon: 500,
+      body: { success: true, claimed: true, status: 'failed', refunded: false } });
+  });
+
+  it('claims an exact no-charge row without refund and prevents later provider completion', async () => {
+    const id = await addJob(null, 'processing', 0);
+    expect(await requestClaim(null, id)).toEqual({ status: 200, addon: 500,
+      body: { success: true, claimed: true, status: 'failed', refunded: false } });
+    const { updateJobStatusByProviderJob } = await import('@/lib/generate/jobRecord');
+    await updateJobStatusByProviderJob('task-1', ref.userId, { status: 'completed', progress: 100, resultUrl: 'https://cdn.example.com/model.glb' });
+    const [row] = await harness().neonSql`SELECT status, imported FROM generation_jobs WHERE id = ${id}::uuid`;
+    expect(row).toMatchObject({ status: 'failed', imported: 0 });
+  });
+
+  it('refuses a no-charge claim for a completed, paid or foreign row', async () => {
+    const completed = await addJob(null, 'completed', 0);
+    const usageId = await charge();
+    const paid = await addJob(usageId, 'processing', 0);
+    const other = (await seedUser(harness().neonSql)).id;
+    const foreign = await addJob(null, 'processing', 0, other);
+    expect((await requestClaim(null, completed)).status).toBe(409);
+    expect((await requestClaim(null, paid)).status).toBe(404);
+    expect((await requestClaim(null, foreign)).status).toBe(404);
+    const rows = await harness().neonSql`SELECT status FROM generation_jobs WHERE id IN (${paid}::uuid, ${foreign}::uuid)`;
+    expect(rows).toEqual([{ status: 'processing' }, { status: 'processing' }]);
+    expect(Number((await getUserRow(harness().neonSql, ref.userId))?.addon_tokens)).toBe(400);
+  });
+
+  it('does not use a separate completed free row to block an exact free-row failure', async () => {
+    await addJob('free', 'completed', 0);
+    const id = await addJob('free', 'processing', 0);
+    expect(await requestClaim('free', id)).toEqual({ status: 200, addon: 500,
+      body: { success: true, claimed: true, status: 'failed', refunded: false } });
   });
 });

@@ -2,7 +2,7 @@ vi.mock('server-only', () => ({}));
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
-import { POST } from './route';
+import { POST, PUT } from './route';
 import { authenticateRequest } from '@/lib/auth/api-auth';
 import { rateLimit } from '@/lib/rateLimit';
 import { refundTokens } from '@/lib/tokens/service';
@@ -76,6 +76,18 @@ describe('POST /api/generate/refund', () => {
     const data = await res.json();
     expect(data.error).toBe('Validation failed');
     expect(data.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('rejects null usage on legacy POST without a guarded saved row', async () => {
+    const res = await POST(makeRequest({ usageId: null }));
+    expect(res.status).toBe(422);
+    expect(refundTokens).not.toHaveBeenCalled();
+  });
+
+  it('rejects a bare legacy refund on PUT instead of implicitly claiming', async () => {
+    const res = await PUT(makeRequest({ usageId: 'usage-1' }));
+    expect(res.status).toBe(422);
+    expect(refundTokens).not.toHaveBeenCalled();
   });
 
   it.each([undefined, 'not-a-uuid'])('requires a valid saved row ID for provider-failure refund: %s', async (generationJobId) => {
