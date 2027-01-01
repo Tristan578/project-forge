@@ -1497,8 +1497,9 @@ class AudioManager {
     const clamped = clampFinite(amount, NORMALIZED_RANGE.min, NORMALIZED_RANGE.max, NORMALIZED_RANGE.fallback);
     const now = this.ctx.currentTime;
 
-    // Frequency: 5000 Hz (clear) to 200 Hz (fully occluded) — exponential interpolation
-    const targetFreq = 5000 * Math.pow(200 / 5000, clamped);
+    // Frequency: nothing is taken away with a clear view. Behind a wall, 5000 Hz to 200 Hz
+    // (fully occluded) — exponential interpolation
+    const targetFreq = clamped === 0 ? this.ctx.sampleRate / 2 : 5000 * Math.pow(200 / 5000, clamped);
     filter.frequency.cancelScheduledValues(now);
     filter.frequency.setValueAtTime(filter.frequency.value, now);
     filter.frequency.linearRampToValueAtTime(targetFreq, now + 0.05);
