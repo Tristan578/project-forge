@@ -695,13 +695,42 @@ describe('audioManager', () => {
       expect(audioManager.getSourcePosition('radio')).toEqual([0, 0, 0]);
     });
 
-    it('clears a sound that was behind a wall when the game has ended', () => {
+    it('lets all of a sound through that was behind a wall when the game has ended, also after a late ray', () => {
       audioManager.setOcclusion('radio', true);
       const { frequency } = getInternal().occlusionFilters.get('radio')!;
+      audioManager.placeSounds({ listener: { position: [0, 2, 10], forward: [1, 0, 0] }, sources: { radio: [21, 0, 3] } });
       audioManager.updateOcclusionAmount('radio', 1);
       expect(frequency.linearRampToValueAtTime).toHaveBeenLastCalledWith(200, expect.any(Number));
       audioManager.placeSounds({ listener: null, sources: {} });
-      expect(frequency.linearRampToValueAtTime).toHaveBeenLastCalledWith(5000, expect.any(Number));
+      // Half the sample rate: a low pass filter takes nothing away there.
+      expect(frequency.setValueAtTime).toHaveBeenLastCalledWith(22050, expect.any(Number));
+
+      vi.mocked(frequency.linearRampToValueAtTime).mockClear();
+      audioManager.updateOcclusionAmount('radio', 1);
+      expect(frequency.linearRampToValueAtTime).not.toHaveBeenCalled();
+
+      audioManager.placeSounds({ listener: { position: [0, 2, 10], forward: [1, 0, 0] }, sources: { radio: [21, 0, 3] } });
+      audioManager.updateOcclusionAmount('radio', 1);
+      expect(frequency.linearRampToValueAtTime).toHaveBeenLastCalledWith(200, expect.any(Number));
+    });
+
+    it('occlusion changes no sound before a ray is cast, and none that is not spatial', () => {
+      const spyOnOutput = (entityId: string) => {
+        const { gainNode, pannerNode } = getInternal().instances.get(entityId) as unknown as Record<string, GainNode | null>;
+        return vi.spyOn(pannerNode ?? gainNode!, 'connect');
+      };
+      for (const entityId of ['radio', 'music']) {
+        const connect = spyOnOutput(entityId);
+        audioManager.play(entityId);
+        audioManager.setOcclusion(entityId, true);
+        audioManager.stop(entityId);
+        audioManager.play(entityId);
+        const filter = getInternal().occlusionFilters.get(entityId)!;
+        expect(filter.frequency.value).toBe(22050);
+        // Started, routed again, and started with occlusion on.
+        const isFiltered = entityId === 'radio';
+        expect(connect.mock.calls.map(([target]) => (target as unknown) === filter)).toEqual([false, isFiltered, isFiltered]);
+      }
     });
   });
 
