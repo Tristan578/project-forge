@@ -609,6 +609,23 @@ mod tests {
         assert!(result.unwrap_err().contains("not initialized"));
     }
 
+    /// Both in one frame would open in no fixed order, and the browser keeps the sounds and the
+    /// completion mode of the last one only (#10269).
+    #[test]
+    fn only_the_last_scene_that_was_asked_for_in_a_frame_opens() {
+        let load = ("load_scene", json!({ "json": crate::core::scene_file::test_scene_json() }));
+        let new = ("new_scene", json!({}));
+        for (commands, expected) in [([&load, &new], (0, 1)), ([&new, &load], (1, 0))] {
+            let mut pending = crate::core::pending::PendingCommands::default();
+            crate::core::pending::register_pending_commands(&mut pending as *mut _);
+            for (command, payload) in commands {
+                assert_eq!(run(command, payload.clone()), Ok(()));
+            }
+            crate::core::pending::unregister_pending_commands();
+            assert_eq!((pending.scene_load_requests.len(), pending.new_scene_requests.len()), expected);
+        }
+    }
+
     // === import_gltf ===
 
     #[test]
