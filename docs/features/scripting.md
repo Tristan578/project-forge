@@ -65,13 +65,15 @@ The global `entityId` variable contains the ID of the entity the script is attac
 ## forge.* API Reference
 
 ### Core
+
+These examples use the editor Play and hosted player Web Worker. The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. Absolute getTransform/setRotation rotations use radians in both. For portable orientations, prefer absolute setRotation with radians.
 ```typescript
 forge.getTransform(entityId)  // Get position, rotation (radians), scale
 forge.setPosition(entityId, x, y, z)
 forge.setRotation(entityId, x, y, z)  // Radians
 forge.setScale(entityId, x, y, z)
 forge.translate(entityId, dx, dy, dz)
-forge.rotate(entityId, dx, dy, dz)  // Degrees
+forge.rotate(entityId, dx, dy, dz)  // Degrees in the Web Worker
 forge.spawn(type, { name, position })  // Returns new entity ID
 forge.destroy(entityId)
 forge.log(message)

@@ -57,7 +57,7 @@ Transforms are top-level on forge. There is no separate per-entity namespace: ca
 - forge.setRotation(entityId, x, y, z) (radians)
 - forge.setScale(entityId, x, y, z)
 - forge.translate(entityId, dx, dy, dz)
-- forge.rotate(entityId, dx, dy, dz) (degrees)
+- forge.rotate(entityId, dx, dy, dz) (degrees in the editor/hosted player Web Worker). The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate; prefer absolute setRotation with radians for portable orientation changes.
 - forge.spawn(type, options) -> entityId
 - forge.destroy(entityId)
 - forge.setColor(entityId, r, g, b, a)

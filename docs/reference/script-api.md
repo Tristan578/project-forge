@@ -1,6 +1,6 @@
 # Script API Reference
 
-Complete reference for the `forge.*` TypeScript API available in entity scripts.
+Reference for the `forge.*` TypeScript API available in the editor Play and hosted player Web Worker. Standalone exports use a separate, more limited shim.
 The authoritative type definitions live in
 `web/src/lib/scripting/forgeTypes.ts` — this document mirrors them namespace for
 namespace. If you add a method there, add it here (a parity test guards the
@@ -22,6 +22,8 @@ namespace set).
 
 ## forge (Core)
 
+The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. In the editor and hosted player Web Worker, the relative call takes degrees. Absolute getTransform/setRotation rotation values use radians in both; prefer absolute setRotation when targeting both runtimes. Export parity remains separate work (#11087).
+
 | Function | Returns | Description |
 |----------|---------|-------------|
 | `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform. The rotation is in euler radians |
@@ -29,7 +31,7 @@ namespace set).
 | `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler radians: a quarter turn is `Math.PI / 2`) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
 | `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position |
-| `forge.rotate(entityId, dx, dy, dz)` | `void` | Rotate relative to current rotation (euler degrees) |
+| `forge.rotate(entityId, dx, dy, dz)` | `void` | Rotate relative to current rotation (Euler degrees in the Web Worker; radians in the legacy standalone shim) |
 | `forge.spawn(type, options?)` | `string` | Spawn entity, returns its ID. Options: `{name?, position?}` |
 | `forge.destroy(entityId)` | `void` | Remove an entity |
 | `forge.log(message)` | `void` | Log to console |

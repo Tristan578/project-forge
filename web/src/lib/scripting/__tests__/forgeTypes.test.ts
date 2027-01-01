@@ -80,4 +80,19 @@ describe('FORGE_TYPE_DEFINITIONS', () => {
     expect(unitOf('setRotation')).toBe('radians');
     expect(unitOf('rotate')).toBe('degrees');
   });
+  it.each([
+    ['the editor', FORGE_TYPE_DEFINITIONS],
+    ['the script prompt of the AI', SCRIPT_SYSTEM_PROMPT],
+    ['script-api.md', doc('reference/script-api.md')],
+    ['transforms.md', doc('features/transforms.md')],
+    ['scripting.md', doc('features/scripting.md')],
+  ])('%s distinguishes the Web Worker from legacy standalone rotation', (_name, text) => {
+    expect(text).toMatch(/standalone HTML\/ZIP export shim currently takes radians for relative rotate/i);
+    expect(text).toMatch(/worker/i);
+  });
+
+  it('uses radians in the adjacent direct update_transform example', () => {
+    expect(doc('features/transforms.md')).toContain('"rotation": [0.0, 0.7853981633974483, 0.0]');
+  });
+
 });
