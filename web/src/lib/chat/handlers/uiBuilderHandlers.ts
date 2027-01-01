@@ -315,7 +315,10 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     useUIBuilderStore.getState().applyTheme(omitUndefinedValues(p.data));
-    return { success: true };
+    if (p.data.primaryColor === undefined && p.data.backgroundColor === undefined) return { success: true };
+    return { success: true, result: { note: 'primaryColor and backgroundColor are kept in the theme, but no widget uses them. '
+      + 'secondaryColor is the background of buttons and panels, textColor the text of every widget. '
+      + 'update_ui_screen sets the background of a screen, and update_ui_widget the style of one widget.' } };
   },
 
   duplicate_ui_screen: async (args, _ctx) => {

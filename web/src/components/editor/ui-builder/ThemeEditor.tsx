@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useUIBuilderStore, type UITheme } from '@/stores/uiBuilderStore';
+import { THEME_DEFAULTS } from './widgetDefaults';
 
 const THEME_PRESETS: Record<string, UITheme> = {
   Dark: {
@@ -56,10 +57,15 @@ export function ThemeEditor() {
   const applyTheme = useUIBuilderStore((s) => s.applyTheme);
   const [showPresets, setShowPresets] = useState(false);
 
-  const currentTheme = globalTheme ?? THEME_PRESETS.Dark;
+  const currentTheme = globalTheme ?? THEME_DEFAULTS;
 
   const handleChange = (field: keyof UITheme, value: string | number) => {
-    applyTheme({ ...currentTheme, [field]: value });
+    applyTheme({ [field]: value });
+  };
+
+  // An emptied field is no number yet, and no widget can have a negative size.
+  const handleSize = (field: 'fontSize' | 'borderRadius', size: number) => {
+    if (size >= 0) handleChange(field, size);
   };
 
   const handlePresetSelect = (name: string) => {
@@ -135,6 +141,9 @@ export function ThemeEditor() {
           />
         </label>
       </div>
+      <p className="text-[var(--sf-text-secondary)]">
+        Text Color is for all widgets, Secondary Color for buttons and panels. No widget uses the other two yet.
+      </p>
 
       {/* Font settings */}
       <label className="block">
@@ -158,7 +167,7 @@ export function ThemeEditor() {
             type="number"
             min="0"
             value={currentTheme.fontSize}
-            onChange={(e) => handleChange('fontSize', parseFloat(e.target.value))}
+            onChange={(e) => handleSize('fontSize', e.target.valueAsNumber)}
             className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300"
           />
         </label>
@@ -169,7 +178,7 @@ export function ThemeEditor() {
             type="number"
             min="0"
             value={currentTheme.borderRadius}
-            onChange={(e) => handleChange('borderRadius', parseFloat(e.target.value))}
+            onChange={(e) => handleSize('borderRadius', e.target.valueAsNumber)}
             className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300"
           />
         </label>

@@ -719,6 +719,15 @@ describe('set_ui_theme', () => {
     expect(theme.fontSize).toBe(14);
   });
 
+  it('says which colors no widget uses, only when one is named', async () => {
+    for (const color of ['primaryColor', 'backgroundColor']) {
+      const { result } = await invokeHandler(uiBuilderHandlers, 'set_ui_theme', { [color]: '#ff0000' });
+      expect(result.result).toEqual({ note: expect.stringContaining('no widget uses them') });
+    }
+    const { result } = await invokeHandler(uiBuilderHandlers, 'set_ui_theme', { textColor: '#ff0000' });
+    expect(result).toEqual({ success: true });
+  });
+
   it('accepts empty args (all fields optional)', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'set_ui_theme', {});
     expect(result.success).toBe(true);
