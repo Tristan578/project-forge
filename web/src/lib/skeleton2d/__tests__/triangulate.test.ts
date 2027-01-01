@@ -72,4 +72,8 @@ describe('triangulate', () => {
     expect(triangulate([[0, 0], [1, 1], [2, 2]])).toEqual([]);
     expect(triangulate([[3, 3], [3, 3], [3, 3]])).toEqual([]);
   });
+
+  it('should take more points than a function takes arguments', () => {
+    expect(triangulate(Array.from({ length: 1_000_000 }, (): Point => [3, 3]))).toEqual([]);
+  });
 });

@@ -247,7 +247,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
     deleteIt();
   };
 
-  const handleApplyMesh = () => {
+  const handleApplyMesh = (newTriangles = false) => {
     if (!meshDraft) return;
     if (meshDraft.vertices.length === 0) {
       setMeshError('A mesh attachment needs at least one vertex.');
@@ -318,9 +318,9 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
       const c = remappedIndices.get(originalTriangles[i + 2]);
       if (a !== undefined && b !== undefined && c !== undefined) triangles.push(a, b, c);
     }
-    // The engine draws triangles only. Make them for a mesh that has none, and make them
-    // anew when they were made here, so that an added vertex is part of the mesh.
-    if (triangles.length === 0 || originalTriangles.join() === triangulate(original?.vertices ?? []).join()) {
+    // The engine draws triangles only, so a mesh without any gets them. Others are replaced
+    // only on request: nothing in a mesh tells who made its triangles.
+    if (newTriangles || triangles.length === 0) {
       triangles = triangulate(vertices);
     }
 
@@ -766,6 +766,19 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
               + Add vertex
             </button>
 
+            {meshDraft.original !== null && !!activeSkinData?.attachments[meshDraft.original]?.triangles?.length && (
+              <div className="text-xs text-[var(--sf-text-secondary)]">
+                Apply keeps the triangles of this mesh. A vertex that you added is drawn only after you make them again.
+                <button
+                  type="button"
+                  onClick={() => handleApplyMesh(true)}
+                  className="mt-1 block px-3 py-1 bg-zinc-700 hover:bg-zinc-600 rounded"
+                >
+                  Apply and make triangles again
+                </button>
+              </div>
+            )}
+
             {meshError && (
               <div className="text-xs text-red-400" role="alert">
                 {meshError}
@@ -775,7 +788,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
-                onClick={handleApplyMesh}
+                onClick={() => handleApplyMesh()}
                 className="flex-1 px-3 py-1 bg-blue-600 hover:bg-blue-700 rounded text-sm"
               >
                 Apply Mesh Attachment

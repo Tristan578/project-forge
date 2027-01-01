@@ -650,14 +650,14 @@ describe('SkeletonInspector', () => {
   });
 
   /** The triangles that Apply saves after `+ Add vertex` and new places for the last vertices. */
-  const applyWithVertices = (places: [number, number][]) => {
+  const applyWithVertices = (places: [number, number][], button = 'Apply Mesh Attachment') => {
     for (const [x, y] of places) {
       const count = screen.queryAllByLabelText(/^Vertex \d+ X$/).length;
       fireEvent.click(screen.getByText('+ Add vertex'));
       fireEvent.change(screen.getByLabelText(`Vertex ${count + 1} X`), { target: { value: String(x) } });
       fireEvent.change(screen.getByLabelText(`Vertex ${count + 1} Y`), { target: { value: String(y) } });
     }
-    fireEvent.click(screen.getByText('Apply Mesh Attachment'));
+    fireEvent.click(screen.getByText(button));
     return (mockSetSkeleton2d.mock.calls.at(-1)![1] as SkeletonData2d).skins.default.attachments;
   };
 
@@ -671,7 +671,8 @@ describe('SkeletonInspector', () => {
     expect([...cloak.triangles!].sort()).toEqual([0, 1, 2]);
   });
 
-  it('should make a vertex that is added later part of a mesh made here', () => {
+  /** A mesh with the triangles that the panel would make, which an import can have too. */
+  const openTriangleMesh = () => {
     const vertices: [number, number][] = [[0, 0], [10, 0], [10, 10]];
     const cloak = {
       ...texturedSkeleton.skins.default.attachments.cloak,
@@ -682,9 +683,26 @@ describe('SkeletonInspector', () => {
     setupStore({ skeleton: { ...baseSkeleton, skins: { default: { name: 'default', attachments: { cloak } } } } });
     render(<SkeletonInspector entityId="entity-1" />);
     fireEvent.click(screen.getByLabelText('Edit mesh attachment cloak'));
-    const { triangles } = applyWithVertices([[0, 10]]).cloak;
+    return cloak.triangles;
+  };
+
+  it('should keep the triangles when a vertex is added, whoever made them', () => {
+    const before = openTriangleMesh();
+    expect(applyWithVertices([[0, 10]]).cloak.triangles).toEqual(before);
+  });
+
+  it('should make a vertex that is added later part of the mesh on request', () => {
+    openTriangleMesh();
+    const { triangles } = applyWithVertices([[0, 10]], 'Apply and make triangles again').cloak;
     expect(triangles).toHaveLength(6);
     expect(new Set(triangles)).toEqual(new Set([0, 1, 2, 3]));
+  });
+
+  it('should not offer new triangles for a mesh that has none yet', () => {
+    setupStore({ skeleton: skeletonWithMesh });
+    render(<SkeletonInspector entityId="entity-1" />);
+    fireEvent.click(screen.getByLabelText('Edit mesh attachment cloak'));
+    expect(screen.queryByText('Apply and make triangles again')).not.toBeInTheDocument();
   });
 
   it('should say that a mesh without triangles is not drawn', () => {
