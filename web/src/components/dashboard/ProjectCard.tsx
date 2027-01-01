@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, type RefObject } from 'react';
 import { useScrollLock } from '@spawnforge/ui';
 import { MoreVertical, FolderOpen, Edit, Trash2 } from 'lucide-react';
+import { useDashboardScrollLock } from './useDashboardScrollLock';
 
 interface ProjectCardProps {
   project: {
@@ -15,14 +16,16 @@ interface ProjectCardProps {
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
   onRename: (id: string, newName: string) => void;
+  scrollRegion?: RefObject<HTMLElement | null>;
 }
 
-export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCardProps) {
+export function ProjectCard({ project, onOpen, onDelete, onRename, scrollRegion }: ProjectCardProps) {
   const [showMenu, setShowMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(project.name);
   const [showConfirm, setShowConfirm] = useState(false);
   useScrollLock(showMenu || showConfirm);
+  useDashboardScrollLock(showMenu || showConfirm, scrollRegion);
 
   const relativeTime = useMemo(() => {
     const then = new Date(project.updatedAt).getTime();
@@ -103,6 +106,7 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
       <div className="absolute right-2 top-2">
         <button
           onClick={() => setShowMenu(!showMenu)}
+          aria-label={`Project actions for ${project.name}`}
           className="rounded bg-black/50 p-1.5 text-white opacity-0 transition-opacity hover:bg-black/70 group-hover:opacity-100"
         >
           <MoreVertical size={16} />

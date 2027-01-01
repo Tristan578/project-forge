@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { UserButton } from '@clerk/nextjs';
 import { BarChart3, Settings, Plus } from 'lucide-react';
@@ -9,6 +9,7 @@ import { ProjectCard } from './ProjectCard';
 import { NewProjectDialog } from './NewProjectDialog';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { FRESH_ENGINE_PROJECT_TYPE } from '@/lib/scenes/sceneProjectType';
+import { useDashboardScrollLock } from './useDashboardScrollLock';
 
 export interface Project {
   id: string;
@@ -29,6 +30,8 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
   const [loading, setLoading] = useState(initialProjects === undefined);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [showNewDialog, setShowNewDialog] = useState(false);
+  const scrollRegion = useRef<HTMLElement>(null);
+  useDashboardScrollLock(showNewDialog, scrollRegion);
   // Settings page is at /settings (full page, not modal)
 
   const fetchProjects = useCallback(async () => {
@@ -154,7 +157,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
         </header>
 
         {/* Main content */}
-        <main className="flex-1 overflow-y-auto p-8">
+        <main ref={scrollRegion} className="flex-1 overflow-y-auto p-8">
           {/* New Project Button */}
           <div className="mb-8 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-zinc-200">
@@ -213,6 +216,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
                 <ProjectCard
                   key={project.id}
                   project={project}
+                  scrollRegion={scrollRegion}
                   onOpen={handleOpen}
                   onDelete={handleDelete}
                   onRename={handleRename}

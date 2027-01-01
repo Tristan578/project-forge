@@ -41,36 +41,95 @@ test.describe('Auth journey @auth', () => {
     await expect(page.locator('input[name="identifier"]')).toBeVisible({ timeout: E2E_TIMEOUT_AUTH_MS });
   });
 
-  test('seeded test user signs in and reaches the signed-in dashboard', async ({ page, context }) => {
-    const email = process.env.E2E_CLERK_TEST_EMAIL ?? '';
-    const password = process.env.E2E_CLERK_TEST_PASSWORD ?? '';
-    test.skip(!email || !password, 'E2E_CLERK_TEST_EMAIL / E2E_CLERK_TEST_PASSWORD are not configured');
+  test.describe('seeded dashboard with synthetic projects', () => {
+    // This test intercepts only its own local project fixture. Do not let the
+    // production service worker claim that fixture between login and fetch.
+    test.use({ serviceWorkers: 'block' });
 
-    // Reproduce the race where Clerk shows the code field before preparation
-    // finishes. This is deliberate network latency, not a wait for UI readiness.
-    await context.route((url) => url.pathname.endsWith('/prepare_second_factor'), async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 750));
-      await route.fallback();
+    test('seeded test user signs in and reaches the signed-in dashboard', async ({ page, context }) => {
+      const email = process.env.E2E_CLERK_TEST_EMAIL ?? '';
+      const password = process.env.E2E_CLERK_TEST_PASSWORD ?? '';
+      test.skip(!email || !password, 'E2E_CLERK_TEST_EMAIL / E2E_CLERK_TEST_PASSWORD are not configured');
+
+      // Reproduce the race where Clerk shows the code field before preparation
+      // finishes. This is deliberate network latency, not a wait for UI readiness.
+      await context.route((url) => url.pathname.endsWith('/prepare_second_factor'), async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 750));
+        await route.fallback();
+      });
+
+      // No project database is configured in this existing trusted auth test
+      // job. Its client fetch gets synthetic rows only; never send a real delete.
+      const projects = Array.from({ length: 32 }, (_, i) => ({
+        id: `scroll-probe-${i}`, name: `Scroll Probe ${i}`, thumbnail: null,
+        entityCount: 1, updatedAt: '2027-01-01T00:00:00Z',
+      }));
+      let mutations = 0;
+      await context.route(url => url.origin === 'http://localhost:3000' &&
+        (url.pathname === '/api/projects' || url.pathname.startsWith('/api/projects/')), async route => {
+        if (route.request().method() === 'GET' && new URL(route.request().url()).pathname === '/api/projects') {
+          await route.fulfill({ json: projects });
+        } else {
+          mutations += 1;
+          await route.abort();
+        }
+      });
+
+      const { verificationCodeRequested } = await signInThroughForm(page, { email, password });
+      test.info().annotations.push({
+        type: 'clerk-verification-code',
+        description: verificationCodeRequested ? 'requested (Device Trust) and entered' : 'not requested',
+      });
+
+      // <SignIn fallbackRedirectUrl="/"> sends the browser to /, and the proxy
+      // redirects a signed-in visitor on / to /dashboard — so landing here means
+      // the SERVER verified the new session, including its azp claim.
+      await expect(page).toHaveURL(/\/dashboard(\?.*)?$/, { timeout: E2E_TIMEOUT_AUTH_MS });
+      // DashboardPage redirects to /sign-in unless safeAuth() returns a userId,
+      // so its heading only renders for a signed-in request.
+      await expect(page.getByRole('heading', { name: 'My Projects' })).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
+
+      // The dashboard's main is a separate actual scroll container. A document
+      // root-only lock cannot prevent wheel movement here. Test the real menu and
+      // its confirmation transition in the seeded dashboard, not a style proxy.
+      const main = page.getByRole('main');
+      const actions = main.getByRole('button', { name: 'Project actions for Scroll Probe 12' });
+      await expect(actions).toBeAttached({ timeout: E2E_TIMEOUT_LOAD_MS });
+      await actions.scrollIntoViewIfNeeded();
+      const scrollTop = () => main.evaluate(el => el.scrollTop);
+      const before = await scrollTop();
+      expect(before).toBeGreaterThan(0);
+      expect(await main.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(200);
+      const card = actions.locator('xpath=../..');
+      const frame = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+      const wheelOver = async (button: typeof actions) => {
+        await button.hover();
+        await expect.poll(scrollTop).toBe(before);
+        await page.mouse.wheel(0, 400);
+        await frame();
+        expect(await scrollTop()).toBe(before);
+      };
+      await actions.click();
+      const menuDelete = card.getByRole('button', { name: 'Delete', exact: true });
+      await expect(menuDelete).toBeVisible();
+      await wheelOver(menuDelete);
+      await menuDelete.click();
+      await expect(card.getByText('Delete this project?')).toBeVisible();
+      const cancel = card.getByRole('button', { name: 'Cancel', exact: true });
+      await wheelOver(cancel);
+      await cancel.click();
+      await expect(card.getByText('Delete this project?')).not.toBeVisible();
+      expect(await scrollTop()).toBe(before);
+      await card.getByRole('heading', { name: 'Scroll Probe 12' }).hover();
+      await page.mouse.wheel(0, 400);
+      await expect.poll(scrollTop).toBeGreaterThan(before);
+      expect(mutations).toBe(0);
+
+      // And the client agrees: the pricing header swaps Sign In for Dashboard
+      // once Clerk reports a session.
+      await page.goto('/pricing');
+      await expect(page.getByRole('button', { name: 'Dashboard' })).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
+      await expect(page.getByRole('button', { name: /sign in/i })).toHaveCount(0);
     });
-
-    const { verificationCodeRequested } = await signInThroughForm(page, { email, password });
-    test.info().annotations.push({
-      type: 'clerk-verification-code',
-      description: verificationCodeRequested ? 'requested (Device Trust) and entered' : 'not requested',
-    });
-
-    // <SignIn fallbackRedirectUrl="/"> sends the browser to /, and the proxy
-    // redirects a signed-in visitor on / to /dashboard — so landing here means
-    // the SERVER verified the new session, including its azp claim.
-    await expect(page).toHaveURL(/\/dashboard(\?.*)?$/, { timeout: E2E_TIMEOUT_AUTH_MS });
-    // DashboardPage redirects to /sign-in unless safeAuth() returns a userId,
-    // so its heading only renders for a signed-in request.
-    await expect(page.getByRole('heading', { name: 'My Projects' })).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
-
-    // And the client agrees: the pricing header swaps Sign In for Dashboard
-    // once Clerk reports a session.
-    await page.goto('/pricing');
-    await expect(page.getByRole('button', { name: 'Dashboard' })).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
-    await expect(page.getByRole('button', { name: /sign in/i })).toHaveCount(0);
   });
 });

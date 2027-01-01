@@ -4,12 +4,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
+import { act, cleanup, fireEvent, render, screen, within } from '@/test/utils/componentTestUtils';
 import { TUTORIALS } from '@/data/tutorials';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { GameDetailModal } from '../community/GameDetailModal';
 import { NewProjectDialog } from '../dashboard/NewProjectDialog';
 import { ProjectCard } from '../dashboard/ProjectCard';
+import { DashboardLayout } from '../dashboard/DashboardLayout';
 import { AssetDetailModal } from '../marketplace/AssetDetailModal';
 import { AssetUploadDialog } from '../marketplace/AssetUploadDialog';
 import { OnboardingPanel } from '../onboarding/OnboardingPanel';
@@ -21,6 +22,9 @@ import { SettingsPanel } from '../settings/SettingsPanel';
 import { UpgradePrompt } from '../settings/UpgradePrompt';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@clerk/nextjs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@clerk/nextjs')>()), UserButton: () => null,
+}));
 
 const noop = () => {};
 const pageOverflow = () => document.documentElement.style.overflow;
@@ -113,6 +117,49 @@ describe('the page behind an overlay', () => {
     expect(pageOverflow()).toBe('hidden');
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(onDelete).toHaveBeenCalledExactlyOnceWith('p');
+    expect(pageOverflow()).toBe('');
+  });
+
+  it('locks the actual dashboard main continuously across menu-to-confirmation and restores its styles', () => {
+    const project = { id: 'p', name: 'Cave', thumbnail: null, entityCount: 1, updatedAt: new Date().toISOString() };
+    render(<DashboardLayout initialProjects={[project]} />);
+    const main = screen.getByRole('main');
+    main.style.overflowY = 'scroll';
+    main.style.paddingRight = '7px';
+    // Model a classic scrollbar disappearing in this actual mounted region;
+    // jsdom has no layout, so use its before/after measured client widths.
+    Object.defineProperty(main, 'clientWidth', { get: () => main.style.overflowY === 'hidden' ? 1000 : 985 });
+    const card = screen.getByRole('heading', { name: 'Cave' }).closest('.group') as HTMLElement;
+    fireEvent.click(within(card).getAllByRole('button')[0]);
+    expect(pageOverflow()).toBe('hidden');
+    expect(main.style.overflowY).toBe('hidden');
+    expect(main.style.paddingRight).toBe('22px');
+    fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
+    expect(within(card).getByText('Delete this project?')).toBeVisible();
+    expect(main.style.overflowY).toBe('hidden');
+    expect(main.style.paddingRight).toBe('22px');
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    expect(main.style.overflowY).toBe('scroll');
+    expect(main.style.paddingRight).toBe('7px');
+    expect(pageOverflow()).toBe('');
+    expect(fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'DELETE' }));
+  });
+
+  it('keeps a dashboard container lock through overlapping confirmation and New Project dialog', () => {
+    const project = { id: 'p', name: 'Cave', thumbnail: null, entityCount: 1, updatedAt: new Date().toISOString() };
+    render(<DashboardLayout initialProjects={[project]} />);
+    const main = screen.getByRole('main');
+    const card = screen.getByRole('heading', { name: 'Cave' }).closest('.group') as HTMLElement;
+    fireEvent.click(within(card).getAllByRole('button')[0]);
+    fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(main).getByRole('button', { name: 'New Project' }));
+    const dialog = screen.getByRole('dialog', { name: 'New Project' });
+    expect(main.style.overflowY).toBe('hidden');
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    expect(main.style.overflowY).toBe('hidden');
+    expect(pageOverflow()).toBe('hidden');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(main.style.overflowY).toBe('');
     expect(pageOverflow()).toBe('');
   });
 
