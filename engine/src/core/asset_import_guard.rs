@@ -8,9 +8,9 @@
 //! `ruzstd` cannot be upgraded while `bevy_image` 0.19 pins `^0.8`, and the
 //! renderer's `tonemapping_luts` need the KTX2+zstd features, so the decoder
 //! stays compiled in and must simply never be reachable from a file a person
-//! imports. Neither path crosses a user boundary — a scene file stores asset
-//! metadata, not bytes, and both drains are editor-only — so the exposure is
-//! that a crafted import can exhaust the importing tab's memory (#10396).
+//! imports. An import stays in the importing tab, whose memory a crafted file
+//! could exhaust (#10396). `restore_asset` does cross a user boundary: it takes the
+//! stored files of a published game or a remix, in every build (#10565).
 //!
 //! Two gates, both pure, and both run twice: once in the command handler,
 //! where a refusal becomes the typed error the caller sees, and again in the
@@ -33,20 +33,16 @@
 //! the editor side so a refusal reaches a picker or the chat tool before the
 //! command is built; its test pins the two lists together.
 //!
-//! [`gltf_memory_extension`] is the third pure helper here: the extension the
-//! glTF drain stores a payload under, decided without regard to case.
-//!
-//! Dependency-free beyond serde/serde_json/base64 on purpose: a probe crate can
-//! `#[path]`-include this file and run its tests natively on a machine where
-//! the full engine does not link. The tests live in
-//! `asset_import_guard_tests.rs`, declared below with a relative `#[path]` so
-//! the probe finds them next to this file.
+//! What is inside a glTF document is checked by `gltf_inspect`, and the size of an image by
+//! `image_inspect`. The tests live in `asset_import_guard_tests.rs`.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use base64::Engine as _;
 use serde::Deserialize;
+
+use super::image_inspect::Refusal;
 
 /// The texture formats `load_texture` accepts, by canonical MIME type.
 ///
@@ -243,6 +239,8 @@ pub enum GltfRefusal {
     Ktx2Image { index: usize, declared_by: &'static str },
     /// The document uses `KHR_texture_basisu`.
     BasisUniversal,
+    /// Bevy's loader cannot read it, or would stop the engine on it.
+    Unsafe(Refusal),
 }
 
 impl fmt::Display for GltfRefusal {
@@ -254,11 +252,23 @@ impl fmt::Display for GltfRefusal {
                 "image #{index} is a KTX2 texture (declared by its {declared_by}); KTX2 textures \
                  are not supported, convert the model's textures to PNG or JPEG and import again"
             ),
+            GltfRefusal::Unsafe(refusal) => f.write_str(&refusal.text),
             GltfRefusal::BasisUniversal => write!(
                 f,
                 "the model uses KHR_texture_basisu (Basis Universal textures), which is not \
                  supported; convert the model's textures to PNG or JPEG and import again"
             ),
+        }
+    }
+}
+
+impl GltfRefusal {
+    /// The name of the rule, as in `gltf_cases.json`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            GltfRefusal::Malformed(_) => "unreadable",
+            GltfRefusal::Ktx2Image { .. } | GltfRefusal::BasisUniversal => "ktx2",
+            GltfRefusal::Unsafe(refusal) => refusal.code,
         }
     }
 }
@@ -294,6 +304,13 @@ pub const MATERIAL_TEXTURE_SLOTS: [&str; 9] = [
     "clearcoat_normal",
 ];
 
+/// Whether the image in `slot` holds colours. The others hold numbers, and decoding those
+/// as colours would change them. The same slots as in Bevy's `StandardMaterial`, which
+/// expects every texture but the base colour and the emissive one to be linear.
+pub fn texture_slot_holds_colour(slot: &str) -> bool {
+    matches!(slot, "sprite" | "base_color" | "emissive")
+}
+
 /// The component a `load_texture` slot writes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureSlotOwner {
@@ -317,71 +334,20 @@ pub fn texture_slot_owner(slot: &str) -> Option<TextureSlotOwner> {
     }
 }
 
-/// The extension the drain stores an `import_gltf` payload under in the
-/// in-memory asset source, which is what tells `bevy_gltf` whether to parse
-/// JSON (`gltf`) or a binary container (`glb`).
-///
-/// Only a final `.gltf`, in any case, is JSON; every other name - `.glb`,
-/// `.GLB`, no extension, `model.gltf.bak` - is stored as GLB. Case-insensitive
-/// because a picked or dropped `MODEL.GLTF` used to be stored as `.glb`, and
-/// Bevy cannot parse JSON at a `.glb` path (#10396).
-pub fn gltf_memory_extension(name: &str) -> &'static str {
-    let ends_with_gltf = name
-        .get(name.len().saturating_sub(".gltf".len())..)
-        .is_some_and(|tail| tail.eq_ignore_ascii_case(".gltf"));
-    if ends_with_gltf { "gltf" } else { "glb" }
-}
-
-/// Inspect an `import_gltf` payload without decoding more of it than needed.
-///
-/// A GLB is sniffed from its first 12 bytes; then only the preamble and the
-/// JSON chunk are decoded, so a 50 MB model costs a JSON parse here, not a
-/// second full base64 decode. A `.gltf` (JSON) document is decoded whole.
+/// Inspect an `import_gltf` payload. The drain decodes and inspects it again, but only an
+/// answer given here reaches the person who imported it.
 pub fn inspect_gltf_base64(data: &str) -> Result<(), GltfRefusal> {
-    const UNDECODABLE: GltfRefusal = GltfRefusal::Malformed("base64 could not be decoded");
-    let body = gltf_payload_base64(data);
-    let engine = &base64::engine::general_purpose::STANDARD;
-
-    // 16 characters decode to the 12-byte GLB header.
-    let head = engine.decode(prefix(body, 16)).map_err(|_| UNDECODABLE)?;
-    if head.len() < 12 || &head[..4] != GLB_MAGIC {
-        // JSON glTF (or something else entirely): the document is the JSON.
-        let bytes = engine.decode(body).map_err(|_| UNDECODABLE)?;
-        return inspect_gltf_bytes(&bytes);
-    }
-
-    // 28 characters decode to 21 bytes: the preamble plus one.
-    let preamble = engine.decode(prefix(body, 28)).map_err(|_| UNDECODABLE)?;
-    if preamble.len() < GLB_PREAMBLE_LEN {
-        return Err(GltfRefusal::Malformed("GLB header is truncated"));
-    }
-    let chunk_len = u32::from_le_bytes([preamble[12], preamble[13], preamble[14], preamble[15]]);
-    // The shortest prefix that holds the whole JSON chunk; the BIN chunk
-    // after it is never decoded. A claim longer than the body just means
-    // the whole body, and the byte-level checks then refuse it as truncated.
-    let needed_chars = glb_json_prefix_chars(chunk_len);
-    let take = if needed_chars >= body.len() as u64 { body.len() } else { needed_chars as usize };
-    let bytes = engine.decode(prefix(body, take)).map_err(|_| UNDECODABLE)?;
-    inspect_gltf_bytes(&bytes)
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(gltf_payload_base64(data))
+        .map_err(|_| GltfRefusal::Malformed("base64 could not be decoded"))?;
+    inspect_gltf_bytes(&super::gltf_file::with_known_image_types(bytes))
 }
 
-/// How many base64 characters hold a GLB's preamble plus a JSON chunk of
-/// `chunk_len` bytes: every 4 characters decode to 3 bytes.
-///
-/// Computed in u64 on purpose. `chunk_len` is whatever the file claims, and
-/// for anything above ~1 GiB the answer exceeds u32::MAX, so on wasm32 the
-/// usize arithmetic this replaced overflowed - a panic in a debug build, a
-/// wrap in release - before the length could be compared with the body.
-fn glb_json_prefix_chars(chunk_len: u32) -> u64 {
-    let needed = GLB_PREAMBLE_LEN as u64 + u64::from(chunk_len);
-    needed.div_ceil(3) * 4
-}
-
-/// Inspect decoded glTF bytes: a GLB (preamble + JSON chunk, possibly
-/// truncated after the JSON chunk) or a JSON glTF document.
+/// Inspect a whole GLB or JSON glTF file, after `gltf_file::with_known_image_types`.
 pub fn inspect_gltf_bytes(bytes: &[u8]) -> Result<(), GltfRefusal> {
     if bytes.len() < 4 || &bytes[..4] != GLB_MAGIC {
-        return inspect_gltf_json(bytes);
+        inspect_gltf_json(bytes)?;
+        return super::gltf_inspect::inspect(bytes).map_err(GltfRefusal::Unsafe);
     }
     if bytes.len() < GLB_PREAMBLE_LEN {
         return Err(GltfRefusal::Malformed("GLB header is truncated"));
@@ -406,13 +372,8 @@ pub fn inspect_gltf_bytes(bytes: &[u8]) -> Result<(), GltfRefusal> {
     if bytes.len() < end {
         return Err(GltfRefusal::Malformed("GLB JSON chunk is truncated"));
     }
-    inspect_gltf_json(&bytes[GLB_PREAMBLE_LEN..end])
-}
-
-/// The first `n` bytes of `s`, or all of it when shorter or when `n` is not
-/// a char boundary (base64 is ASCII; anything else fails to decode anyway).
-fn prefix(s: &str, n: usize) -> &str {
-    s.get(..n).unwrap_or(s)
+    inspect_gltf_json(&bytes[GLB_PREAMBLE_LEN..end])?;
+    super::gltf_inspect::inspect(bytes).map_err(GltfRefusal::Unsafe)
 }
 
 /// Only the fields the decoder choice depends on; everything else is skipped.
@@ -448,6 +409,7 @@ fn inspect_gltf_json(json: &[u8]) -> Result<(), GltfRefusal> {
     if first != Some(&b'{') {
         return Err(GltfRefusal::Malformed("glTF JSON is not an object"));
     }
+    super::gltf_file::check_json_size(json).map_err(GltfRefusal::Unsafe)?;
     let probe: GltfProbe = serde_json::from_slice(json)
         .map_err(|_| GltfRefusal::Malformed("glTF JSON could not be parsed"))?;
 
@@ -534,9 +496,7 @@ fn percent_decode(uri: &str) -> String {
 }
 
 // The tests and their fixtures, in a sibling file (this one is capped at 800
-// lines by the arch validator). The `#[path]` is RELATIVE on purpose: the
-// probe crate includes this file by absolute path, and a relative path here is
-// what makes it find the tests next to it.
+// lines by the arch validator).
 #[cfg(test)]
 #[path = "asset_import_guard_tests.rs"]
 mod tests;
@@ -544,7 +504,6 @@ mod tests;
 /// Hand-built glTF documents for the command-handler tests in
 /// `core/commands/scene.rs`, re-exported so they keep importing
 /// `asset_import_guard::fixtures` now that the tests live in their own file.
-/// Unused in the probe crate, which compiles this file without `commands/`.
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use tests::fixtures;

@@ -55,7 +55,10 @@ mod restore_scene_removal_tests {
     use crate::core::shader_effects::ShaderEffectData;
     use crate::core::skeletal_animation2d::SkeletalAnimation2d;
     use crate::core::skeleton2d::{SkeletonData2d, SkeletonEnabled2d};
-    use crate::core::sprite::SpriteData;
+    use crate::core::sprite::{
+        AnimationStateMachineData, AnimationStateMachineRuntime, SpriteAnimationPlayback,
+        SpriteAnimatorData, SpriteData, SpriteSheetData,
+    };
     use crate::core::terrain::{TerrainData, TerrainMeshData};
     use crate::core::tilemap::{TilemapData, TilemapEnabled};
     use bevy::prelude::*;
@@ -108,6 +111,9 @@ mod restore_scene_removal_tests {
             Option<&Physics2dData>,
             Option<&Physics2dEnabled>,
             Option<&PhysicsJoint2d>,
+            Option<&SpriteSheetData>,
+            Option<&SpriteAnimatorData>,
+            Option<&AnimationStateMachineData>,
         )>,
         procedural_joint_gc_camera_query: Query<(
             &EntityId,
@@ -647,6 +653,74 @@ mod restore_scene_removal_tests {
     // by `snapshot_scene` from the same query row as tilemap/skeleton/lod, but
     // `restore_scene` never read them back. Both directions were broken.
     // ---------------------------------------------------------------------
+
+    /// One authored set and one a running script could have written over it.
+    fn sprite_animation(speed: f32) -> (SpriteSheetData, SpriteAnimatorData, AnimationStateMachineData) {
+        (
+            SpriteSheetData {
+                asset_id: format!("sheet-{speed}"),
+                slice_mode: crate::core::sprite::SliceMode::Manual { regions: Vec::new() },
+                frames: Vec::new(),
+                clips: Default::default(),
+            },
+            SpriteAnimatorData { speed, playing: true, ..Default::default() },
+            AnimationStateMachineData { current_state: format!("state-{speed}"), ..Default::default() },
+        )
+    }
+
+    #[test]
+    fn sprite_animation_goes_back_to_what_was_authored_on_stop() {
+        let mut world = test_world();
+        let entity = spawn_bare(&mut world);
+        let authored = sprite_animation(2.5);
+        world.entity_mut(entity).insert(authored.clone());
+        press_play(&mut world);
+        world.entity_mut(entity).insert(sprite_animation(9.0));
+        press_stop(&mut world);
+        assert_eq!(get(&world, entity), Some(authored.0));
+        assert_eq!(get(&world, entity), Some(authored.1));
+        assert_eq!(get(&world, entity), Some(authored.2));
+    }
+
+    /// A change of speed alone does not restart a clip. Stop must, even when the speed is
+    /// all that the game changed.
+    #[test]
+    fn a_clip_starts_again_on_stop_after_only_its_speed_changed() {
+        use bevy::ecs::system::RunSystemOnce;
+        let start = crate::core::sprite_animation::start_sprite_playback;
+        let mut world = test_world();
+        let entity = spawn_bare(&mut world);
+        let animator = SpriteAnimatorData {
+            current_clip: Some("run".into()), frame_index: 3, playing: true, ..Default::default()
+        };
+        world.entity_mut(entity).insert(animator);
+        world.run_system_once(start).unwrap();
+        press_play(&mut world);
+
+        world.get_mut::<SpriteAnimationPlayback>(entity).unwrap().frame = 7;
+        world.get_mut::<SpriteAnimatorData>(entity).unwrap().speed = 9.0;
+        world.run_system_once(start).unwrap();
+        assert_eq!(world.get::<SpriteAnimationPlayback>(entity).unwrap().frame, 7, "it plays on");
+
+        press_stop(&mut world);
+        world.run_system_once(start).unwrap();
+        let playback = world.get::<SpriteAnimationPlayback>(entity).unwrap();
+        assert_eq!((playback.clip.as_deref(), playback.frame), (Some("run"), 3));
+    }
+
+    #[test]
+    fn sprite_animation_created_during_play_does_not_survive_stop() {
+        let mut world = test_world();
+        let entity = spawn_bare(&mut world);
+        press_play(&mut world);
+        world.entity_mut(entity).insert(sprite_animation(9.0));
+        press_stop(&mut world);
+        assert!(!has::<SpriteSheetData>(&world, entity));
+        assert!(!has::<SpriteAnimatorData>(&world, entity));
+        assert!(!has::<SpriteAnimationPlayback>(&world, entity));
+        assert!(!has::<AnimationStateMachineData>(&world, entity));
+        assert!(!has::<AnimationStateMachineRuntime>(&world, entity));
+    }
 
     #[test]
     fn terrain_created_during_play_does_not_survive_stop() {

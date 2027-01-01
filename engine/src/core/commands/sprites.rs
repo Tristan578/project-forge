@@ -1,5 +1,6 @@
 //! 2D sprite and skeleton command handlers.
 
+use crate::core::finite::check_command;
 use crate::core::pending_commands::*;
 use crate::core::project_type::ProjectType;
 
@@ -29,6 +30,7 @@ fn handle_set_project_type(payload: serde_json::Value) -> super::CommandResult {
 /// Handle spawn_sprite command.
 /// Payload: { name?, textureAssetId?, position?, sortingLayer?, sortingOrder? }
 fn handle_spawn_sprite(payload: serde_json::Value) -> super::CommandResult {
+    check_command(&payload)?;
     let name = payload.get("name")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
@@ -75,6 +77,7 @@ fn handle_spawn_sprite(payload: serde_json::Value) -> super::CommandResult {
 /// Handle set_sprite_data command.
 /// Payload: { entityId, textureAssetId?, colorTint?, flipX?, flipY?, customSize?, sortingLayer?, sortingOrder?, anchor? }
 fn handle_set_sprite_data(payload: serde_json::Value) -> super::CommandResult {
+    check_command(&payload)?;
     let entity_id = payload.get("entityId")
         .and_then(|v| v.as_str())
         .ok_or("Missing entityId")?
@@ -688,8 +691,9 @@ fn handle_auto_weight_skeleton2d(payload: serde_json::Value) -> super::CommandRe
 }
 
 /// Handle set_sprite_sheet command.
-/// Payload: { entityId, assetId, sliceMode, frames, clips }
+/// Payload: { entityId, asset_id, slice_mode, frames, clips }, spelled as `SpriteSheetData` is
 fn handle_set_sprite_sheet(payload: serde_json::Value) -> super::CommandResult {
+    check_command(&payload)?;
     let entity_id = payload.get("entityId")
         .and_then(|v| v.as_str())
         .ok_or("Missing entityId")?
@@ -732,6 +736,7 @@ fn handle_remove_sprite_sheet(payload: serde_json::Value) -> super::CommandResul
 /// Handle set_sprite_animator command.
 /// Payload: { entityId, spriteSheetId, currentClip?, frameIndex, playing, speed }
 fn handle_set_sprite_animator(payload: serde_json::Value) -> super::CommandResult {
+    check_command(&payload)?;
     let entity_id = payload.get("entityId")
         .and_then(|v| v.as_str())
         .ok_or("Missing entityId")?
@@ -792,8 +797,10 @@ fn handle_remove_sprite_animator(payload: serde_json::Value) -> super::CommandRe
 }
 
 /// Handle set_animation_state_machine command.
-/// Payload: { entityId, states, transitions, currentState, parameters }
+/// Payload: { entityId, states, transitions, current_state, parameters }, spelled as
+/// `AnimationStateMachineData` is
 fn handle_set_animation_state_machine(payload: serde_json::Value) -> super::CommandResult {
+    check_command(&payload)?;
     let entity_id = payload.get("entityId")
         .and_then(|v| v.as_str())
         .ok_or("Missing entityId")?
@@ -815,6 +822,30 @@ fn handle_set_animation_state_machine(payload: serde_json::Value) -> super::Comm
     } else {
         Err("PendingCommands resource not initialized".to_string())
     }
+}
+
+/// Handle set_animation_param command. The state machine keeps running.
+/// Payload: { entityId, name, param: { type, value } }
+fn handle_set_animation_param(payload: serde_json::Value) -> super::CommandResult {
+    if queue_animation_param_update_from_bridge(parse_animation_param(payload)?) {
+        Ok(())
+    } else {
+        Err("PendingCommands resource not initialized".to_string())
+    }
+}
+
+fn parse_animation_param(payload: serde_json::Value) -> Result<AnimationParamUpdate, String> {
+    check_command(&payload)?;
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Payload {
+        entity_id: String,
+        name: String,
+        param: crate::core::sprite::AnimParam,
+    }
+    let Payload { entity_id, name, param } = serde_json::from_value(payload)
+        .map_err(|e| format!("Invalid animation parameter: {}", e))?;
+    Ok(AnimationParamUpdate { entity_id, name, value: param })
 }
 
 /// Handle remove_animation_state_machine command.
@@ -958,6 +989,7 @@ fn handle_set_sorting_layers(payload: serde_json::Value) -> super::CommandResult
 /// Handle set_tileset command.
 /// Payload: { assetId, tileSize, gridSize, spacing, margin, tiles }
 fn handle_set_tileset(payload: serde_json::Value) -> super::CommandResult {
+    check_command(&payload)?;
     let tileset_data = parse_tileset_data(payload)?;
 
     if queue_set_tileset_from_bridge(SetTilesetRequest { tileset_data }) {
@@ -991,6 +1023,51 @@ fn parse_remove_tileset_asset_id(payload: &serde_json::Value) -> Result<String, 
         .and_then(|v| v.as_str())
         .ok_or("Missing assetId")?
         .to_string())
+}
+
+#[cfg(test)]
+mod too_large_number_tests {
+    use serde_json::json;
+
+    #[test]
+    fn a_number_f32_cannot_hold_is_refused_and_named() {
+        for (command, payload, field) in [
+            ("spawn_sprite", json!({ "position": [1e39, 0] }), "position"),
+            ("set_sprite_data", json!({ "entityId": "e", "colorTint": [1, 1, 1, 1e39] }), "colorTint"),
+            ("set_sprite_sheet", json!({ "entityId": "e", "frames": [{ "width": 1e39 }] }), "width"),
+            ("set_sprite_animator", json!({ "entityId": "e", "spriteSheetId": "s", "speed": -1e39 }), "speed"),
+            ("set_animation_state_machine", json!({ "transitions": [{ "duration": 1e39 }] }), "duration"),
+            ("set_animation_param", json!({ "param": { "type": "float", "value": 1e39 } }), "value"),
+            ("set_tileset", json!({ "tiles": [{ "animation": { "frameDuration": 1e39 } }] }), "frameDuration"),
+            ("set_tilemap_data", json!({ "layers": [{ "opacity": 1e39 }] }), "opacity"),
+        ] {
+            let error = super::dispatch(command, &payload).unwrap().unwrap_err();
+            assert!(error.contains(field) && error.contains("too large"), "{command}: {error}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod animation_param_command_tests {
+    use super::parse_animation_param;
+    use crate::core::sprite::AnimParam;
+    use serde_json::json;
+
+    /// The payload is the one `setAnimationParam` in `spriteSlice.ts` sends.
+    #[test]
+    fn a_parameter_of_each_type_is_read() {
+        for (param, expected) in [
+            (json!({ "type": "bool", "value": true }), AnimParam::Bool { value: true }),
+            (json!({ "type": "float", "value": 1.5 }), AnimParam::Float { value: 1.5 }),
+            (json!({ "type": "trigger", "value": true }), AnimParam::Trigger { value: true }),
+        ] {
+            let update =
+                parse_animation_param(json!({ "entityId": "hero", "name": "go", "param": param })).unwrap();
+            assert_eq!((update.entity_id.as_str(), update.name.as_str()), ("hero", "go"));
+            assert_eq!(update.value, expected);
+        }
+        assert!(parse_animation_param(json!({ "entityId": "hero", "name": "go" })).is_err());
+    }
 }
 
 #[cfg(test)]
@@ -1046,6 +1123,7 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
         "set_sprite_animator" => Some(handle_set_sprite_animator(payload.clone())),
         "remove_sprite_animator" => Some(handle_remove_sprite_animator(payload.clone())),
         "set_animation_state_machine" => Some(handle_set_animation_state_machine(payload.clone())),
+        "set_animation_param" => Some(handle_set_animation_param(payload.clone())),
         "remove_animation_state_machine" => Some(handle_remove_animation_state_machine(payload.clone())),
         "create_skeleton2d" => Some(handle_create_skeleton2d(payload.clone())),
         "remove_skeleton_2d" => Some(handle_remove_skeleton2d(payload.clone())),
@@ -1097,6 +1175,7 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
 /// Handle set_tilemap_data command.
 /// Payload: { entityId, tilesetAssetId, tileSize, mapSize, layers, origin }
 fn handle_set_tilemap_data(payload: serde_json::Value) -> super::CommandResult {
+    check_command(&payload)?;
     let entity_id = payload.get("entityId")
         .and_then(|v| v.as_str())
         .ok_or("Missing entityId")?

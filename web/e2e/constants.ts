@@ -31,6 +31,13 @@ export const E2E_TIMEOUT_TEST_MARGIN_MS = 2_000;
 /** Navigation timeout (page.goto) */
 export const E2E_TIMEOUT_NAV_MS = 15_000;
 
+/**
+ * For something to be drawn in the viewport, looked at with screenshots. On the CI runner
+ * the engine draws about 5 frames a second in software, and every step waits for the page:
+ * one look took 7.7 s there (trace of #10610), so a shorter limit ends before the first.
+ */
+export const E2E_TIMEOUT_DRAWN_MS = 30_000;
+
 /** Auth flow timeout */
 export const E2E_TIMEOUT_AUTH_MS = 30_000;
 

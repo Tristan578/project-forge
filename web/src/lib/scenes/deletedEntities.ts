@@ -13,12 +13,13 @@
  */
 import type { GameComponentAdjustments } from '@/lib/engine/gameComponentCorrections';
 import type { AudioData, SceneGraph } from '@/stores/slices/types';
+import type { SceneSpriteAnimation } from '@/lib/sprite/spriteAnimationWire';
 import type { ScenePlayData } from './scenePlayData';
 
 // Not the 2D skeletal animations: the engine reports their removal itself.
 type PerEntityData = Omit<
   ScenePlayData, 'primaryScript' | 'primaryGameComponents' | 'activeGameCameraId' | 'skeletalAnimations2d'
-> & {
+> & Pick<SceneSpriteAnimation, 'spriteSheets' | 'spriteAnimators' | 'animationStateMachines'> & {
   entityAudio: Record<string, AudioData>;
   /** Not brought back by undo: it only says which values were adjusted when they were set. */
   gameComponentAdjustments: GameComponentAdjustments;
@@ -30,6 +31,7 @@ const PER_ENTITY = Object.keys({
   allScripts: true, allGameComponents: true, allGameCameras: true, physics2d: true, physics2dEnabled: true,
   tilemaps: true, skeletons2d: true, sprites: true, joints2d: true, reverbZones: true, reverbZonesEnabled: true,
   terrainData: true, entityAudio: true, gameComponentAdjustments: true,
+  spriteSheets: true, spriteAnimators: true, animationStateMachines: true,
 } satisfies Record<keyof PerEntityData, true>) as (keyof PerEntityData)[];
 
 /**

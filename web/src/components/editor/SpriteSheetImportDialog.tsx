@@ -204,7 +204,10 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
     };
 
     const sheetData = buildSpriteSheetData(assetId, importResult, fileName.replace(/\.[^.]+$/, ''));
-    setSpriteSheet(primaryId, sheetData);
+    if (!setSpriteSheet(primaryId, sheetData)) {
+      setError('This sheet could not be used. Try fewer rows and columns, or another image.');
+      return;
+    }
     onClose();
   }, [image, primaryId, imageWidth, imageHeight, cols, rows, frames, fileName, setSpriteSheet, onClose]);
 
@@ -281,7 +284,7 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
 
           {/* Error message */}
           {error && (
-            <div className="rounded bg-red-900/50 px-3 py-2 text-xs text-red-300">
+            <div role="alert" className="rounded bg-red-900/50 px-3 py-2 text-xs text-red-300">
               {error}
             </div>
           )}

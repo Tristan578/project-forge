@@ -53,6 +53,7 @@ import {
   type Prefab,
 } from '@/lib/prefabs/prefabStore';
 import type { PrefabInstance } from '@/lib/prefabs/prefabInstance';
+import { noteSceneTextures } from '@/lib/assets/textureKinds';
 import { stageSceneAudio, clearStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import {
   clearStagedSceneCompletionMode,
@@ -60,6 +61,8 @@ import {
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
+import { sceneSpriteAnimationOpened } from '@/lib/sprite/playSpriteAnimation';
+import { readSpriteAnimationFromSceneData, type SceneSpriteAnimation } from '@/lib/sprite/spriteAnimationWire';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
 import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
@@ -185,7 +188,8 @@ export interface SceneSlice {
   /** Recovery guidance from the latest checkpoint failure. */
   checkpointError: string | null;
   /** Status of the current or latest cloud-save request. */
-  cloudSaveStatus: 'idle' | 'saving' | 'saved' | 'error';
+  /** `files_missing`: the scene is saved, but not all of its files (#10565). */
+  cloudSaveStatus: 'idle' | 'saving' | 'storing_files' | 'saved' | 'files_missing' | 'error';
   /** ISO timestamp of the latest successful cloud save. */
   lastCloudSave: string | null;
   /**
@@ -412,7 +416,7 @@ export interface SceneSlice {
   /** Trigger the export whose event drives the cloud-save PUT. See {@link saveScene} for `requestId`. */
   saveToCloud: (requestId?: string) => void;
   /** Update the cloud-save status. */
-  setCloudSaveStatus: (status: 'idle' | 'saving' | 'saved' | 'error') => void;
+  setCloudSaveStatus: (status: 'idle' | 'saving' | 'storing_files' | 'saved' | 'files_missing' | 'error') => void;
   /** Set the ISO-8601 timestamp of the most recent successful cloud save (PF-540). */
   setLastCloudSave: (timestamp: string) => void;
   /**
@@ -690,12 +694,13 @@ export const TEMPLATE_APPLY_TIMEOUT_MS = 10_000;
 
 /**
  * State this slice reads and writes across slice boundaries. A scene load replaces
- * the `ScenePlayData` fields, which belong to the slices of each kind of data.
+ * the `ScenePlayData` and `SceneSpriteAnimation` fields, which belong to the slices of
+ * each kind of data.
  *
  * Widening the generic is how a slice reaches a neighbour without depending on
  * its whole interface — `createScriptSlice` does the same for `primaryId`.
  */
-export type SceneSliceDeps = ScenePlayData & {
+export type SceneSliceDeps = ScenePlayData & SceneSpriteAnimation & {
   sceneGraph: SceneGraph;
   nodeCount: number;
   /**
@@ -827,7 +832,9 @@ type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partia
 
 /** Replace the per-entity data with that of `scene`, which the engine now has instead of the last one. */
 function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
-  set((state) => ({ ...readPlayDataFromSceneData(scene), openedSceneCount: state.openedSceneCount + 1 }));
+  const spriteAnimation = readSpriteAnimationFromSceneData(scene);
+  sceneSpriteAnimationOpened(spriteAnimation);
+  set((state) => ({ ...readPlayDataFromSceneData(scene), ...spriteAnimation, openedSceneCount: state.openedSceneCount + 1 }));
 }
 
 /**
@@ -835,7 +842,8 @@ function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
  * scene has none. Without this, `loadScene`/`newScene` left whatever was in that store
  * from the PREVIOUS scene, which then rode along into the new scene's next cloud save
  * (#10058). The game UI and dialogue belong to the project: see `projectSet.ts`.
- * The scripts, components and other per-entity data that Play reads come along (#10563).
+ * The scripts, components and other per-entity data that Play reads come along (#10563), and so
+ * do the sprite animation data and the tilesets (#10559).
  *
  * Call it only once the engine has accepted the scene. After a refusal the last scene is
  * still open, so its data stays. If the engine throws, this does not run either: the store
@@ -1013,6 +1021,12 @@ function rollbackPrefabState(snapshot: PrefabRestoreSnapshot): void {
   }
 }
 
+/** The open project, and the one whose files the engine holds. A remix has the ids of its original. */
+let openProjectId: string | null = null;
+let filesOfProject: string | null = null;
+/** For a command that opens a scene: the engine drops the files of another project first. */
+const forgetOtherFiles = () => (openProjectId === filesOfProject ? {} : { forgetFiles: true });
+
 /**
  * Dispatch a load owned by the current recovery transaction — the shared
  * audio-staging + dispatch primitive `loadScene`, `newScene`'s sibling paths,
@@ -1038,6 +1052,7 @@ function dispatchSceneLoad(
 ): SceneLoadOutcome {
   if (!dispatchCommand) return { accepted: false, error: null };
   const rollbackAudio = stageSceneAudio(json);
+  noteSceneTextures(json);
   const rollbackMode = stageSceneCompletionMode(
     modeOverride ? modeOverride.completionMode : readCompletionModeFromSceneJson(json),
   );
@@ -1045,7 +1060,10 @@ function dispatchSceneLoad(
     // A caught throw is a throw: raised inside `dispatchSceneCommand` so the
     // `catch` below, and every caller's, handles both ways a dispatcher can
     // report one (#10202).
-    const response = dispatchSceneCommand(dispatchCommand, 'load_scene', { json });
+    const projectId = openProjectId;
+    const response = dispatchSceneCommand(dispatchCommand, 'load_scene', {
+      json, ...forgetOtherFiles(),
+    });
     if (response?.success === false) {
       rollbackStagedScene(rollbackAudio, rollbackMode);
       // The engine's `error` says what it refused (`Invalid scene file: …
@@ -1055,6 +1073,7 @@ function dispatchSceneLoad(
       // scene is a stranger's input; the field-naming head is what survives.
       return { accepted: false, error: response.error == null ? null : boundEngineError(response.error) };
     }
+    filesOfProject = projectId;
     return { accepted: true };
   } catch (error) {
     rollbackStagedScene(rollbackAudio, rollbackMode);
@@ -1460,7 +1479,7 @@ export const createSceneSlice: StateCreator<
       // has accepted sits below it, so a failure there is not mistaken for the
       // engine throwing and does not undo state that now describes the empty
       // scene the engine holds (#10202 review, round 2).
-      response = dispatchSceneCommand(dispatchCommand, 'new_scene', {});
+      response = dispatchSceneCommand(dispatchCommand, 'new_scene', forgetOtherFiles());
     } catch (error) {
       // Mirrors `loadScene`'s `strandOnThrow` default (Sentry, #10079): a
       // THROWN `new_scene` dispatch can have despawned the outgoing scene
@@ -1493,6 +1512,8 @@ export const createSceneSlice: StateCreator<
       lastNewSceneRefusal = 'engine_refused';
       return false;
     }
+    // What is imported into it belongs to this project, so its next load must keep that.
+    filesOfProject = openProjectId;
     // From here the engine holds (or is about to apply) the empty scene, and
     // the cleared registry, the dropped audio stash and the staged mode all
     // describe it correctly. A throw below — a store subscriber, the
@@ -1600,6 +1621,7 @@ export const createSceneSlice: StateCreator<
       dispatchCommand('combine_meshes', { entityIds, deleteSources, name, ...id })),
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
+    openProjectId = id;
     if (get().projectId === id) return;
     set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
   },
@@ -1708,7 +1730,7 @@ export const createSceneSlice: StateCreator<
     let response: DispatchResult;
     try {
       // A caught throw is a throw, same as `dispatchSceneLoad` (#10202).
-      response = dispatchSceneCommand(dispatchCommand, 'load_scene', { json: sceneJson });
+      response = dispatchSceneCommand(dispatchCommand, 'load_scene', { json: sceneJson, ...forgetOtherFiles() });
     } catch (error) {
       // A THROWN load can have despawned the outgoing scene mid-apply, so the
       // viewport can no longer be trusted and saving locks until reload — the
@@ -1744,6 +1766,7 @@ export const createSceneSlice: StateCreator<
       };
     }
 
+    filesOfProject = openProjectId;
     // Now, not after the wait below: an accepted template can still land after this
     // gives up on it, and must not land under the last scene's music (#10557).
     syncEditorDataFromLoadedScene(sceneJson, set);

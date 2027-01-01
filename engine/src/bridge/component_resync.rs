@@ -113,6 +113,9 @@ pub(super) fn apply_component_resyncs(mut pending: ResMut<PendingCommands>) {
             ComponentResync::Sprite { entity_id, data } => {
                 events::emit_sprite_changed(&entity_id, data.as_ref());
             }
+            ComponentResync::SpriteAnimation { entity_id, sheet, animator, machine } => {
+                events::emit_sprite_animation_changed(&entity_id, sheet, animator, machine);
+            }
             ComponentResync::Physics2d {
                 entity_id,
                 data,

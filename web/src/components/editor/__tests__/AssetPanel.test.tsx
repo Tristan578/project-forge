@@ -9,6 +9,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { AssetPanel } from '../AssetPanel';
 import { useEditorStore } from '@/stores/editorStore';
+import { useProjectAssets } from '@/lib/assets/projectAssets';
+
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showInfo: vi.fn() }));
+import { showInfo } from '@/lib/toast';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -210,6 +214,8 @@ describe('AssetPanel generation gate (#9117)', () => {
 
 describe('AssetPanel', () => {
   beforeEach(() => {
+    // The engine has these files; one it does not have is listed by ProjectFilesStatus too.
+    useProjectAssets.setState({ present: new Set(['asset-1', 'asset-2']) });
     vi.clearAllMocks();
   });
 
@@ -355,6 +361,20 @@ describe('AssetPanel', () => {
     const deleteBtn = screen.getByLabelText('Delete asset hero.glb');
     fireEvent.click(deleteBtn);
     expect(mockDeleteAsset).toHaveBeenCalledWith('asset-1');
+  });
+
+  it('says that a deleted file still takes storage, if it is stored', () => {
+    vi.mocked(showInfo).mockClear();
+    setupStore({ assets: { 'asset-1': { id: 'asset-1', name: 'hero.glb', kind: 'gltf_model', fileSize: 1024 } } });
+    render(<AssetPanel />);
+    fireEvent.click(screen.getByLabelText('Delete asset hero.glb'));
+    expect(showInfo).not.toHaveBeenCalled();
+    cleanup();
+    useProjectAssets.setState({ stored: new Set(['asset-1']) });
+    render(<AssetPanel />);
+    fireEvent.click(screen.getByLabelText('Delete asset hero.glb'));
+    expect(showInfo).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('still stored with your project, and counts'));
+    useProjectAssets.setState({ stored: new Set() });
   });
 
   // ── AI Generate dropdown ──────────────────────────────────────────────

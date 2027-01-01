@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { UserButton } from '@clerk/nextjs';
 import { BarChart3, Settings, Plus } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
+import { useConfirmDialog } from '@/hooks/useConfirmDialog';
+import { showError, showPersistentError } from '@/lib/toast';
 import { ProjectCard } from './ProjectCard';
 import { NewProjectDialog } from './NewProjectDialog';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
@@ -25,6 +27,7 @@ interface DashboardLayoutProps {
 
 export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) {
   const router = useRouter();
+  const { confirm, ConfirmDialogPortal } = useConfirmDialog();
   const [projects, setProjects] = useState<Project[]>(initialProjects ?? []);
   const [loading, setLoading] = useState(initialProjects === undefined);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -96,14 +99,31 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
     router.push(`/editor/${id}`);
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (id: string, deletePublished = false): Promise<void> => {
     try {
-      const res = await fetch(`/api/projects/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/projects/${id}${deletePublished ? '?deletePublished=true' : ''}`, { method: 'DELETE' });
       if (res.ok) {
         setProjects((prev) => prev.filter((p) => p.id !== id));
+        return;
       }
+      const body = (await res.json().catch(() => null)) as { code?: string; error?: string } | null;
+      if (body?.code === 'MODERATION_HOLD' && body.error) {
+        // It says what to do, so it stays until it is closed.
+        showPersistentError(body.error, { id: `project-held:${id}` });
+        return;
+      }
+      if (body?.code === 'PROJECT_PUBLISHED' && !deletePublished) {
+        const agreed = await confirm(
+          'People can play a game made from this project. Deleting the project also deletes the game, with its likes, ratings and comments. This cannot be undone.',
+          'Delete the published game too?',
+        );
+        if (agreed) await handleDelete(id, true);
+        return;
+      }
+      showError('The project could not be deleted. Try again.');
     } catch (err) {
       console.error('Failed to delete project:', err);
+      showError('The project could not be deleted. Check your connection and try again.');
     }
   };
 
@@ -224,6 +244,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
       </div>
 
       {/* Dialogs */}
+      <ConfirmDialogPortal />
       {showNewDialog && (
         <NewProjectDialog
           isOpen={showNewDialog}

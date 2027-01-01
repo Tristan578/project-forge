@@ -21,6 +21,7 @@ import { readSceneScripts } from '@/lib/scripting/sceneScripts';
 import type { ScriptWorkerLike } from '@/lib/scripting/sandboxOrigin';
 import { startScriptRunner, type ScriptRunner } from '@/lib/scripting/scriptRunner';
 import type { ScriptFailure } from '@/lib/play/playerMessages';
+import { readSpriteAnimationFromSceneData } from '@/lib/sprite/spriteAnimationWire';
 import type { GameCameraData } from '@/stores/slices/types';
 import { loadLockedWorker, WorkerRefused, type LoadingWorker } from './lockedWorker';
 import { LOADING, STARTED, type Screen } from './screen';
@@ -127,6 +128,7 @@ export function createGameScripts(
     const data = readPlayDataFromSceneData(scene);
     const cameras: Record<string, GameCameraData> = data.allGameCameras;
     const cameraId = data.activeGameCameraId;
+    const { spriteAnimators, animationStateMachines } = readSpriteAnimationFromSceneData(scene);
     let lines = 0;
 
     const log = (level: 'info' | 'warn' | 'error', message: string) => {
@@ -180,13 +182,16 @@ export function createGameScripts(
           primaryId: null,
           activeGameCameraId: cameraId,
           allGameCameras: cameras,
-          // A scene does not hold these.
-          spriteAnimators: {},
-          animationStateMachines: {},
+          spriteAnimators,
+          animationStateMachines,
+          // A scene does not hold it.
           setAdaptiveMusicIntensity: () => {},
           setGameCamera,
-          setSpriteAnimator: () => {},
-          setAnimationStateMachine: () => {},
+          setSpriteAnimator: (entityId, animator) => {
+            spriteAnimators[entityId] = animator;
+            send('set_sprite_animator', { entityId, ...animator });
+          },
+          setAnimationParam: (entityId, name, param) => refusalOf(send('set_animation_param', { entityId, name, param })) === null,
         })),
         hud: screen.hud,
         uiScreen: () => sayOnce('Game UI is not available in a published game yet.'),

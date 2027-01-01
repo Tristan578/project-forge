@@ -46,7 +46,9 @@ use crate::core::physics::{JointData, PhysicsData};
 use crate::core::physics_2d::{Physics2dData, PhysicsJoint2d};
 use crate::core::scripting::ScriptData;
 use crate::core::shader_effects::ShaderEffectData;
-use crate::core::sprite::SpriteData;
+use crate::core::sprite::{
+    AnimationStateMachineData, SpriteAnimatorData, SpriteData, SpriteSheetData,
+};
 use crate::core::tilemap::TilemapData;
 
 /// One component kind the browser mirrors, used for assertions and logging.
@@ -68,6 +70,7 @@ pub enum ComponentResyncKind {
     GameComponents,
     AnimationClip,
     Sprite,
+    SpriteAnimation,
     Physics2d,
     Joint2d,
     Tilemap,
@@ -160,6 +163,14 @@ pub enum ComponentResync {
         entity_id: String,
         data: Option<SpriteData>,
     },
+    /// `SPRITE_ANIMATION_CHANGED`: a sprite's sheet, animator and state machine. One
+    /// report for the three, because no history arm changes one of them alone.
+    SpriteAnimation {
+        entity_id: String,
+        sheet: Option<SpriteSheetData>,
+        animator: Option<SpriteAnimatorData>,
+        machine: Option<AnimationStateMachineData>,
+    },
     /// `PHYSICS2D_CHANGED` / `PHYSICS2D_REMOVED`.
     Physics2d {
         entity_id: String,
@@ -204,6 +215,7 @@ impl ComponentResync {
             | ComponentResync::GameComponents { entity_id, .. }
             | ComponentResync::AnimationClip { entity_id, .. }
             | ComponentResync::Sprite { entity_id, .. }
+            | ComponentResync::SpriteAnimation { entity_id, .. }
             | ComponentResync::Physics2d { entity_id, .. }
             | ComponentResync::Joint2d { entity_id, .. }
             | ComponentResync::Tilemap { entity_id, .. }
@@ -227,6 +239,7 @@ impl ComponentResync {
             ComponentResync::GameComponents { .. } => ComponentResyncKind::GameComponents,
             ComponentResync::AnimationClip { .. } => ComponentResyncKind::AnimationClip,
             ComponentResync::Sprite { .. } => ComponentResyncKind::Sprite,
+            ComponentResync::SpriteAnimation { .. } => ComponentResyncKind::SpriteAnimation,
             ComponentResync::Physics2d { .. } => ComponentResyncKind::Physics2d,
             ComponentResync::Joint2d { .. } => ComponentResyncKind::Joint2d,
             ComponentResync::Tilemap { .. } => ComponentResyncKind::Tilemap,
@@ -255,6 +268,9 @@ impl ComponentResync {
             ComponentResync::GameComponents { components, .. } => !components.is_empty(),
             ComponentResync::AnimationClip { data, .. } => data.is_some(),
             ComponentResync::Sprite { data, .. } => data.is_some(),
+            ComponentResync::SpriteAnimation { sheet, animator, machine, .. } => {
+                sheet.is_some() || animator.is_some() || machine.is_some()
+            }
             ComponentResync::Physics2d { data, .. } => data.is_some(),
             ComponentResync::Joint2d { data, .. } => data.is_some(),
             ComponentResync::Tilemap { data, .. } => data.is_some(),
@@ -388,6 +404,7 @@ pub fn resyncs_for_snapshot(snapshot: &EntitySnapshot) -> Vec<ComponentResync> {
             data: Some(data.clone()),
         });
     }
+    out.extend(sprite_animation_resync(snapshot));
     if let Some(data) = &snapshot.physics2d_data {
         out.push(ComponentResync::Physics2d {
             entity_id: id(),
@@ -418,6 +435,21 @@ pub fn resyncs_for_snapshot(snapshot: &EntitySnapshot) -> Vec<ComponentResync> {
     }
 
     out
+}
+
+/// The sprite animation re-report for `snapshot`, if it has any.
+///
+/// Separate because duplicate and array owe it too. Their copies tell the browser
+/// about most components when they are selected, but the engine has no such report
+/// for these three.
+pub fn sprite_animation_resync(snapshot: &EntitySnapshot) -> Option<ComponentResync> {
+    let resync = ComponentResync::SpriteAnimation {
+        entity_id: snapshot.entity_id.clone(),
+        sheet: snapshot.sprite_sheet_data.clone(),
+        animator: snapshot.sprite_animator_data.clone(),
+        machine: snapshot.animation_state_machine_data.clone(),
+    };
+    resync.carries_data().then_some(resync)
 }
 
 #[cfg(test)]
@@ -487,6 +519,8 @@ mod tests {
             components: vec![GameComponentData::Health(HealthData::default())],
         });
 
+        snapshot.sprite_animator_data = Some(Default::default());
+
         let resyncs = resyncs_for_snapshot(&snapshot);
         let got = kinds(&resyncs);
 
@@ -501,6 +535,7 @@ mod tests {
             ComponentResyncKind::GameComponents,
             ComponentResyncKind::AnimationClip,
             ComponentResyncKind::Sprite,
+            ComponentResyncKind::SpriteAnimation,
             ComponentResyncKind::Physics2d,
             ComponentResyncKind::Tilemap,
             ComponentResyncKind::GameCamera,
@@ -543,6 +578,44 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    /// Every snapshot field is re-reported, or says why not. The list of kinds above
+    /// is written by hand, so it cannot notice a new field.
+    #[test]
+    fn every_snapshot_field_is_reported_or_exempt() {
+        const EXEMPT: &[(&str, &str)] = &[
+            ("entity_type", "in the scene graph event"),
+            ("name", "in the scene graph event"),
+            ("parent_id", "in the scene graph event"),
+            ("visible", "in the scene graph event"),
+            ("asset_ref", "the browser keeps no copy per entity"),
+            ("audio_enabled", "not part of AUDIO_CHANGED"),
+            ("reverb_zone_data", "spawn_from_snapshot uses the reverb queue"),
+            ("reverb_zone_enabled", "spawn_from_snapshot uses the reverb queue"),
+            ("skeleton2d_data", "spawn_from_snapshot uses the skeleton queue"),
+            ("skeleton2d_enabled", "spawn_from_snapshot uses the skeleton queue"),
+            ("skeletal_animations", "not re-reported yet"),
+            ("csg_mesh_data", "geometry, which the browser does not mirror"),
+            ("procedural_mesh_data", "geometry, which the browser does not mirror"),
+            ("terrain_data", "not re-reported yet"),
+            ("terrain_mesh_data", "geometry, which the browser does not mirror"),
+            ("tilemap_enabled", "not part of TILEMAP_CHANGED"),
+            ("lod_data", "not re-reported yet"),
+        ];
+        use crate::core::parity_util::{block_of, fields_of, names_in};
+        let fields = fields_of(include_str!("history.rs"), "pub struct EntitySnapshot {");
+        let source = include_str!("component_resync.rs");
+        let mut reported = Vec::new();
+        for function in ["pub fn resyncs_for_snapshot(", "pub fn sprite_animation_resync("] {
+            reported.extend(names_in(&block_of(source, function), "snapshot.", &fields));
+        }
+        assert!(reported.len() > 15, "the scan is broken: {reported:?}");
+        for field in &fields {
+            let exempt = EXEMPT.iter().any(|(name, _)| name == field);
+            assert_ne!(reported.contains(field), exempt, "{field}: report it or exempt it, not both");
+        }
+        assert!(EXEMPT.iter().all(|(name, _)| fields.contains(&name.to_string())));
     }
 
     /// An empty game-component list is the wire's "removed", so `carries_data`

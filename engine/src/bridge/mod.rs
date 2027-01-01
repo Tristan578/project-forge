@@ -229,7 +229,7 @@ pub fn init_engine(canvas_id: &str) -> Result<(), JsValue> {
     app.add_plugins(RenderErrorReportingPlugin);
 
     // Insert the glTF memory directory resource (shared with the "memory" asset source reader)
-    app.insert_resource(core::asset_manager::GltfMemoryDir(gltf_memory_dir));
+    app.insert_resource(core::asset_manager::GltfMemoryDir::new(gltf_memory_dir));
 
     // Picking and other plugins
     app.add_plugins(MeshPickingPlugin)
@@ -623,7 +623,10 @@ impl Plugin for SelectionPlugin {
             // ordering against the preset/undo/load systems.
             .add_systems(Update, query::emit_quality_on_change)
             // Entity factory and particle systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, entity_factory::apply_spawn_requests.in_set(PlayCommandSet))
+            // Before every other command, with the sync point that the edge inserts: the
+            // assistant makes an object and places it at once. A command that runs first
+            // finds no object, and is lost.
+            .add_systems(Update, entity_factory::apply_spawn_requests.before(PlayCommandSet))
             // Before undo, with the sync point that the edge inserts: undo skips an
             // object that is still there, so a delete and its undo in one frame
             // would do nothing while the despawn is queued (#10579).
@@ -648,7 +651,13 @@ impl Plugin for SelectionPlugin {
 
         app
             // glTF scene spawn system (always-active): spawns loaded glTF scenes as children
-            .add_systems(Update, scene_io::apply_gltf_scene_spawn)
+            // A restore first: otherwise an entity spawned this frame could be marked as
+            // having no bytes just after they arrived. But after a scene load, which can
+            // forget files: both wait in one frame when the tab was in the background.
+            .add_systems(Update, (
+                scene_io::apply_asset_restores,
+                scene_io::apply_gltf_scene_spawn,
+            ).chain().after(scene_io::apply_scene_load))
             // Scene load (always-active): an exported game boots by handing its
             // scene to the runtime engine through `load_scene`, so the drain
             // must exist in a `runtime` build too (#10195).
@@ -678,9 +687,15 @@ impl Plugin for SelectionPlugin {
                 sprite::apply_animation_state_machine_updates,
                 sprite::apply_animation_state_machine_removals,
             ).in_set(PlayCommandSet))
-            .add_systems(Update, sprite::sync_sprite_sheet_atlas)
-            .add_systems(Update, sprite::evaluate_animation_state_machine.in_set(AnimationStepSet))
-            .add_systems(Update, sprite::animate_sprite_frames.in_set(AnimationStepSet))
+            // After playback starts, or starting it would drop the parameter.
+            .add_systems(Update, sprite::apply_animation_param_updates
+                .in_set(PlayCommandSet)
+                .after(core::sprite_animation::start_sprite_playback))
+            .add_systems(Update, core::sprite_animation::sprite_animation_systems()
+                .in_set(AnimationStepSet)
+                .after(sprite::apply_animation_state_machine_updates))
+            .init_resource::<core::sprite_animation::SheetLeftWhole>()
+            .add_systems(Update, sprite::report_sheet_left_whole)
             // Tilemap rendering pipeline (always-active): apply updates, build tile sprites
             .add_systems(Update, sprite::apply_tilemap_data_updates.in_set(PlayCommandSet))
             .add_systems(Update, sprite::apply_tilemap_data_removals.in_set(PlayCommandSet))
@@ -900,7 +915,9 @@ impl Plugin for SelectionPlugin {
                     material::apply_shader_removals,
                     entity_factory::apply_undo_requests,
                     entity_factory::apply_redo_requests,
-                    core_systems::apply_selection_requests,
+                    // Selected and deleted at once: the other way round nothing is
+                    // selected, and the editor is never told that the object is gone.
+                    core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests),
                 ).in_set(EditorApplySet))
                 // The assistant makes an object and moves it at once. These are the systems
                 // that make objects under an id which the caller has chosen, so that a move
@@ -980,9 +997,13 @@ impl Plugin for SelectionPlugin {
                     .after(sprite::apply_project_type_changes)
                     .after(PlayCommandSet)
                     .before(ModeRestoreSet))
+                // Before the commands, because the assistant sends the new scene and what goes
+                // into it in one frame. Later, it would reset the light that they have set.
                 .add_systems(Update, scene_io::apply_new_scene
                     .before(audio::apply_audio_bus_changes)
-                    .before(ModeRestoreSet))
+                    .before(ModeRestoreSet)
+                    .before(PlayCommandSet)
+                    .before(entity_factory::apply_spawn_requests))
                 .add_systems(Update, (
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,

@@ -109,6 +109,8 @@ export interface CspOptions {
   clerkPublishableKey?: string | undefined;
   /** Admit the pinned Swagger UI CDN assets. Only `/api-docs` may set this. */
   allowSwaggerUiCdn?: boolean;
+  /** Origin of the bucket that holds project files (#10565), when they are stored. */
+  assetOrigin?: string | null | undefined;
   /**
    * The names under the published-game player's domain. EVERY page needs it, not only `/play`:
    * a policy belongs to the document that was loaded, and the router can enter `/play` from
@@ -142,6 +144,7 @@ export function buildContentSecurityPolicy({
   engineCdn = '',
   clerkPublishableKey,
   allowSwaggerUiCdn = false,
+  assetOrigin,
   playerSource,
 }: CspOptions): string {
   const cdnDirective = engineCdn ? ` ${engineCdn}` : '';
@@ -174,7 +177,7 @@ export function buildContentSecurityPolicy({
     `style-src 'self' 'unsafe-inline'${swaggerCdn}`,
     `img-src 'self' data: blob: https://img.clerk.com ${clerkImageOrigin}`,
     "font-src 'self' data:",
-    `connect-src 'self' ${clerkOrigins} ${POSTHOG_SOURCES} https://api.anthropic.com https://api.meshy.ai https://api.elevenlabs.io https://api.hyper3d.ai${cdnDirective}`,
+    `connect-src 'self' ${clerkOrigins} ${POSTHOG_SOURCES} https://api.anthropic.com https://api.meshy.ai https://api.elevenlabs.io https://api.hyper3d.ai${cdnDirective}${assetOrigin ? ` ${assetOrigin}` : ''}`,
     `frame-src 'self' ${clerkOrigins} https://challenges.cloudflare.com${playerSource ? ` ${playerSource}` : ''}`,
     "worker-src 'self' blob:",
     "media-src 'self' blob:",
@@ -509,12 +512,16 @@ export function buildCspRouteRules({
   engineCdn = '',
   clerkPublishableKey,
   devUnsafeEval = isDevEvalAllowed(),
+  assetOrigin,
   playerSource,
-}: Omit<PlayCspOptions, 'nonce'> = {}): CspRouteRule[] {
+}: Omit<PlayCspOptions, 'nonce'> & { assetOrigin?: string | null | undefined } = {}): CspRouteRule[] {
+  // `assetOrigin` is not limited to `/editor`: the editor is opened by navigating inside
+  // the app, and the browser keeps the policy of the page that was loaded first.
   const globalCsp = buildContentSecurityPolicy({
     allowUnsafeEval: true,
     engineCdn,
     clerkPublishableKey,
+    assetOrigin,
     playerSource,
   });
   // The eval-free routes drop 'unsafe-eval' in every real build; under the dev
@@ -523,6 +530,7 @@ export function buildCspRouteRules({
     allowUnsafeEval: devUnsafeEval,
     engineCdn,
     clerkPublishableKey,
+    assetOrigin,
     playerSource,
   });
   const apiDocsCsp = buildContentSecurityPolicy({

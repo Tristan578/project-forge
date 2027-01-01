@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { DashboardLayout } from '../DashboardLayout';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
+import { showError, showPersistentError } from '@/lib/toast';
+
+vi.mock('@/lib/toast', () => ({ showError: vi.fn(), showPersistentError: vi.fn() }));
 
 vi.mock('lucide-react', () => ({
   Settings: (props: Record<string, unknown>) => <span data-testid="settings-icon" {...props} />,
@@ -15,8 +18,11 @@ vi.mock('lucide-react', () => ({
 }));
 
 vi.mock('../ProjectCard', () => ({
-  ProjectCard: ({ project }: { project: { name: string } }) => (
-    <div data-testid="project-card">{project.name}</div>
+  ProjectCard: ({ project, onDelete }: { project: { id: string; name: string }; onDelete: (id: string) => void }) => (
+    <div data-testid="project-card">
+      {project.name}
+      <button type="button" onClick={() => onDelete(project.id)}>mock-delete</button>
+    </div>
   ),
 }));
 
@@ -70,6 +76,51 @@ describe('DashboardLayout', () => {
     expect(analytics.className).toContain('bg-transparent');
     fireEvent.click(analytics);
     expect(mockPush).toHaveBeenCalledWith('/dashboard/analytics');
+  });
+
+  describe('deleting a project', () => {
+    const project = { id: 'p1', name: 'Maze', thumbnail: null, entityCount: 1, updatedAt: '2026-01-01T00:00:00Z' };
+    const answer = (ok: boolean, body: unknown = {}) => ({ ok, json: () => Promise.resolve(body) });
+    const deletes = () => mockFetch.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([url]) => url);
+
+    it('asks before a published game goes with it', async () => {
+      mockFetch.mockResolvedValueOnce(answer(false, { code: 'PROJECT_PUBLISHED' })).mockResolvedValueOnce(answer(true));
+      render(<DashboardLayout initialProjects={[project]} />);
+      fireEvent.click(screen.getByText('mock-delete'));
+      expect((await screen.findByRole('alertdialog')).textContent).toContain('also deletes the game');
+      expect(deletes()).toEqual(['/api/projects/p1']);
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+      await vi.waitFor(() => expect(screen.queryByTestId('project-card')).toBeNull());
+      expect(deletes()).toEqual(['/api/projects/p1', '/api/projects/p1?deletePublished=true']);
+    });
+
+    it('keeps the project when the answer is no', async () => {
+      mockFetch.mockResolvedValueOnce(answer(false, { code: 'PROJECT_PUBLISHED' }));
+      render(<DashboardLayout initialProjects={[project]} />);
+      fireEvent.click(screen.getByText('mock-delete'));
+      await screen.findByRole('alertdialog');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(deletes()).toHaveLength(1);
+      expect(screen.getByTestId('project-card')).toBeDefined();
+    });
+
+    it('says why a project with a held game stays', async () => {
+      mockFetch.mockResolvedValueOnce(answer(false, { code: 'MODERATION_HOLD', error: 'Under review.' }));
+      render(<DashboardLayout initialProjects={[project]} />);
+      fireEvent.click(screen.getByText('mock-delete'));
+      await vi.waitFor(() => expect(showPersistentError).toHaveBeenCalledWith('Under review.', { id: 'project-held:p1' }));
+      expect(showError).not.toHaveBeenCalled();
+      expect(screen.getByTestId('project-card')).toBeDefined();
+    });
+
+    it('says when it failed', async () => {
+      mockFetch.mockResolvedValueOnce(answer(false));
+      render(<DashboardLayout initialProjects={[project]} />);
+      fireEvent.click(screen.getByText('mock-delete'));
+      await vi.waitFor(() => expect(showError).toHaveBeenCalledWith('The project could not be deleted. Try again.'));
+      expect(screen.getByTestId('project-card')).toBeDefined();
+    });
   });
 
   it('shows loading state initially', () => {

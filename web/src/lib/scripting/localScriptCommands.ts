@@ -2,6 +2,7 @@ import { audioManager } from '@/lib/audio/audioManager';
 import type {
   AnimParamData,
   AnimationStateMachineData,
+  EngineMode,
   GameCameraData,
   SpriteAnimatorData,
 } from '@/stores/slices/types';
@@ -54,7 +55,8 @@ export interface LocalCommandStore {
   setAdaptiveMusicIntensity: (intensity: number) => void;
   setGameCamera: (entityId: string, data: GameCameraData) => void;
   setSpriteAnimator: (entityId: string, data: SpriteAnimatorData) => void;
-  setAnimationStateMachine: (entityId: string, data: AnimationStateMachineData) => void;
+  setAnimationParam: (entityId: string, name: string, param: AnimParamData) => boolean;
+  engineMode?: EngineMode;
 }
 
 /** The camera a script's `forge.camera.*` call addresses, or `null` if none. */
@@ -72,6 +74,12 @@ function activeCameraId(store: LocalCommandStore): string | null {
 function ownEntry<T>(record: Record<string, T>, key: unknown): T | undefined {
   return typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
 }
+
+/**
+ * Whether the game has stopped. A worker's last message can arrive after Stop, when
+ * the store holds the authored sprite animation again.
+ */
+const hasStopped = (store: LocalCommandStore): boolean => store.engineMode === 'edit';
 
 /** The same param with a new value, coerced to whatever type the param declares. */
 function withValue(previous: AnimParamData, raw: unknown): AnimParamData | null {
@@ -226,14 +234,14 @@ export function handleLocalScriptCommand(
 
     // ─── Sprite animation ──────────────────────────────────────────────────
     // Sprite animation state lives in the store, which dispatches
-    // `set_sprite_animator` / `set_animation_state_machine` — both routed and
-    // armed. The four `*_sprite_anim*` names a script emits were never engine
-    // commands; they are authoring verbs over those two components, exactly as
+    // `set_sprite_animator` / `set_animation_param` — both routed and armed. The
+    // four `*_sprite_anim*` names a script emits were never engine commands; they
+    // are authoring verbs over those two components, exactly as
     // `chat/handlers/handlers2d.ts` already implements them for the AI agent.
     case 'play_sprite_animation': {
       const store = getStore();
       const existing = ownEntry(store.spriteAnimators, payload.entityId);
-      if (!existing || typeof payload.clipName !== 'string') return true;
+      if (hasStopped(store) || !existing || typeof payload.clipName !== 'string') return true;
       store.setSpriteAnimator(payload.entityId as string, {
         ...existing,
         currentClip: payload.clipName,
@@ -245,7 +253,7 @@ export function handleLocalScriptCommand(
     case 'stop_sprite_animation': {
       const store = getStore();
       const existing = ownEntry(store.spriteAnimators, payload.entityId);
-      if (!existing) return true;
+      if (hasStopped(store) || !existing) return true;
       store.setSpriteAnimator(payload.entityId as string, { ...existing, playing: false });
       return true;
     }
@@ -253,22 +261,21 @@ export function handleLocalScriptCommand(
       const store = getStore();
       const existing = ownEntry(store.spriteAnimators, payload.entityId);
       const speed = payload.speed;
-      if (!existing || typeof speed !== 'number' || !Number.isFinite(speed)) return true;
+      if (hasStopped(store) || !existing || typeof speed !== 'number' || !Number.isFinite(speed)) return true;
+      // Sending an animator that has not changed would start its clip again.
+      if (existing.speed === speed) return true;
       store.setSpriteAnimator(payload.entityId as string, { ...existing, speed });
       return true;
     }
     case 'set_sprite_anim_param': {
       const store = getStore();
       const existing = ownEntry(store.animationStateMachines, payload.entityId);
-      if (!existing) return true;
+      if (hasStopped(store) || !existing) return true;
       const previous = ownEntry(existing.parameters, payload.paramName);
       if (!previous) return true;
       const next = withValue(previous, payload.value);
       if (!next) return true;
-      store.setAnimationStateMachine(payload.entityId as string, {
-        ...existing,
-        parameters: { ...existing.parameters, [payload.paramName as string]: next },
-      });
+      store.setAnimationParam(payload.entityId as string, payload.paramName as string, next);
       return true;
     }
 

@@ -253,8 +253,6 @@ pub(super) fn apply_custom_skybox_requests(
     mut commands: Commands,
 ) {
     use base64::Engine as _;
-    use bevy::image::{ImageType, CompressedImageFormats, ImageSampler};
-    use bevy::asset::RenderAssetUsages;
 
     for request in pending.custom_skybox_requests.drain(..) {
         // Guard against excessively large skybox payloads (base64 overhead ~1.33x,
@@ -286,17 +284,11 @@ pub(super) fn apply_custom_skybox_requests(
         };
 
         // Create Image from bytes (PNG from AI skybox generation)
-        let source_image = match Image::from_buffer(
-            &bytes,
-            ImageType::Extension("png"),
-            CompressedImageFormats::NONE,
-            true,
-            ImageSampler::Default,
-            RenderAssetUsages::RENDER_WORLD,
-        ) {
+        let source_image = match crate::core::asset_restore::decode_texture(&bytes, "image/png", true) {
             Ok(img) => img,
             Err(e) => {
                 tracing::error!("Failed to create image from custom skybox bytes: {}", e);
+                events::emit_texture_load_error("Sky image", "", "skybox", &e);
                 continue;
             }
         };

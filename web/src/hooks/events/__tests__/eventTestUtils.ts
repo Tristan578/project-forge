@@ -93,6 +93,7 @@ export function createMockActions() {
     applyCamera2dFromEngine: vi.fn(),
     applyProjectTypeFromEngine: vi.fn(),
     applyTilemapFromEngine: vi.fn(),
+    applySpriteAnimationFromEngine: vi.fn(),
     applySkeleton2dFromEngine: vi.fn(),
     applySkeleton2dRemovedFromEngine: vi.fn(),
     applySkeletalAnimation2dFromEngine: vi.fn(),

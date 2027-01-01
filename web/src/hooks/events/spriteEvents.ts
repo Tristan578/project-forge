@@ -14,9 +14,10 @@
  * handled. `__tests__/spriteEvents.test.ts` pins each one as unhandled:
  *   SPRITE_SHEET_UPDATED, SPRITE_ANIMATOR_UPDATED, ANIMATION_STATE_MACHINE_UPDATED,
  *   TILEMAP_REMOVED, TILESET_LOADED
- * Sprite sheets, sprite animators, animation state machines and tilesets
- * therefore have no engine→store path at all; that is an engine-side emitter
- * gap, tracked separately from this file. `PROJECT_TYPE_CHANGED` left that
+ * Loading a scene puts sprite sheets, sprite animators, animation state machines and
+ * tilesets in the store from the scene JSON (`lib/sprite/spriteAnimationWire.ts`,
+ * #10559). The engine reports the first three only as `SPRITE_ANIMATION_CHANGED`, for
+ * an entity it has restored or copied. It never reports tilesets. `PROJECT_TYPE_CHANGED` left that
  * list in #10227: `apply_project_type_changes` now emits it for every request
  * it processes, and the arm below is what lets a reopened 2D project come back
  * as 2D without an AI turn.
@@ -28,6 +29,7 @@ import {
   parseCamera2dWire,
   parseTilemapWire,
 } from '@/lib/sprite/sprite2dPayload';
+import { readEntitySpriteAnimation } from '@/lib/sprite/spriteAnimationWire';
 import { isSceneProjectType } from '@/lib/scenes/sceneProjectType';
 import { castPayload, type SetFn, type GetFn } from './types';
 
@@ -54,6 +56,14 @@ export function handleSpriteEvent(
         return true;
       }
       useEditorStore.getState().applySpriteFromEngine(payload.entityId, sprite);
+      return true;
+    }
+
+    // An undone delete, a duplicate, an array copy or a prefab: an entity whose
+    // sprite animation this store may never have seen.
+    case 'SPRITE_ANIMATION_CHANGED': {
+      if (typeof data.entityId !== 'string') return true;
+      useEditorStore.getState().applySpriteAnimationFromEngine(data.entityId, readEntitySpriteAnimation(data));
       return true;
     }
 

@@ -274,6 +274,11 @@ export function textureApplyFailureMessage(name: string, reason: string): string
   return `Texture "${boundDisplayName(name)}" was not applied: ${errorDetail(reason)}`;
 }
 
+/** A model that was accepted, and that the engine could not load a moment later. */
+export function modelLoadFailureMessage(name: string, reason: string): string {
+  return `The model "${boundDisplayName(name)}" cannot be shown: ${errorDetail(reason)}. Its empty object stays in the scene until you delete it.`;
+}
+
 /**
  * What the drop zone tells the person about a file whose extension names no
  * type the editor imports - a `.webp`, a `.psd`, a `.txt`. Such a file used

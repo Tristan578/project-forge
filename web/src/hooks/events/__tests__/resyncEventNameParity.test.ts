@@ -123,6 +123,7 @@ describe('component re-report event names match the engine', () => {
     GameComponents: ['GAME_COMPONENT_CHANGED'],
     AnimationClip: ['ANIMATION_CLIP_CHANGED', 'ANIMATION_CLIP_REMOVED'],
     Sprite: ['SPRITE_CHANGED'],
+    SpriteAnimation: ['SPRITE_ANIMATION_CHANGED'],
     GameCamera: ['GAME_CAMERA_CHANGED', 'GAME_CAMERA_REMOVED'],
     ActiveGameCamera: ['ACTIVE_GAME_CAMERA_CHANGED'],
     Physics2d: ['PHYSICS2D_CHANGED', 'PHYSICS2D_REMOVED'],

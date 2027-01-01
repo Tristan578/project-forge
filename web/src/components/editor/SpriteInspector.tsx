@@ -5,6 +5,7 @@ import { X, Image as ImageIcon, Pencil } from 'lucide-react';
 import { useEditorStore, type SpriteData, type SpriteAnchor } from '@/stores/editorStore';
 import { PixelArtEditor } from './PixelArtEditor';
 import { readTextureFile, fileReadFailureMessage, textureLoadFailureMessage } from '@/lib/engine/textureFormatGuard';
+import { importProjectFile } from '@/lib/assets/projectAssets';
 import { showError } from '@/lib/toast';
 
 /** Anchor point grid positions */
@@ -56,7 +57,9 @@ export function SpriteInspector() {
     // is caught rather than left to propagate because this is an event
     // handler, where a rejection reaches nobody.
     try {
-      loadTexture(dataUrl, file.name, primaryId, 'sprite');
+      importProjectFile(file, 'texture', (assetId) => assetId
+        ? loadTexture(dataUrl, file.name, primaryId, 'sprite', assetId)
+        : loadTexture(dataUrl, file.name, primaryId, 'sprite'));
     } catch (error) {
       showError(textureLoadFailureMessage(file.name, error));
     }

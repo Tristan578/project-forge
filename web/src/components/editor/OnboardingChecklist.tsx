@@ -21,6 +21,10 @@ interface ChecklistTask {
   checkCompletion: (state: ReturnType<typeof useEditorStore.getState>) => boolean;
 }
 
+/** The task is to save the scene; files that are not stored are reported elsewhere. */
+const isSceneSaved = (status: ReturnType<typeof useEditorStore.getState>['cloudSaveStatus']) =>
+  status === 'saved' || status === 'storing_files' || status === 'files_missing';
+
 const CHECKLIST_TASKS: ChecklistTask[] = [
   {
     id: 'create-entity',
@@ -84,7 +88,7 @@ const CHECKLIST_TASKS: ChecklistTask[] = [
     checkCompletion: () => {
       // Export success tracked via cloudSaveStatus or isExporting completed
       const state = useEditorStore.getState();
-      return state.cloudSaveStatus === 'saved';
+      return isSceneSaved(state.cloudSaveStatus);
     },
   },
   {
@@ -139,7 +143,7 @@ const CHECKLIST_TASKS: ChecklistTask[] = [
     title: 'Publish to Cloud',
     description: 'Publish your game to the cloud',
     category: 'advanced',
-    checkCompletion: (state) => state.projectId !== null && state.cloudSaveStatus === 'saved',
+    checkCompletion: (state) => state.projectId !== null && isSceneSaved(state.cloudSaveStatus),
   },
 ];
 

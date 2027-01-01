@@ -169,6 +169,19 @@ describe('SpriteSheetImportDialog', () => {
     expect(loadImageFile).toHaveBeenCalledWith(file);
   });
 
+  it.each([true, false])('closes only when the sheet was accepted (%s)', async (accepted) => {
+    setupStore();
+    mockSetSpriteSheet.mockReturnValue(accepted);
+    const onClose = vi.fn();
+    render(<SpriteSheetImportDialog isOpen={true} onClose={onClose} />);
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [new File(['png'], 'hero.png', { type: 'image/png' })] } });
+    fireEvent.click(await screen.findByText('Import (8 frames)'));
+    expect(mockSetSpriteSheet).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(accepted ? 1 : 0);
+    expect(screen.queryByRole('alert')?.textContent ?? '').toContain(accepted ? '' : 'could not be used');
+  });
+
   // ── Accepted file types ───────────────────────────────────────────────
 
   it('accepts PNG, JPEG, and WebP files', () => {

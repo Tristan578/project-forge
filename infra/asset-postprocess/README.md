@@ -110,8 +110,12 @@ npx wrangler deploy
 #    spawnforge-assets bucket to the queue.
 npx wrangler r2 bucket notification create spawnforge-assets \
   --event-type object-create \
+  --prefix assets/ \
   --queue spawnforge-asset-postprocess
 ```
 
-After step 3, every new upload to `spawnforge-assets` is validated automatically.
+The prefix leaves out the files of projects (`docs/operations/project-assets.md`), which the
+app checks itself.
+
+After step 3, every new upload under `assets/` is validated automatically.
 Until then the Worker is inert (no events delivered) and nothing changes.

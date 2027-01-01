@@ -1059,7 +1059,6 @@ fn skybox_appliers_are_chained_with_the_creators_before_the_mutators() {
 fn script_commands_are_applied_before_the_mode_restore() {
     let code = bridge_code_without_comments();
     for system in [
-        "entity_factory::apply_spawn_requests",
         "entity_factory::apply_delete_requests",
         "entity_factory::apply_material_updates",
         "core_systems::apply_pending_transforms",
@@ -1099,6 +1098,22 @@ fn script_commands_are_applied_before_the_mode_restore() {
              the frame of Stop can be applied to the authored scene",
         );
     }
+}
+
+/// Every command of a frame can name an object that is made in it. A new scene is cleared
+/// before that, or it takes the new objects with it.
+#[test]
+fn objects_are_made_before_the_commands_that_change_them() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(".add_systems(Update,entity_factory::apply_spawn_requests.before(PlayCommandSet))"));
+    assert!(code.contains(".before(ModeRestoreSet).before(PlayCommandSet).before(entity_factory::apply_spawn_requests)"));
+}
+
+/// An object that is selected and deleted in one frame must not stay selected in the editor.
+#[test]
+fn selections_are_applied_before_deletes() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains("core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests)"));
 }
 
 /// Undo skips an object that is still there, so a delete must be flushed first.
@@ -1260,6 +1275,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
             "game::emit_character_grounded_system", "game::emit_character_controller_diagnostics_system",
             "query::emit_quality_on_change", "skeleton2d::emit_skeletal_animation2d_changes", "audio::apply_audio_playback",
             "performance::collect_performance_metrics", "edit_mode::emit_edit_mode_selection",
+            "sprite::report_sheet_left_whole",
             "core_systems::emit_scene_graph_updates", "core_systems::emit_history_updates",
             "animation::poll_animation_state", "core_systems::process_pick_buffer", "core_systems::emit_selection_events",
             "core_systems::emit_transform_on_selection", "material::emit_material_on_selection",
@@ -1277,7 +1293,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
         "derives what is drawn from the authored components, and writes none of them",
         &[
             "visibility::sync_visibility", "material::sync_extended_material_data", "material::sync_custom_wgsl_uniforms",
-            "material::sync_forge_shader_time", "sprite::sync_sprite_sheet_atlas", "sprite::sync_tilemap_rendering",
+            "material::sync_forge_shader_time", "sprite::sync_tilemap_rendering",
             "sprite::sync_camera_2d_rendering", "skeleton2d::init_skinned_meshes_2d", "skeleton2d::render_skeleton_bones",
             "sprite::render_2d_grid", "performance::regenerate_missing_lod_meshes", "particles::sync_hanabi_effects",
             "scene_graph::detect_entity_added", "scene_graph::detect_entity_removed", "scene_graph::detect_name_changed",
@@ -1307,6 +1323,10 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
     (
         "works on the parts and players of an imported model, which are not saved",
         &["scene_io::apply_gltf_scene_spawn", "animation::register_gltf_animations", "animation::apply_animation_requests"],
+    ),
+    (
+        "puts back the bytes of a stored file, which the snapshot does not hold and Stop keeps",
+        &["scene_io::apply_asset_restores"],
     ),
     ("works on the vertex editor, which is closed during Play", &["edit_mode::apply_edit_mode_requests"]),
 ];
@@ -1388,7 +1408,9 @@ fn every_bridge_system_has_a_place_around_the_mode_change() {
                 let anchor = in_a_type || ["before(", "after(", "in_set(", "run_if("].iter().any(|m| code[..at].ends_with(m));
                 if name.contains("::") && !anchor {
                     let system = name.trim_start_matches("crate::").trim_start_matches("core::").to_string();
-                    let modifiers = modifiers_around(code.as_bytes(), at + name.len());
+                    // `sprite_animation_systems()` returns its systems, and the modifiers follow the call.
+                    let call = if code[at + name.len()..].starts_with("()") { 2 } else { 0 };
+                    let modifiers = modifiers_around(code.as_bytes(), at + name.len() + call);
                     if PLACES.iter().any(|set| modifiers.contains(&format!("({set})"))) {
                         placed.push(system);
                     } else {
@@ -1445,4 +1467,31 @@ fn a_system_without_a_place_expects_that_its_object_is_gone() {
         }
     }
     assert!(checked > 15, "only {checked} commands found: the scan is broken");
+}
+
+/// Scripts change sprite animation every frame. A change that is still queued when the
+/// game stops must be applied before the restore, or it would outlive the game.
+/// `PlayCommandSet` has that order from `ModeOrderPlugin`.
+#[test]
+fn sprite_animation_writers_are_ordered_before_the_mode_restore() {
+    // Without spaces, so that the layout of the registration does not matter.
+    let bridge: String = bridge_code_without_comments().split_whitespace().collect();
+
+    let source = include_str!("../bridge/sprite.rs");
+    let writers: Vec<&str> = source
+        .split("fn apply_")
+        .skip(1)
+        .filter_map(|rest| rest.split('(').next())
+        .filter(|name| {
+            ["sprite_sheet_", "sprite_animator_", "animation_"].iter().any(|family| name.starts_with(family))
+        })
+        .collect();
+    assert!(writers.len() >= 7, "found only {writers:?}");
+    for writer in writers {
+        let registered = bridge
+            .split("add_systems(")
+            .find(|call| call.contains(&format!("sprite::apply_{writer}")) && !call.starts_with("Update,core::"))
+            .unwrap_or_else(|| panic!("apply_{writer} is not registered"));
+        assert!(registered.contains(".in_set(PlayCommandSet)"), "apply_{writer} left the set");
+    }
 }

@@ -1,9 +1,6 @@
 //! Tests for `asset_import_guard`, in a sibling file because the guard is
 //! capped at 800 lines by the arch validator (rule 2) and its tests pushed it
-//! to 937. The guard declares this module with a RELATIVE `#[path]`, which is
-//! what lets the probe crate - it `#[path]`-includes the guard by absolute
-//! path and runs these tests natively - find this file next to the guard.
-//! `include_str!` below is relative to this file, so the file must stay in
+//! to 937. `include_str!` below is relative to this file, so the file must stay in
 //! `engine/src/core/`.
 
 // Line-anchored, as in the other sibling test files (`component_carry_tests.rs`,
@@ -232,11 +229,11 @@ fn the_accepted_declarations_and_the_allowlist_name_the_same_formats() {
 use self::fixtures::glb;
 
 const PNG_IMAGE: &str =
-    r#"{"asset":{"version":"2.0"},"images":[{"mimeType":"image/png","bufferView":0}]}"#;
+    r#"{"asset":{"version":"2.0"},"images":[{"uri":"data:image/png;base64,iVBORw0KGgo="}]}"#;
 
 #[test]
 fn a_glb_with_a_png_image_is_accepted() {
-    assert_eq!(inspect_gltf_bytes(&glb(PNG_IMAGE, b"BIN!")), Ok(()));
+    assert_eq!(inspect_gltf_bytes(&glb(PNG_IMAGE, b"\x04\0\0\0BIN\0BIN!")), Ok(()));
     let b64 = B64.encode(glb(PNG_IMAGE, b""));
     assert_eq!(inspect_gltf_base64(&b64), Ok(()));
     assert_eq!(inspect_gltf_base64(&format!("data:model/gltf-binary;base64,{b64}")), Ok(()));
@@ -368,54 +365,10 @@ fn a_json_gltf_document_is_inspected_whole() {
 }
 
 #[test]
-fn a_glb_is_inspected_from_its_json_chunk_without_decoding_the_rest() {
-    // The base64 of a GLB with a large BIN chunk, with garbage appended
-    // where the BIN chunk's base64 would be: a full decode fails, the
-    // prefix decode never reaches it.
-    let doc = glb(PNG_IMAGE, &[0u8; 4096]);
-    let mut b64 = B64.encode(&doc[..GLB_PREAMBLE_LEN + 88]);
-    assert_eq!(b64.len() % 4, 0, "fixture must end on a base64 group");
-    b64.push_str("!!!!");
-    assert!(B64.decode(&b64).is_err(), "the fixture's tail must not decode");
-    assert_eq!(inspect_gltf_base64(&b64), Ok(()));
-
-    // The same header claiming a JSON chunk the payload does not contain
-    // is a truncation, not an acceptance.
-    let mut short = glb(PNG_IMAGE, b"");
-    short[12..16].copy_from_slice(&(88u32 + 400).to_le_bytes());
-    short[8..12].copy_from_slice(&(GLB_PREAMBLE_LEN as u32 + 88 + 400).to_le_bytes());
-    assert_eq!(
-        inspect_gltf_base64(&B64.encode(&short)),
-        Err(GltfRefusal::Malformed("GLB JSON chunk is truncated"))
-    );
-}
-
-#[test]
 fn the_payload_body_is_everything_after_the_first_comma() {
     assert_eq!(gltf_payload_base64("data:model/gltf-binary;base64,AAAA"), "AAAA");
     assert_eq!(gltf_payload_base64("AAAA"), "AAAA");
     assert_eq!(gltf_payload_base64("a,b,c"), "b,c");
-}
-
-// --- gltf_memory_extension --------------------------------------------
-
-#[test]
-fn a_final_gltf_extension_is_stored_as_json_in_any_case() {
-    // `MODEL.GLTF` used to be stored as `.glb`, where bevy_gltf cannot parse
-    // JSON (#10396).
-    for name in ["model.gltf", "MODEL.GLTF", "Model.Gltf", ".gltf", "mod\u{e8}le.GLTF"] {
-        assert_eq!(gltf_memory_extension(name), "gltf", "{name}");
-    }
-}
-
-#[test]
-fn every_other_name_is_stored_as_glb() {
-    // `.glb` in any case, no extension, `gltf` with no dot, a `.gltf` that is
-    // not the final extension, and a name whose last five bytes are not a
-    // char boundary (`\u{e9}` is two bytes).
-    for name in ["x.glb", "x.GLB", "glb", "gltf", "", "model.gltf.bak", "model.gltf ", "\u{e9}abcd"] {
-        assert_eq!(gltf_memory_extension(name), "glb", "{name:?}");
-    }
 }
 
 #[test]
@@ -439,7 +392,7 @@ fn percent_decoding_is_lossy_and_leaves_bad_escapes_alone() {
     assert_eq!(percent_decode("%FF"), "\u{FFFD}");
 }
 
-// --- prefix arithmetic that cannot overflow on wasm32 ----------------
+// --- lengths near the limit of u32 -----------------------------------
 
 /// A GLB preamble claiming `chunk_len` bytes of JSON in a file of
 /// `declared_total` bytes, followed by `payload` - far fewer bytes.
@@ -455,19 +408,8 @@ fn glb_preamble(declared_total: u32, chunk_len: u32, payload: &[u8]) -> Vec<u8> 
 }
 
 #[test]
-fn a_chunk_length_near_u32_max_fails_closed_through_the_base64_path() {
-    // Pins two things: the helper's values at the u32 boundary (the
-    // result exceeds u32::MAX, which is why it is a u64), and that such a
-    // claim is refused rather than decoded. It is NOT a reproduction of
-    // the wasm32 overflow the u64 arithmetic replaced: on this 64-bit host
-    // the old usize arithmetic would have passed too, and no 32-bit target
-    // is available to run it on.
-    assert_eq!(glb_json_prefix_chars(u32::MAX - 8), 5_726_623_076);
-    assert!(glb_json_prefix_chars(u32::MAX - 8) > u64::from(u32::MAX));
-    assert_eq!(glb_json_prefix_chars(0), 28);
-
-    // Claims the whole file is JSON: the preamble arithmetic runs, the
-    // short payload is what gets decoded, and it is refused as truncated.
+fn a_chunk_length_near_u32_max_is_refused() {
+    // Claims the whole file is JSON.
     let truncated = B64.encode(glb_preamble(u32::MAX, u32::MAX - 20, b"{}  "));
     assert_eq!(
         inspect_gltf_base64(&truncated),
@@ -571,16 +513,12 @@ fn the_scan_ignores_line_and_block_comments_and_other_functions() {
 }
 
 #[test]
-fn apply_gltf_import_takes_the_memory_extension_from_the_guard_exactly_once() {
-    let statement = "let ext = asset_import_guard::gltf_memory_extension(&request.name);";
-    assert_eq!(
-        executable_lines_starting_with(&drain_body("apply_gltf_import"), statement),
-        1,
-        "proven: the body of `apply_gltf_import` in bridge/scene_io.rs holds exactly one \
-         executable line beginning `{statement}` (trimmed line start; `//` lines and block \
-         comments excluded). Not proven: that it runs - bridge/ is wasm32-only; the helper's \
-         own behaviour is pinned by the gltf_memory_extension tests above."
-    );
+fn only_colour_images_are_decoded_as_colours() {
+    let colour: Vec<&str> = MATERIAL_TEXTURE_SLOTS.into_iter().filter(|slot| texture_slot_holds_colour(slot)).collect();
+    assert_eq!(colour, ["base_color", "emissive"]);
+    assert!(texture_slot_holds_colour("sprite"));
+    assert!(drain_body("apply_texture_load")
+        .contains("let is_srgb = asset_import_guard::texture_slot_holds_colour(&request.slot);"));
 }
 
 #[test]

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import type { StateCreator } from 'zustand';
 import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
 import { createSpriteSlice, setSpriteDispatcher, type SpriteSlice } from '../spriteSlice';
 import type {
@@ -17,7 +18,8 @@ let store: ReturnType<typeof createSliceStore<SpriteSlice>>;
 let mockDispatch: ReturnType<typeof createMockDispatch>;
 
 beforeEach(() => {
-  store = createSliceStore(createSpriteSlice);
+  // The fields of other slices that it reads are set by the tests that need them.
+  store = createSliceStore(createSpriteSlice as StateCreator<SpriteSlice>);
   mockDispatch = createMockDispatch();
   setSpriteDispatcher(mockDispatch);
 });
@@ -25,6 +27,11 @@ beforeEach(() => {
 afterEach(() => {
   setSpriteDispatcher(null as unknown as (command: string, payload: unknown) => void);
 });
+
+const sheetNamed = (assetId: string): SpriteSheetData =>
+  ({ assetId, sliceMode: { type: 'manual', regions: [] }, frames: [], clips: {} });
+const machineWith = (fields: Partial<AnimationStateMachineData>): AnimationStateMachineData =>
+  ({ states: {}, transitions: [], currentState: '', parameters: {}, ...fields });
 
 describe('spriteSlice', () => {
   describe('initial state', () => {
@@ -510,15 +517,19 @@ describe('spriteSlice', () => {
         store.getState().setSpriteSheet('entity1', data);
 
         expect(store.getState().spriteSheets.entity1).toEqual(data);
+        // The engine's spelling: it refuses the store's.
         expect(mockDispatch).toHaveBeenCalledWith('set_sprite_sheet', {
           entityId: 'entity1',
-          ...data,
+          asset_id: 'player-sheet',
+          slice_mode: { type: 'grid', columns: 4, rows: 2, tile_size: [32, 32], padding: [0, 0], offset: [0, 0] },
+          frames: [],
+          clips: {},
         });
       });
 
       it('should store sprite sheets for multiple entities independently', () => {
-        const data1: SpriteSheetData = { assetId: 'sheet1' } as unknown as SpriteSheetData;
-        const data2: SpriteSheetData = { assetId: 'sheet2' } as unknown as SpriteSheetData;
+        const data1: SpriteSheetData = sheetNamed('sheet1');
+        const data2: SpriteSheetData = sheetNamed('sheet2');
         store.getState().setSpriteSheet('entity1', data1);
         store.getState().setSpriteSheet('entity2', data2);
 
@@ -529,7 +540,7 @@ describe('spriteSlice', () => {
 
     describe('removeSpriteSheet', () => {
       it('should remove sprite sheet and dispatch', () => {
-        const data: SpriteSheetData = { assetId: 'sheet1' } as unknown as SpriteSheetData;
+        const data: SpriteSheetData = sheetNamed('sheet1');
         store.getState().setSpriteSheet('entity1', data);
 
         store.getState().removeSpriteSheet('entity1');
@@ -541,8 +552,8 @@ describe('spriteSlice', () => {
       });
 
       it('should not affect other entities when removing a sprite sheet', () => {
-        const data1: SpriteSheetData = { assetId: 'sheet1' } as unknown as SpriteSheetData;
-        const data2: SpriteSheetData = { assetId: 'sheet2' } as unknown as SpriteSheetData;
+        const data1: SpriteSheetData = sheetNamed('sheet1');
+        const data2: SpriteSheetData = sheetNamed('sheet2');
         store.getState().setSpriteSheet('entity1', data1);
         store.getState().setSpriteSheet('entity2', data2);
 
@@ -636,13 +647,16 @@ describe('spriteSlice', () => {
         expect(store.getState().animationStateMachines.entity1).toEqual(data);
         expect(mockDispatch).toHaveBeenCalledWith('set_animation_state_machine', {
           entityId: 'entity1',
-          ...data,
+          states: { idle: 'idle_clip', walk: 'walk_clip' },
+          transitions: [],
+          current_state: 'idle',
+          parameters: {},
         });
       });
 
       it('should store state machines for multiple entities independently', () => {
-        const data1: AnimationStateMachineData = { states: { idle: 'idle' } } as unknown as AnimationStateMachineData;
-        const data2: AnimationStateMachineData = { states: { run: 'run' } } as unknown as AnimationStateMachineData;
+        const data1: AnimationStateMachineData = machineWith({ states: { idle: 'idle' } });
+        const data2: AnimationStateMachineData = machineWith({ states: { run: 'run' } });
         store.getState().setAnimationStateMachine('entity1', data1);
         store.getState().setAnimationStateMachine('entity2', data2);
 
@@ -653,7 +667,7 @@ describe('spriteSlice', () => {
 
     describe('removeAnimationStateMachine', () => {
       it('should remove animation state machine and dispatch', () => {
-        const data: AnimationStateMachineData = { states: {} } as unknown as AnimationStateMachineData;
+        const data: AnimationStateMachineData = machineWith({ states: {} });
         store.getState().setAnimationStateMachine('entity1', data);
 
         store.getState().removeAnimationStateMachine('entity1');
@@ -665,8 +679,8 @@ describe('spriteSlice', () => {
       });
 
       it('should not affect other entities when removing a state machine', () => {
-        const data1: AnimationStateMachineData = { currentState: 'idle' } as unknown as AnimationStateMachineData;
-        const data2: AnimationStateMachineData = { currentState: 'walk' } as unknown as AnimationStateMachineData;
+        const data1: AnimationStateMachineData = machineWith({ currentState: 'idle' });
+        const data2: AnimationStateMachineData = machineWith({ currentState: 'walk' });
         store.getState().setAnimationStateMachine('entity1', data1);
         store.getState().setAnimationStateMachine('entity2', data2);
 
@@ -942,6 +956,53 @@ describe('spriteSlice', () => {
 
         expect(store.getState().tilemapActiveLayerIndex).toBeNull();
       });
+    });
+  });
+
+  // Otherwise the panel shows a value that the engine does not have.
+  it('keeps what it had when the engine refuses sprite animation', () => {
+    const animator = { spriteSheetId: 's', currentClip: 'run', frameIndex: 0, playing: true, speed: 1 };
+    const { setSpriteSheet, setSpriteAnimator, setAnimationStateMachine } = store.getState();
+    expect(setSpriteSheet('e', sheetNamed('old'))).toBe(true);
+    expect(setSpriteAnimator('e', animator)).toBe(true);
+    expect(setAnimationStateMachine('e', machineWith({ currentState: 'old' }))).toBe(true);
+    const before = store.getState();
+
+    setSpriteDispatcher(() => ({ success: false, error: 'speed: 1e39 is too large' }));
+    expect(setSpriteSheet('e', sheetNamed('new'))).toBe(false);
+    expect(setSpriteAnimator('e', { ...animator, speed: 1e39 })).toBe(false);
+    expect(setAnimationStateMachine('e', machineWith({ currentState: 'new' }))).toBe(false);
+    expect(store.getState()).toBe(before);
+  });
+
+  // The engine sends no event for these, so nothing else marks the scene as changed.
+  describe('edits of sprite animation and tilesets', () => {
+    const animator = { spriteSheetId: 's', currentClip: 'idle', frameIndex: 0, playing: false, speed: 2 } as SpriteAnimatorData;
+    const edits: [string, (s: SpriteSlice) => unknown][] = [
+      ['a sheet', (s) => s.setSpriteSheet('e', sheetNamed('a'))], ['no sheet', (s) => s.removeSpriteSheet('e')],
+      ['the speed', (s) => s.setSpriteAnimator('e', animator)], ['no animator', (s) => s.removeSpriteAnimator('e')],
+      ['a state machine', (s) => s.setAnimationStateMachine('e', machineWith({}))],
+      ['no state machine', (s) => s.removeAnimationStateMachine('e')],
+      ['a parameter', (s) => s.setAnimationParam('hero', 'run', { type: 'bool', value: true })],
+      ['a tileset', (s) => s.setTileset('t', { name: 'Dungeon' } as TilesetData)], ['no tileset', (s) => s.removeTileset('t')],
+      ['the project type', (s) => s.setProjectType('2d')],
+    ];
+    const modified = (engineMode: string, act: (s: SpriteSlice) => unknown) => {
+      const whole = store as unknown as { setState: (s: object) => void; getState: () => { sceneModified: boolean } };
+      whole.setState({ engineMode, sceneModified: false, animationStateMachines: { hero: machineWith({}) } });
+      act(store.getState());
+      return whole.getState().sceneModified;
+    };
+
+    it.each(edits)('mark the scene as changed: %s', (_name, act) => {
+      expect(modified('edit', act)).toBe(true);
+      expect(modified('play', act), 'Stop undoes what a script sets').toBe(false);
+    });
+
+    it('do not when the engine refuses them, or reports what it loaded', () => {
+      mockDispatch.mockReturnValue({ success: false });
+      expect(modified('edit', (s) => s.setSpriteAnimator('e', animator))).toBe(false);
+      expect(modified('edit', (s) => s.applySpriteAnimationFromEngine('e', { sheet: null, animator, machine: null }))).toBe(false);
     });
   });
 });

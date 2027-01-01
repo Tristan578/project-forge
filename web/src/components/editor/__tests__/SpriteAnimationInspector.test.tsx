@@ -57,7 +57,7 @@ const baseStateMachine = {
 
 describe('SpriteAnimationInspector', () => {
   const mockSetSpriteAnimator = vi.fn();
-  const mockSetAnimationStateMachine = vi.fn();
+  const mockSetAnimationParam = vi.fn();
 
   function setupStore({
     primaryId = 'entity-1' as string | null,
@@ -83,7 +83,7 @@ describe('SpriteAnimationInspector', () => {
         spriteAnimators,
         animationStateMachines,
         setSpriteAnimator: mockSetSpriteAnimator,
-        setAnimationStateMachine: mockSetAnimationStateMachine,
+        setAnimationParam: mockSetAnimationParam,
       };
       return typeof selector === 'function' ? selector(state) : state;
     });
@@ -208,7 +208,7 @@ describe('SpriteAnimationInspector', () => {
   it('shows current state in state machine section', () => {
     setupStore({ stateMachine: baseStateMachine });
     render(<SpriteAnimationInspector />);
-    expect(screen.getByText('Current State:')).toBeInTheDocument();
+    expect(screen.getByText('Start State:')).toBeInTheDocument();
     // 'idle' appears multiple times — just confirm it exists somewhere
     expect(screen.getAllByText(/idle/).length).toBeGreaterThan(0);
   });
@@ -223,5 +223,12 @@ describe('SpriteAnimationInspector', () => {
     setupStore({ stateMachine: baseStateMachine });
     render(<SpriteAnimationInspector />);
     expect(screen.getByText('speed')).toBeInTheDocument();
+  });
+
+  it('changes one parameter without sending the whole state machine', () => {
+    setupStore({ stateMachine: baseStateMachine });
+    render(<SpriteAnimationInspector />);
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(mockSetAnimationParam).toHaveBeenCalledWith('entity-1', 'isRunning', { type: 'bool', value: true });
   });
 });

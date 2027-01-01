@@ -13,6 +13,7 @@ import {
   withStatusSidecars,
   MAX_R2_SWEEP_KEYS,
 } from '../storage/r2';
+import { emptyUploadObjects, markBlobsOfProjects, releaseAssetBlobs } from '../projectAssets/store';
 import { resolveOwnedPublishedGameKey } from '../storage/publishedGameStorage';
 import { captureException, captureMessage } from '../monitoring/sentry-server';
 
@@ -323,6 +324,16 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   //     schema.ts, so the next such table cannot be forgotten here.
   statements.push(neonSql`DELETE FROM provider_job_owners WHERE user_id = ${userId}`);
 
+  // 7c. Files stored with projects (#10565). Their rows cascade from projects and users,
+  //     so read what they use first; the objects go after the commit, like the others.
+  const blobs = markBlobsOfProjects(neonSql, neonSql`SELECT id FROM projects WHERE user_id = ${userId}`);
+  statements.push(blobs.lock);
+  statements.push(blobs.mark);
+  const assetBlobsStatement = statements.length;
+  statements.push(neonSql`
+    SELECT blob_id FROM project_assets WHERE project_id IN (SELECT id FROM projects WHERE user_id = ${userId})`);
+  statements.push(neonSql`SELECT id FROM asset_uploads WHERE user_id = ${userId}`);
+
   // 8. Projects (after generation_jobs)
   if (projectIds.length > 0) {
     statements.push(neonSql`DELETE FROM projects WHERE user_id = ${userId}`);
@@ -367,6 +378,8 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   // operator can reconcile them. Marketplace keys use assets/{internalUserUUID}/;
   // publication keys use games/{ClerkID}/{slug}/{revision}/bundle.json.
   // Both object families can have .status.json sidecars under the same prefixes.
+  await releaseAssetBlobs([...new Set((results?.[assetBlobsStatement] ?? []).map((row) => row.blob_id as string))]);
+  await emptyUploadObjects((results?.[assetBlobsStatement + 1] ?? []).map((row) => row.id as string));
   await deleteUserStorageObjects(userId, [...withStatusSidecars(gameKeys), ...storageKeys], assetReadTruncated);
 }
 

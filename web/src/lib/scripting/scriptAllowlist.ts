@@ -84,7 +84,7 @@ export const SCRIPT_ALLOWED_COMMANDS: ReadonlySet<string> = new Set([
   'set_animation_blend_weight', 'set_clip_speed',
   // Sprite animation — JS-SIDE. These are authoring verbs over the
   // `SpriteAnimator` / `AnimationStateMachine` store components, which dispatch
-  // the real `set_sprite_animator` / `set_animation_state_machine` commands.
+  // the real `set_sprite_animator` / `set_animation_param` commands.
   'play_sprite_animation', 'stop_sprite_animation',
   'set_sprite_anim_speed', 'set_sprite_anim_param',
   // Particles

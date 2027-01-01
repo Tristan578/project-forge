@@ -160,7 +160,7 @@ fn route_domain(command: &str) -> u8 {
 
         // --- scene domain ---
         "export_scene" | "load_scene" | "validate_scene" | "new_scene" | "import_gltf"
-        | "load_texture" | "remove_texture" | "place_asset" | "delete_asset"
+        | "load_texture" | "restore_asset" | "remove_texture" | "place_asset" | "delete_asset"
         | "import_audio" | "list_assets" | "set_script" | "remove_script"
         | "get_script" | "list_script_templates" | "apply_script_template"
         | "query_play_state" | "list_scenes" | "create_scene" | "switch_scene"
@@ -212,7 +212,8 @@ fn route_domain(command: &str) -> u8 {
         // two to domain 4, whose arms are inline `Not yet implemented` stubs, so
         // a real handler sat unreachable and every sprite state machine the
         // editor configured was silently discarded (PF-1178).
-        | "set_animation_state_machine" | "remove_animation_state_machine" => 10,
+        | "set_animation_state_machine" | "remove_animation_state_machine"
+        | "set_animation_param" => 10,
 
         // --- edit_mode domain ---
         "enter_edit_mode" | "exit_edit_mode" | "set_selection_mode"

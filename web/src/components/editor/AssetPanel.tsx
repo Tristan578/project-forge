@@ -24,6 +24,11 @@ import {
   textureNeedsTargetMessage,
 } from '@/lib/engine/textureFormatGuard';
 import { defaultTextureSlot } from '@/lib/engine/textureSlot';
+import { importProjectFile } from '@/lib/assets/projectAssets';
+import { textureKindForSlot } from '@/lib/assets/textureKinds';
+import { STILL_STORED_NOTICE, useProjectAssets } from '@/lib/assets/projectAssets';
+import { showInfo } from '@/lib/toast';
+import { ProjectFilesStatus } from './ProjectFilesStatus';
 import { createBatchFailureReporter, type BatchFailureReporter } from '@/lib/assets/batchFailureReporter';
 
 /**
@@ -76,6 +81,7 @@ function formatFileSize(bytes: number): string {
 function AssetCard({ asset }: { asset: AssetMetadata }) {
   const placeAsset = useEditorStore((s) => s.placeAsset);
   const deleteAsset = useEditorStore((s) => s.deleteAsset);
+  const isStored = useProjectAssets((s) => s.stored.has(asset.id));
 
   const icon = asset.kind === 'gltf_model' ? <Box size={20} /> : asset.kind === 'audio' ? <Music size={20} /> : <ImageIcon size={20} />;
   const canPlace = asset.kind === 'gltf_model';
@@ -91,6 +97,7 @@ function AssetCard({ asset }: { asset: AssetMetadata }) {
         onClick={(e) => {
           e.stopPropagation();
           deleteAsset(asset.id);
+          if (isStored) showInfo(STILL_STORED_NOTICE);
         }}
         aria-label={`Delete asset ${asset.name}`}
         title="Delete asset"
@@ -160,6 +167,18 @@ export const AssetPanel = memo(function AssetPanel() {
 
   const assets = Object.values(assetRegistry);
 
+  const importModel = useCallback((file: File, base64: string) => {
+    importProjectFile(file, 'model', (assetId) => assetId
+      ? importGltf(base64, file.name, undefined, assetId)
+      : importGltf(base64, file.name));
+  }, [importGltf]);
+
+  const importTexture = useCallback((file: File, dataUrl: string, entityId: string) => {
+    importProjectFile(file, textureKindForSlot(textureSlot), (assetId) => assetId
+      ? loadTexture(dataUrl, file.name, entityId, textureSlot, assetId)
+      : loadTexture(dataUrl, file.name, entityId, textureSlot));
+  }, [loadTexture, textureSlot]);
+
   const handleGltfImport = useCallback(async (files: FileList | null) => {
     if (!files) return;
     const failures = createBatchFailureReporter();
@@ -174,7 +193,7 @@ export const AssetPanel = memo(function AssetPanel() {
         // A throw from the store action is an import failure, not an
         // unreadable file; caught so the rest of the batch still imports.
         try {
-          importGltf(base64, file.name);
+          importModel(file, base64);
         } catch (error) {
           failures.report(assetImportFailureMessage(file.name, error));
         }
@@ -182,7 +201,7 @@ export const AssetPanel = memo(function AssetPanel() {
     } finally {
       failures.finish();
     }
-  }, [importGltf]);
+  }, [importModel]);
 
   const handleTextureImport = useCallback(async (files: FileList | null) => {
     if (!files) return;
@@ -207,7 +226,7 @@ export const AssetPanel = memo(function AssetPanel() {
         // file; caught so the rest of the batch still loads, and reported
         // through the batch's reporter so it counts against the toast cap.
         try {
-          loadTexture(dataUrl, file.name, primaryId, textureSlot);
+          importTexture(file, dataUrl, primaryId);
         } catch (error) {
           failures.report(textureLoadFailureMessage(file.name, error));
         }
@@ -215,7 +234,7 @@ export const AssetPanel = memo(function AssetPanel() {
     } finally {
       failures.finish();
     }
-  }, [loadTexture, primaryId, textureSlot]);
+  }, [importTexture, primaryId]);
 
   const handleAudioImport = useCallback(async (files: FileList | null) => {
     if (!files) return;
@@ -286,7 +305,7 @@ export const AssetPanel = memo(function AssetPanel() {
           // Outside the read: a throw from the store action is an import
           // failure, not an unreadable file, and is reported as itself.
           try {
-            importGltf(base64, file.name);
+            importModel(file, base64);
           } catch (error) {
             failures.report(assetImportFailureMessage(file.name, error));
           }
@@ -298,7 +317,7 @@ export const AssetPanel = memo(function AssetPanel() {
           const dataUrl = await readOrReport(file, readTextureFile, failures);
           if (dataUrl === null) continue;
           try {
-            loadTexture(dataUrl, file.name, primaryId, textureSlot);
+            importTexture(file, dataUrl, primaryId);
           } catch (error) {
             failures.report(textureLoadFailureMessage(file.name, error));
           }
@@ -317,7 +336,7 @@ export const AssetPanel = memo(function AssetPanel() {
       setImportProgress(null);
       failures.finish();
     }
-  }, [importGltf, loadTexture, importAudio, primaryId, textureSlot]);
+  }, [importModel, importTexture, importAudio, primaryId]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -398,6 +417,7 @@ export const AssetPanel = memo(function AssetPanel() {
             label: 'Assets',
             content: activeTab === 'assets' ? (
               <>
+                <ProjectFilesStatus />
                 <div className="flex items-center justify-end gap-1 border-b border-[var(--sf-border)] p-2">
                   {/* AI Generate dropdown */}
                   <div className="relative" ref={aiDropdownRef}>

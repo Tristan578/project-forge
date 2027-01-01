@@ -59,6 +59,8 @@ const mockNeonSql = Object.assign(
   { transaction: vi.fn().mockResolvedValue(undefined) }
 );
 
+vi.mock('server-only', () => ({}));
+
 vi.mock('@/lib/db/client', () => ({
   getDb: () => ({
     select: mockSelect,

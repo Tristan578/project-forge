@@ -205,6 +205,26 @@ pub struct MaterialData {
     pub attenuation_color: [f32; 3],
 }
 
+impl MaterialData {
+    /// The ids of the textures this material uses.
+    pub fn texture_ids(&self) -> Vec<&str> {
+        [
+            &self.base_color_texture,
+            &self.normal_map_texture,
+            &self.metallic_roughness_texture,
+            &self.emissive_texture,
+            &self.occlusion_texture,
+            &self.depth_map_texture,
+            &self.clearcoat_texture,
+            &self.clearcoat_roughness_texture,
+            &self.clearcoat_normal_texture,
+        ]
+        .into_iter()
+        .filter_map(|id| id.as_deref())
+        .collect()
+    }
+}
+
 /// Alpha blending mode (serializable mirror of Bevy's AlphaMode).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]

@@ -1,0 +1,45 @@
+{
+  "gridSheet": {
+    "asset_id": "hero-sheet",
+    "slice_mode": { "type": "grid", "columns": 4, "rows": 2, "tile_size": [16.0, 24.0], "padding": [1.0, 2.0], "offset": [3.0, 4.0] },
+    "frames": [{ "index": 0, "x": 3.0, "y": 4.0, "width": 16.0, "height": 24.0 }],
+    "clips": {
+      "run": { "name": "run", "frames": [4, 5, 6], "frame_durations": { "type": "uniform", "duration": 0.25 }, "looping": true, "ping_pong": false },
+      "idle": { "name": "idle", "frames": [0, 1], "frame_durations": { "type": "perFrame", "durations": [0.25, 0.5] }, "looping": false, "ping_pong": true }
+    }
+  },
+  "manualSheet": {
+    "asset_id": "boss-sheet",
+    "slice_mode": { "type": "manual", "regions": [{ "index": 0, "x": 1.0, "y": 2.0, "width": 30.0, "height": 40.0 }] },
+    "frames": [],
+    "clips": {}
+  },
+  "animator": { "sprite_sheet_id": "hero", "current_clip": "run", "frame_index": 1, "playing": true, "speed": 1.5 },
+  "stateMachine": {
+    "states": { "standing": "idle", "running": "run" },
+    "transitions": [
+      { "from_state": "standing", "to_state": "running", "condition": { "type": "paramFloat", "name": "speed", "op": "greater", "threshold": 0.5 }, "duration": 0.25 },
+      { "from_state": "running", "to_state": "standing", "condition": { "type": "paramBool", "name": "tired", "value": true }, "duration": 0.0 },
+      { "from_state": "standing", "to_state": "running", "condition": { "type": "paramTrigger", "name": "go" }, "duration": 0.0 },
+      { "from_state": "running", "to_state": "running", "condition": { "type": "always" }, "duration": 0.0 }
+    ],
+    "current_state": "standing",
+    "parameters": {
+      "speed": { "type": "float", "value": 0.5 },
+      "tired": { "type": "bool", "value": false },
+      "go": { "type": "trigger", "value": false }
+    }
+  },
+  "tileset": {
+    "assetId": "dungeon-atlas",
+    "name": "Dungeon",
+    "tileSize": [16, 24],
+    "gridSize": [8, 4],
+    "spacing": 1,
+    "margin": 2,
+    "tiles": [
+      { "tileId": 3, "name": "lava", "collision": true, "animation": { "frameIds": [3, 4], "frameDuration": 0.25 } },
+      { "tileId": 5, "name": null, "collision": false, "animation": null }
+    ]
+  }
+}

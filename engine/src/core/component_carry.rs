@@ -66,6 +66,7 @@ use super::physics_2d::{Physics2dData, Physics2dEnabled, PhysicsJoint2d};
 use super::scripting::ScriptData;
 use super::shader_effects::ShaderEffectData;
 use super::skeletal_animation2d::SkeletalAnimation2d;
+use super::sprite::{AnimationStateMachineData, SpriteAnimatorData, SpriteData, SpriteSheetData};
 use super::skeleton2d::{SkeletonData2d, SkeletonEnabled2d};
 use super::terrain::{TerrainData, TerrainEnabled, TerrainMeshData};
 use super::tilemap::{TilemapData, TilemapEnabled};
@@ -106,7 +107,10 @@ pub struct AuxComponentData {
     pub animation_clip_data: Option<AnimationClipData>,
     pub game_camera_data: Option<GameCameraData>,
     pub active_game_camera: bool,
-    pub sprite_data: Option<super::sprite::SpriteData>,
+    pub sprite_data: Option<SpriteData>,
+    pub sprite_sheet_data: Option<SpriteSheetData>,
+    pub sprite_animator_data: Option<SpriteAnimatorData>,
+    pub animation_state_machine_data: Option<AnimationStateMachineData>,
     pub physics2d_data: Option<Physics2dData>,
     pub physics2d_enabled: bool,
     pub joint2d_data: Option<PhysicsJoint2d>,
@@ -174,6 +178,18 @@ pub const COMBINE_RESULT_EXEMPT: &[(&str, &str)] = &[
         "combine reads Mesh3d only, so a 2D sprite never contributes geometry and \
          can never be the primary source; attaching one to a 3D procedural mesh \
          would add a renderer with nothing to draw",
+    ),
+    (
+        "sprite_sheet_data",
+        "a sheet slices a sprite's texture and the merged mesh has none — see sprite_data",
+    ),
+    (
+        "sprite_animator_data",
+        "follows sprite_sheet_data, which is exempt",
+    ),
+    (
+        "animation_state_machine_data",
+        "picks clips for a sprite animator, which is exempt — see sprite_sheet_data",
     ),
     (
         "physics2d_data",
@@ -286,7 +302,17 @@ pub struct AuxQueries<'w, 's> {
             Option<&'static ActiveGameCamera>,
         ),
     >,
-    pub sprite: Query<'w, 's, (&'static EntityId, Option<&'static super::sprite::SpriteData>)>,
+    pub sprite: Query<
+        'w,
+        's,
+        (
+            &'static EntityId,
+            Option<&'static SpriteData>,
+            Option<&'static SpriteSheetData>,
+            Option<&'static SpriteAnimatorData>,
+            Option<&'static AnimationStateMachineData>,
+        ),
+    >,
     pub physics2d_tilemap_skeleton_lod: Query<
         'w,
         's,
@@ -348,9 +374,12 @@ pub fn build_aux_index(queries: &AuxQueries) -> HashMap<String, AuxComponentData
         entry.active_game_camera = agc.is_some();
     }
 
-    for (eid, sd) in queries.sprite.iter() {
+    for (eid, sd, sheet, animator, machine) in queries.sprite.iter() {
         let entry = index.entry(eid.0.clone()).or_default();
         entry.sprite_data = sd.cloned();
+        entry.sprite_sheet_data = sheet.cloned();
+        entry.sprite_animator_data = animator.cloned();
+        entry.animation_state_machine_data = machine.cloned();
     }
 
     for (eid, p2d, p2de, j2d, tmd, tme, sk, ske, sa, ld) in
@@ -474,6 +503,9 @@ pub fn snapshot_entity(
     snapshot.game_camera_data = aux.game_camera_data.clone();
     snapshot.active_game_camera = aux.active_game_camera;
     snapshot.sprite_data = aux.sprite_data.clone();
+    snapshot.sprite_sheet_data = aux.sprite_sheet_data.clone();
+    snapshot.sprite_animator_data = aux.sprite_animator_data.clone();
+    snapshot.animation_state_machine_data = aux.animation_state_machine_data.clone();
     snapshot.physics2d_data = aux.physics2d_data.clone();
     snapshot.physics2d_enabled = aux.physics2d_enabled;
     snapshot.joint2d_data = aux.joint2d_data.clone();
@@ -554,6 +586,15 @@ pub fn insert_aux_components(
     }
     if let Some(ref sd) = aux.sprite_data {
         entity_commands.insert(sd.clone());
+    }
+    if let Some(ref sheet) = aux.sprite_sheet_data {
+        entity_commands.insert(sheet.clone());
+    }
+    if let Some(ref animator) = aux.sprite_animator_data {
+        entity_commands.insert(animator.clone());
+    }
+    if let Some(ref machine) = aux.animation_state_machine_data {
+        entity_commands.insert(machine.clone());
     }
     if let Some(ref p2d) = aux.physics2d_data {
         entity_commands.insert(p2d.clone());

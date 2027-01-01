@@ -193,7 +193,7 @@ describe('DELETE /api/projects/[id]', () => {
   });
 
   it('should delete project and return 204', async () => {
-    vi.mocked(deleteProject).mockResolvedValue(true as never);
+    vi.mocked(deleteProject).mockResolvedValue('deleted');
 
     const { DELETE } = await import('./route');
     const req = new NextRequest('http://localhost:3000/api/projects/p1', { method: 'DELETE' });
@@ -202,8 +202,40 @@ describe('DELETE /api/projects/[id]', () => {
     expect(res.status).toBe(204);
   });
 
+  it('asks before deleting a project with a public game', async () => {
+    vi.mocked(deleteProject).mockResolvedValue('published');
+    const { DELETE } = await import('./route');
+    const res = await DELETE(
+      new NextRequest('http://localhost:3000/api/projects/p1', { method: 'DELETE' }),
+      { params: Promise.resolve({ id: 'p1' }) },
+    );
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PROJECT_PUBLISHED');
+    expect(deleteProject).toHaveBeenLastCalledWith('user_1', 'p1', { deletePublished: false });
+
+    vi.mocked(deleteProject).mockResolvedValue('deleted');
+    await DELETE(
+      new NextRequest('http://localhost:3000/api/projects/p1?deletePublished=true', { method: 'DELETE' }),
+      { params: Promise.resolve({ id: 'p1' }) },
+    );
+    expect(deleteProject).toHaveBeenLastCalledWith('user_1', 'p1', { deletePublished: true });
+  });
+
+  it('says why a project with a held game stays', async () => {
+    vi.mocked(deleteProject).mockResolvedValue('held');
+    const { DELETE } = await import('./route');
+    const res = await DELETE(
+      new NextRequest('http://localhost:3000/api/projects/p1?deletePublished=true', { method: 'DELETE' }),
+      { params: Promise.resolve({ id: 'p1' }) },
+    );
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe('MODERATION_HOLD');
+    expect(body.error).toContain('support@spawnforge.ai');
+  });
+
   it('should return 404 when project not found', async () => {
-    vi.mocked(deleteProject).mockResolvedValue(false as never);
+    vi.mocked(deleteProject).mockResolvedValue('not_found');
 
     const { DELETE } = await import('./route');
     const req = new NextRequest('http://localhost:3000/api/projects/missing', { method: 'DELETE' });

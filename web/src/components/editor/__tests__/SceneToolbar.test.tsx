@@ -6,6 +6,7 @@ import { render, screen, cleanup, act } from '@/test/utils/componentTestUtils';
 import { SceneToolbar } from '../SceneToolbar';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
+const mockAssetRegistry: Record<string, { id: string; name: string }> = {};
 vi.mock('@/stores/editorStore', () => ({
   getCommandDispatcher: () => null,
   useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
@@ -58,6 +59,7 @@ vi.mock('@/lib/projects/cloudSave', () => ({
 }));
 
 import { useEditorStore } from '@/stores/editorStore';
+import { useProjectAssets } from '@/lib/assets/projectAssets';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { showError, showInfo, showPersistentError } from '@/lib/toast';
 import { EngineDispatchThrewError, ENGINE_THREW_RELOAD_GUIDANCE } from '@/lib/scenes/engineDispatchThrew';
@@ -95,6 +97,8 @@ function mockEditorStore(overrides: Record<string, unknown> = {}) {
     openSceneModified: false,
     setOpenSceneModified: vi.fn(),
     sceneLoadError: null,
+    // A finished cloud save looks for files that are not stored.
+    assetRegistry: {},
     ...overrides,
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -302,6 +306,31 @@ describe('SceneToolbar', () => {
       // 4th arg is the serialized music arrangement (#9854) — null here since
       // this test never seeds one, matching `serialize()`'s "null when empty".
       expect(mockSaveSceneToCloud).toHaveBeenCalledExactlyOnceWith('proj_1', 'S', JSON.stringify(FOLDED_SCENE), null);
+    });
+
+    it.each([
+      ['on', { a: { id: 'a', name: 'hero.glb' } }, 'files_missing', 'Your scene is saved, but one file is not: "hero.glb". It will be missing when you reopen it.'],
+      ['off', { a: { id: 'a', name: 'hero.glb' } }, 'files_missing', null],
+      ['on', {}, 'saved', null],
+      // The list could not be read, so the file may well be stored.
+      ['unknown', { a: { id: 'a', name: 'hero.glb' } }, 'saved', null],
+    ] as const)('does not say "Saved" while a file is not stored (storage %s, %o)', async (storage, registry, status, message) => {
+      Object.assign(mockAssetRegistry, registry);
+      useProjectAssets.setState({ storage, listRead: storage !== 'unknown' });
+      const saveToCloud = vi.fn();
+      const setCloudSaveStatus = vi.fn();
+      const setLastCloudSave = vi.fn();
+      mockEditorStore({ projectId: 'proj_1', assetRegistry: mockAssetRegistry, saveToCloud, setCloudSaveStatus, setLastCloudSave });
+      render(<SceneToolbar />);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+      });
+      emitExport({ json: '{}', name: 'S', requestId: saveToCloud.mock.calls[0][0] as string });
+      await vi.waitFor(() => expect(setCloudSaveStatus.mock.calls).toEqual([['saving'], [status]]));
+      expect(setLastCloudSave).toHaveBeenCalledWith('2026-01-01T00:00:00Z');
+      if (message) expect(showPersistentError).toHaveBeenCalledWith(message, { id: 'files-not-stored' });
+      else expect(showPersistentError).not.toHaveBeenCalled();
+      delete mockAssetRegistry.a;
     });
   });
 

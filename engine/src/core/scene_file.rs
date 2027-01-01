@@ -16,6 +16,7 @@ use super::input::InputMap;
 use super::post_processing::PostProcessingSettings;
 use super::quality::QualitySettings;
 use super::project_type::ProjectType;
+use super::tileset::TilesetData;
 
 /// Maximum serialized scene size accepted by both preflight and load.
 pub const MAX_SCENE_JSON_BYTES: usize = 50 * 1024 * 1024;
@@ -47,6 +48,10 @@ pub struct SceneFile {
     pub input_bindings: InputMap,
     #[serde(default)]
     pub assets: HashMap<String, AssetMetadata>,
+    /// Tilesets by atlas asset id. A file written before this field has none, so
+    /// no format-version bump is needed.
+    #[serde(default)]
+    pub tilesets: HashMap<String, TilesetData>,
     #[serde(default)]
     pub post_processing: PostProcessingSettings,
     /// Global rendering quality profile (MSAA, shadows, post-processing,
@@ -151,6 +156,7 @@ pub fn build_scene_file(
     ambient: &GlobalAmbientLight,
     input_map: &InputMap,
     assets: HashMap<String, AssetMetadata>,
+    tilesets: HashMap<String, TilesetData>,
     post_processing: &PostProcessingSettings,
     quality: &QualitySettings,
     audio_buses: &AudioBusConfig,
@@ -177,6 +183,7 @@ pub fn build_scene_file(
         },
         input_bindings: input_map.clone(),
         assets,
+        tilesets,
         post_processing: post_processing.clone(),
         quality: quality.clone(),
         audio_buses: audio_buses.clone(),
@@ -194,6 +201,7 @@ pub fn parse_scene_file(json: &str) -> Result<SceneFile, String> {
     if json.len() > MAX_SCENE_JSON_BYTES {
         return Err("Scene JSON exceeds the 50 MiB limit".to_string());
     }
+    super::finite::start_load();
     // One typed parse, straight from text. `materialData.attenuationDistance`
     // arrives as `null` for every default material (serde_json writes `null`
     // for `f32::INFINITY`); the field-level deserializer on
@@ -269,6 +277,7 @@ pub(crate) fn test_scene_json() -> String {
         &EnvironmentSettings::default(),
         &GlobalAmbientLight::default(),
         &InputMap::default(),
+        HashMap::new(),
         HashMap::new(),
         &PostProcessingSettings::default(),
         &QualitySettings::default(),
@@ -436,6 +445,7 @@ mod validation_tests {
                 &GlobalAmbientLight::default(),
                 &InputMap::default(),
                 HashMap::new(),
+                HashMap::new(),
                 &PostProcessingSettings::default(),
                 &QualitySettings::default(),
                 &AudioBusConfig::default(),
@@ -576,6 +586,7 @@ mod validation_tests {
                 &GlobalAmbientLight::default(),
                 &InputMap::default(),
                 HashMap::new(),
+                HashMap::new(),
                 &PostProcessingSettings::default(),
                 &QualitySettings::default(),
                 &AudioBusConfig::default(),
@@ -697,6 +708,7 @@ mod validation_tests {
                 &GlobalAmbientLight::default(),
                 &InputMap::default(),
                 HashMap::new(),
+                HashMap::new(),
                 &PostProcessingSettings::default(),
                 &QualitySettings::default(),
                 &AudioBusConfig::default(),
@@ -789,6 +801,7 @@ mod animation_round_trip_tests {
             &EnvironmentSettings::default(),
             &GlobalAmbientLight::default(),
             &InputMap::default(),
+            HashMap::new(),
             HashMap::new(),
             &PostProcessingSettings::default(),
             &QualitySettings::default(),
@@ -924,6 +937,7 @@ mod project_type_persistence_tests {
             &EnvironmentSettings::default(),
             &GlobalAmbientLight::default(),
             &InputMap::default(),
+            HashMap::new(),
             HashMap::new(),
             &PostProcessingSettings::default(),
             &QualitySettings::default(),
@@ -1214,6 +1228,19 @@ mod project_type_persistence_tests {
         assert_eq!(count_executable(body, "ProjectType::default()"), 0);
         assert_eq!(count_executable(body, "ProjectType::ThreeD"), 0);
         assert_eq!(count_executable(body, "ProjectType::TwoD"), 0);
+    }
+
+    #[test]
+    fn the_scene_load_and_export_use_the_live_tilesets() {
+        let export = fn_body(BRIDGE_SCENE_IO, "bridge/scene_io.rs", "apply_scene_export");
+        assert_eq!(count_executable(export, "Res<TilesetRegistry>"), 1, "{export}");
+        let args = export.split("scene_file::build_scene_file(").nth(1).expect("the export builds a scene file");
+        assert_eq!(count_executable(args.split(");").next().unwrap(), "tilesets.0.clone(),"), 1, "{args}");
+
+        let load = fn_body(BRIDGE_SCENE_IO, "bridge/scene_io.rs", "apply_scene_load");
+        let written: Vec<&str> =
+            executable_lines(load).filter(|line| line.contains("*tilesets =")).collect();
+        assert_eq!(written, vec!["*tilesets = TilesetRegistry::from_scene(scene_file.tilesets);"]);
     }
 
     #[test]

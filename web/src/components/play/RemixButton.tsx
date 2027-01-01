@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import { GitFork, Loader2 } from 'lucide-react';
 import { signInHrefReturningToPlay } from '@/lib/navigation/authRoutes';
+import { leavePlay } from './LeavePlay';
 
 interface RemixButtonProps {
   userId: string;
@@ -12,7 +12,6 @@ interface RemixButtonProps {
 }
 
 export function RemixButton({ userId, slug, isAuthenticated }: RemixButtonProps) {
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,12 +36,12 @@ export function RemixButton({ userId, slug, isAuthenticated }: RemixButtonProps)
       const quarantineQuery = data.quarantinedScripts > 0
         ? `?quarantinedScripts=${encodeURIComponent(data.quarantinedScripts)}`
         : '';
-      router.push(`/editor/${encodeURIComponent(data.projectId)}${quarantineQuery}`);
+      leavePlay(`/editor/${encodeURIComponent(data.projectId)}${quarantineQuery}`);
     } catch {
       setError('Network error');
       setLoading(false);
     }
-  }, [userId, slug, router]);
+  }, [userId, slug]);
 
   if (!isAuthenticated) {
     return (
