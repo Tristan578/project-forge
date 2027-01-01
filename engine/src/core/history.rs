@@ -368,11 +368,14 @@ pub enum UndoableAction {
         new_script: Option<ScriptData>,
     },
 
-    /// Audio configuration changed
+    /// Audio configuration changed. The marker is independent of the data:
+    /// an imported/restored object can have configured audio that is disabled.
     AudioChange {
         entity_id: String,
         old_audio: Option<AudioData>,
         new_audio: Option<AudioData>,
+        old_enabled: bool,
+        new_enabled: bool,
     },
 
     /// Reverb zone configuration changed
@@ -392,10 +395,16 @@ pub enum UndoableAction {
     },
 
     /// Particle configuration changed
+    ///
+    /// The flags say whether the effect played (`ParticleEnabled`) before and after. Undo
+    /// and redo use them only when they differ: starting and stopping an effect is no
+    /// step, so otherwise it stays as it is now (#10841).
     ParticleChange {
         entity_id: String,
         old_particle: Option<ParticleData>,
         new_particle: Option<ParticleData>,
+        old_enabled: bool,
+        new_enabled: bool,
     },
 
     /// Shader effect configuration changed

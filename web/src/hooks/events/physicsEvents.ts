@@ -30,32 +30,21 @@ const OCCLUSION_RAYCAST_PREFIX = 'audio_occlusion:';
  * SELECTION_CHANGED through `createSelectionBatcher`, which coalesces via
  * `queueMicrotask`, while PHYSICS_CHANGED is handled synchronously in the same
  * tick. On a viewport pick the store therefore still reports the PREVIOUS
- * primary when the newly-selected entity's physics arrives. A mismatch is
- * re-checked on a microtask of our own — queued after the batcher's, so the
- * selection has landed by then — instead of being dropped outright.
+ * primary when the newly-selected entity's physics arrives. The synchronous
+ * description boundary names the newly selected object first; only reports
+ * for that current description may be deferred until the batcher lands.
  *
- * No selection is NOT a safe case, and is handled by the same deferral. Writing
+ * No described selection is NOT a safe case. Writing
  * the payload straight through when `primaryId` is null looks harmless — nothing
  * renders it right now — but it survives in the store, so the next entity the
  * user selects inherits a foreign 13-field body as its inspector state and the
  * first slider move writes that body onto it. That is the same corruption the
- * mismatch branch exists to prevent, just deferred until selection. The only
- * case the deferral discards is "no entity is ever selected", where
- * `primaryPhysics` has no reader at all.
+ * mismatch branch exists to prevent, just deferred until selection. Reports
+ * received before the matching description must be discarded, not replayed.
  */
 function applyPrimaryPhysics(entityId: string, physData: PhysicsData, enabled: boolean): void {
-  const primaryId = useEditorStore.getState().primaryId;
-
-  if (primaryId === entityId) {
+  applyWhenPrimary(entityId, () => {
     useEditorStore.getState().setPrimaryPhysics(physData, enabled);
-    return;
-  }
-
-  queueMicrotask(() => {
-    const state = useEditorStore.getState();
-    if (state.primaryId === entityId) {
-      state.setPrimaryPhysics(physData, enabled);
-    }
   });
 }
 
