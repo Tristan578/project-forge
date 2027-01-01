@@ -128,6 +128,27 @@ describe('POST /api/tokens/purchase', () => {
     expect(JSON.stringify(body.details)).toContain('package');
   });
 
+  it.each([
+    [undefined, 200, ''],
+    ['0b9f3c1e-6a55-4d0b-9d7e-0f2f7c1a2b3c', 200, '/editor/0b9f3c1e-6a55-4d0b-9d7e-0f2f7c1a2b3c'],
+    // Nothing that a caller writes gets into the address but the id of a project.
+    ['../../evil?x=1', 422, null],
+  ])('comes back to the project whose plan waits (#10270): %s', async (projectId, status, path) => {
+    process.env.NEXT_PUBLIC_APP_URL = 'https://app.test';
+    const { POST } = await import('./route');
+    const res = await POST(new NextRequest('http://localhost:3000/api/tokens/purchase', {
+      method: 'POST', body: JSON.stringify({ package: 'spark', projectId }),
+    }));
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    expect(res.status).toBe(status);
+    if (path === null) expect(mockCreateCheckoutSession).not.toHaveBeenCalled();
+    else {
+      expect(mockCreateCheckoutSession).toHaveBeenCalledWith(expect.objectContaining({
+        success_url: `https://app.test${path}?purchase=success`, cancel_url: `https://app.test${path}?purchase=cancelled`,
+      }));
+    }
+  });
+
   it('returns checkoutUrl on successful Stripe checkout session creation', async () => {
     const { POST } = await import('./route');
     const req = new NextRequest('http://localhost:3000/api/tokens/purchase', {

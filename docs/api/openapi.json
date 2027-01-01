@@ -898,6 +898,11 @@
                   "package": {
                     "type": "string",
                     "enum": ["spark", "blaze", "inferno"]
+                  },
+                  "projectId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The project to come back to after the checkout"
                   }
                 }
               }

@@ -16,8 +16,8 @@
  * and never crediting a build that then succeeded. This module store survives
  * both, because the JS module does, and it is deliberately NOT persisted: a
  * full page load drops the orchestrator run with it, so the attempt is over.
- * That includes completing a purchase, which goes through Stripe and returns
- * to the site root; keeping a plan across checkout is #10270.
+ * A purchase keeps the plan (`keepPlanForCheckout`), but not this: only paid
+ * plans can buy tokens, and their buyers are seldom on their first run.
  */
 import { create } from 'zustand';
 

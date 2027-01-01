@@ -164,7 +164,8 @@ export interface OrchestratorSlice {
    *
    * A plan belongs to the project that it was made for. It waits there, and a design that is
    * still being made goes on for it. A build cannot go on, because it needs its scene in the
-   * engine: it is stopped, and its plan waits to be built again. All of it is gone with the tab.
+   * engine: it is stopped, and its plan waits to be built again. All of it is gone with the tab, and
+   * with a reload, but for a plan that waits for its owner to buy tokens (`keepPlanForCheckout`).
    */
   openOrchestratorProject: (projectId: string | null) => void;
 }
@@ -277,6 +278,41 @@ export function _forgetProjectPlans(): void {
   _waiting.clear();
   _design = null;
   _build = null;
+}
+
+/** Where a plan waits while its owner pays at Stripe, which ends this page (#10270). */
+const CHECKOUT_PLAN_KEY = 'forge-plan-at-checkout';
+
+/**
+ * Call it before this page is left for the checkout. The plan that waits in the project left last
+ * is there again when that project is opened after it.
+ * @returns That project, or `null` when no plan waits or it cannot be kept.
+ */
+export function keepPlanForCheckout(): string | null {
+  const waiting = [..._waiting].findLast(([id, { state }]) => id !== null && state.orchestratorStatus === 'awaiting_approval');
+  if (!waiting) return null;
+  const [projectId, { state }] = waiting;
+  try {
+    sessionStorage.setItem(CHECKOUT_PLAN_KEY, JSON.stringify({ projectId, state }));
+  } catch {
+    return null;
+  }
+  return projectId;
+}
+
+/** Take back what `keepPlanForCheckout` kept for this project. */
+function takePlanFromCheckout(projectId: string | null): Waiting | undefined {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(CHECKOUT_PLAN_KEY) ?? 'null') as { projectId: string; state: RunState } | null;
+    if (!kept || kept.projectId !== projectId) return undefined;
+    sessionStorage.removeItem(CHECKOUT_PLAN_KEY);
+    const { state } = kept;
+    // Both speak of the balance before the purchase. The server looks at it again when the game is built.
+    const tokenEstimate = state.tokenEstimate && { ...state.tokenEstimate, sufficientBalance: true };
+    return { state: { ...state, orchestratorError: null, tokenEstimate }, design: null, abort: null };
+  } catch {
+    return undefined;
+  }
 }
 
 /** The plan of a build that was stopped because its project was closed. */
@@ -698,7 +734,8 @@ export const createOrchestratorSlice: StateCreator<
       if (_design) _design.away = state;
       _waiting.set(_openProject, { state, design: _design, abort: _abortController });
     }
-    const waiting = _waiting.get(projectId);
+    const kept = takePlanFromCheckout(projectId);
+    const waiting = _waiting.get(projectId) ?? kept;
     _waiting.delete(projectId);
     if (waiting?.design) waiting.design.away = null;
     _design = waiting?.design ?? null;

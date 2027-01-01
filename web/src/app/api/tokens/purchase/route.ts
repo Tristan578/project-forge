@@ -12,6 +12,8 @@ import { sanctionsPurchaseBlock } from '@/lib/security/sanctionsGeoBlock';
 
 const purchaseSchema = z.object({
   package: z.enum(['spark', 'blaze', 'inferno']),
+  /** The project whose game plan waits for these tokens. The buyer comes back to it (#10270). */
+  projectId: z.uuid().optional(),
 });
 
 const PACKAGE_PRICE_IDS: Record<string, string | undefined> = {
@@ -39,12 +41,14 @@ async function POST_impl(req: NextRequest) {
   const tierCheck = assertTier(mid.authContext!.user, ['hobbyist', 'creator', 'pro']);
   if (tierCheck) return tierCheck;
 
-  const { package: pkg } = mid.body as z.infer<typeof purchaseSchema>;
+  const { package: pkg, projectId } = mid.body as z.infer<typeof purchaseSchema>;
 
   const priceId = PACKAGE_PRICE_IDS[pkg];
   if (!priceId) {
     return internalError('Stripe price not configured for this package');
   }
+
+  const backTo = `${process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'}${projectId ? `/editor/${projectId}` : ''}`;
 
   try {
     const user = mid.authContext!.user;
@@ -80,8 +84,8 @@ async function POST_impl(req: NextRequest) {
           package: pkg,
         },
       },
-      success_url: `${process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'}?purchase=success`,
-      cancel_url: `${process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'}?purchase=cancelled`,
+      success_url: `${backTo}?purchase=success`,
+      cancel_url: `${backTo}?purchase=cancelled`,
     });
 
     return NextResponse.json({ checkoutUrl: session.url });
