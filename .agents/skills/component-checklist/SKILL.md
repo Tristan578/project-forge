@@ -35,8 +35,17 @@ When adding a **new ECS component**, update these domain-scoped files:
 11. `web/src/hooks/events/<domain>Events.ts` — Event handler(s). Any handler that
     writes a `primary*` store field must go through `applyWhenPrimary(entityId, ...)`
     (`hooks/events/primaryGate.ts`) — the resync drain emits for non-selected
-    entities too, and the gate's microtask deferral is what keeps a same-tick
-    `SELECTION_CHANGED` from being read as the previous selection
+    entities too. The gate admits a report only after its matching synchronous
+    description boundary, and queues by description revision when the viewport's
+    batched selection still has to catch up. A newer description, even of the
+    same ID, invalidates the old queue.
+    A field about the selected object also goes into
+    `web/src/stores/slices/selectedObject.ts`, which resets it or seeds it from
+    per-entity records for every new description,
+    and its engine report on selection listens to `SelectionReported`, not
+    `SelectionChangedEvent`. The Inspector and assistant must not present or edit
+    primary fields for an optimistic selection until that description belongs to it.
+    Without these boundaries, an object shows the values of the one before (#10665).
 12. `web/src/lib/chat/handlers/<domain>Handlers.ts` — Tool call handler(s) (registered in `executor.ts` handler registry)
 13. `web/src/components/editor/<Inspector>.tsx` — Inspector panel
 

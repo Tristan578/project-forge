@@ -50,7 +50,7 @@ export function setScriptDispatcher(dispatcher: (command: string, payload: unkno
  * neighbour's state without taking a dependency on its whole interface.
  */
 export const createScriptSlice: StateCreator<
-  ScriptSlice & { primaryId: string | null },
+  ScriptSlice & { primaryId: string | null; describedId: string | null },
   [],
   [],
   ScriptSlice
@@ -94,7 +94,7 @@ export const createScriptSlice: StateCreator<
    * appear in the inspector — the very bug the paragraph above says was fixed.
    */
   setEntityScript: (entityId, script) => set(state => {
-    const isSelected = state.primaryId === entityId;
+    const isSelected = state.primaryId === entityId && state.describedId === entityId;
     if (script === null) {
       const { [entityId]: _removed, ...rest } = state.allScripts;
       return isSelected ? { allScripts: rest, primaryScript: null } : { allScripts: rest };
