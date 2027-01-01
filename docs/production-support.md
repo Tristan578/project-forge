@@ -515,10 +515,12 @@ routes bind each new job id to its creator before the response. Migration
 0015 backfilled the jobs already in flight when this shipped (pending,
 processing or downloading, under 24 hours old, from their `generation_jobs`
 rows), except an id that more than one account had claimed, which stays
-unbound. So a job whose bind write failed, an ambiguous id, or a job older
-than 24 hours at deploy gets the terminal 404 and the user is refunded. A user
-reporting "We lost track of this generation" is that case; generating again is
-the fix. The resolver, likewise, skips its tier and balance checks for a
+unbound. Two more kinds stayed unbound: pixel-art jobs, which have no
+`generation_jobs` row, and jobs created after the migration ran and before the
+new code was live. So a job whose bind write failed, an ambiguous id, a job older
+than 24 hours at deploy, or one of those two gets the terminal 404 and the user
+is refunded. A user reporting "We lost track of this generation" is that case;
+generating again is the fix. The resolver, likewise, skips its tier and balance checks for a
 zero-cost `STATUS_CHECK_OPERATION` call (the pollers and the QStash
 `generation-complete` callback). The polled job was paid for when it was
 created, and one generation can spend the whole grant (a tileset costs 50), so

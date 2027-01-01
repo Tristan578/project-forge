@@ -993,6 +993,11 @@ function moduleInputProblems(b: Bound): string[] {
     // module exactly as an import does, and a self-import reads it back.
     const isImport = ts.isImportDeclaration(statement);
     if (!isImport && !ts.isExportDeclaration(statement)) continue;
+    // `with { turbopackLoader: '...' }` runs the module through a loader that the
+    // route names, so the specifier no longer says what is loaded.
+    if (statement.attributes) {
+      problems.push(`${lineOf(sf, statement)}: import attributes (they can name a loader that replaces the module)`);
+    }
     const { moduleSpecifier } = statement;
     if (!moduleSpecifier || !ts.isStringLiteral(moduleSpecifier)) continue;
     if (isImport ? statement.importClause?.isTypeOnly : statement.isTypeOnly) continue;
@@ -1050,7 +1055,8 @@ function moduleInputProblems(b: Bound): string[] {
  *   `import.meta.webpackContext(...)` loads a module by name);
  * - a value `export { x }` with no module specifier names a binding this
  *   file creates at run time (otherwise it exports the global, which a
- *   self-import could read back);
+ *   self-import could read back), or only an interface, a type alias or a
+ *   type-only import, which the emitter elides;
  * - every decorator is reported outright: the compiler evaluates it outside
  *   the scope the checker resolves its names in;
  * - `arguments` outside every non-arrow function (the module wrapper's list,
@@ -1120,9 +1126,9 @@ function isTypePosition(n: ts.Node): boolean {
  * a bare `x` read from a sibling block of the same merged namespace, which
  * the checker resolves to that member, still reads the real global (SWC does
  * not rewrite it). No route declares a namespace, so this costs nothing.
- * Nor does a const enum (SWC, the emitter Next uses, drops it), or
- * `import x = N.T` (tsc elides it when `N.T` is a type; SWC emits
- * `const x = N.T`; either way it is never relied on as a binding). Each of
+ * Nor does a const enum (tsc drops it; SWC, the emitter Next uses, emits it)
+ * or `import x = N.T` (tsc elides it when `N.T` is a type; SWC emits
+ * `const x = N.T`): neither is relied on as a binding. Each of
  * those is at worst a false positive, as is `export default <local type
  * name>`, which both emitters drop.
  */
@@ -1198,12 +1204,15 @@ function globalInputProblems(b: Bound): string[] {
         if (el.isTypeOnly) continue;
         const local = el.propertyName ?? el.name;
         const target = checker.getExportSpecifierLocalTargetSymbol(el);
-        // A name that is only a type (an interface, a type alias) is elided
-        // by the emitter, so the export reads nothing at run time.
-        if (target && (target.flags & (ts.SymbolFlags.Value | ts.SymbolFlags.Alias)) === 0) continue;
+        // SWC elides a name that is only an interface, a type alias or a
+        // type-only import, so the export reads nothing at run time. Every other
+        // kind counts, whatever the checker calls it: of a namespace that holds
+        // only `import X = Y`, SWC keeps the export and drops the binding.
+        if (target?.declarations?.length && target.declarations.every((d) => ts.isInterfaceDeclaration(d)
+          || ts.isTypeAliasDeclaration(d) || ts.isTypeOnlyImportDeclaration(d))) continue;
         if (!declaredHere(target, local)) {
           problems.push(`${lineOf(sf, el)}: exports '${local.text}', `
-            + (declaredInFile(target) ? 'whose only declarations in this file emit no run-time binding' : 'which this file does not declare')
+            + (declaredInFile(target) ? 'whose only declarations in this file are not known to emit a run-time binding' : 'which this file does not declare')
             + ' (so the export is the global, which a self-import could read back)');
         }
       }
@@ -1274,7 +1283,7 @@ function globalInputProblems(b: Bound): string[] {
             && allowed.includes(p.name.text) && ts.isCallExpression(p.parent) && p.parent.expression === p);
         if (!ok) {
           problems.push(`${lineOf(sf, n)}: reads the global '${n.text}'${allowed ? ' in a way not allowed' : ''} `
-            + (declaredInFile(symbol) ? '(its only declarations in this file emit no run-time binding) ' : '')
+            + (declaredInFile(symbol) ? '(its only declarations in this file are not known to emit a run-time binding) ' : '')
             + '(a global can fetch a module or the request at run time; see ALLOWED_GLOBALS)');
         }
       }
@@ -1999,6 +2008,10 @@ describe('job-id ownership coverage (#10262)', () => {
         ['createRequire, aliased', feed("const nh = cr(import.meta.url)('next/headers');", "(await nh.headers()).get('x-poll-id')",
           "import { createRequire as cr } from 'node:module';\n"), IMPORT_RULE('node:module')],
         ['import =', feed('', "(await nh.headers()).get('x-poll-id')", "import nh = require('next/headers');\n"), /an import-equals require/],
+        // An allowed module, loaded through a loader that the route names.
+        ...(["import * as nh from 'next/server' with { turbopackLoader: './evil' };\n",
+          "import * as nh from './other';\nexport * from 'next/server' with { turbopackLoader: './evil' };\n"].map((lines, i): [string, string, RegExp] => [
+          `${i ? 'export' : 'import'} attributes`, feed('', "(await (nh as any).headers()).get('x-poll-id')", lines), /: import attributes \(they can name a loader/])),
         // A re-export loads the module too, and a self-import reads it back.
         // The same source carries both, pinned to each rule separately.
         ...(['export { headers as hh } from', 'export * from', 'export * as nh from'] as const).flatMap((spelling): Array<[string, string, RegExp]> => {
@@ -2073,10 +2086,16 @@ describe('job-id ownership coverage (#10262)', () => {
         // import is the module rule's, the export is this rule's.
         ['a local export of a global, read back', "export { process as hostProcess };\nimport { hostProcess } from './route';\n"
           + feed(`const nh = (hostProcess as any)${FETCH};`), /exports 'process', which this file does not declare \(so the export is the global/, true],
-        // A name declared here only by a kind that emits no binding: the
-        // message says so rather than calling it undeclared.
+        // A name declared here only by a kind that is not relied on as a
+        // binding: the message says so rather than calling it undeclared.
         ['an export of a name with no run-time binding', "const enum process { A = 1 }\nexport { process as hp };\nimport { hp } from './route';\n"
-          + feed(`const nh = (hp as any)${FETCH};`), /exports 'process', whose only declarations in this file emit no run-time binding/, true],
+          + feed(`const nh = (hp as any)${FETCH};`), /exports 'process', whose only declarations in this file are not known to emit a run-time binding/, true],
+        // The checker calls a namespace that holds only `import X = Y` a type;
+        // SWC drops it and keeps the export. Merged with a type-only import, too.
+        ...(['', "import type { NextRequest as process } from 'next/server';\n"].map((typeOnly): [string, string, RegExp, boolean] => [
+          `an export of an alias-only namespace${typeOnly && ' merged with a type-only import'}`,
+          `${typeOnly}namespace process { import JSON = Math; }\nexport { process as hp };\nimport { hp } from './route';\n`
+            + feed(`const nh = (hp as any)${FETCH};`), /exports 'process', whose only declarations in this file are not known to emit/, true])),
         ['a default export of a global, read back', "export { globalThis as default };\nimport hg from './route';\n"
           + feed(`const nh = (hg as any).process${FETCH};`), /exports 'globalThis', which this file does not declare \(so the export is the global/, true],
         // Any decorator, even one that reads nothing, is reported on its own.
@@ -2110,7 +2129,7 @@ describe('job-id ownership coverage (#10262)', () => {
         ] as const).map(([name, prelude, global, read]): [string, string, RegExp[]] => [
           name,
           mutate(feed(read), HANDLER_OPEN, `${prelude}\n$1`),
-          [/: an ambient declaration statement/, new RegExp(`reads the global '${global}' \\(its only declarations in this file emit no run-time binding\\)`)],
+          [/: an ambient declaration statement/, new RegExp(`reads the global '${global}' \\(its only declarations in this file are not known to emit a run-time binding\\)`)],
         ]),
         // A TYPE-ONLY import, or a function signature with no body, binds
         // nothing at run time either; there is no `declare` here, so these are
@@ -2163,7 +2182,7 @@ describe('job-id ownership coverage (#10262)', () => {
         ] as const).map(([name, prelude, global, read]): [string, string, RegExp] => [
           name,
           mutate(feed(read), HANDLER_OPEN, `${prelude}\n$1`),
-          new RegExp(`reads the global '${global}' \\(its only declarations in this file emit no run-time binding\\)`),
+          new RegExp(`reads the global '${global}' \\(its only declarations in this file are not known to emit a run-time binding\\)`),
         ]),
         // An INSTANTIATION EXPRESSION reads its expression at run time; only
         // the type arguments are erased.
@@ -2204,6 +2223,12 @@ describe('job-id ownership coverage (#10262)', () => {
         expect(report, `${r.rel} @jsx ${factory}`).toMatch(/: a JSX pragma '@jsx'/);
         expect(report, `${r.rel} @jsx ${factory}`).toMatch(/: a JSX pragma '@jsxRuntime'/);
       }
+      // The other markup nodes and pragmas, each the only one of its kind here.
+      for (const [pragma, markup] of [['@jsx', '<module></module>'], ['@jsxFrag', '<></>'], ['@jsxImportSource', '<module />']]) {
+        const report = analyseStatusRoute(`/** ${pragma} process */\n${feed(`const nh: any = ${markup};`)}`, tsxFile).foreignInputs;
+        expect(report.filter((p) => p.includes(': JSX markup (')), `${r.rel} ${markup}`).toHaveLength(1);
+        expect(report.filter((p) => p.includes(`: a JSX pragma '${pragma}'`)), `${r.rel} ${pragma}`).toHaveLength(1);
+      }
     }
     // ...and the allowed uses stay clean: new URL, Object.values, JSON, a
     // literal index, a literal computed key, import.meta.url, and a
@@ -2214,10 +2239,13 @@ describe('job-id ownership coverage (#10262)', () => {
       "$&\n$1const shape: typeof globalThis | undefined = undefined;\n$1void [Object.values({ a: 1 })[0], JSON.stringify(shape), Number('1')];"
       + "\n$1const { ['a']: lit } = { ['a']: import.meta.url };\n$1void lit;");
     expect(analyseStatusRoute(allowed, model!.file).foreignInputs).toEqual([]);
-    // ...and a REAL local binding of a global's name stays clean: one spelling
-    // per allowlist entry of emitsRuntimeBinding that the route sources do not
-    // already exercise, so dropping any entry turns its own case red. The
-    // binding sits above the handler and the read is inside it.
+    // ...and so do the forms below, each written above the handler and read
+    // inside it where there is something to read. First a REAL local binding of
+    // a global's name: one spelling per allowlist entry of emitsRuntimeBinding
+    // that the route sources do not already exercise, so dropping any entry
+    // turns its own case red. Then exports that emit nothing, re-exports and
+    // imports of app source, exports of real bindings, and `arguments` that is
+    // a function's own.
     const locals: Array<[string, string, string]> = [
       ['a class', 'class process {}', 'void process;'],
       ['a class expression', 'const box = class process { static p = process; };', 'void box;'],
@@ -2245,6 +2273,8 @@ describe('job-id ownership coverage (#10262)', () => {
       ['an inline type-only export of a global value', 'export { type process as GapTQ };', 'void 0;'],
       // A value export of a type-only name: the emitter elides it.
       ['an export of a local interface', 'interface GapIFace { a: number }\nexport { GapIFace };', 'void 0;'],
+      ['an export of a local type alias', 'type GapAlias = number;\nexport { GapAlias };', 'void 0;'],
+      ['an export of a type-only import', "import type { NextRequest as GapReq } from 'next/server';\nexport { GapReq };", 'void 0;'],
       // Re-exports of APP SOURCE pass the module whitelist, in every form.
       ['a named re-export of app source', "export { verifyProviderJobOwner as gapVpo } from '@/lib/generate/jobOwnership';", 'void 0;'],
       ['a star re-export of app source', "export * from '@/lib/generate/jobOwnership';", 'void 0;'],
