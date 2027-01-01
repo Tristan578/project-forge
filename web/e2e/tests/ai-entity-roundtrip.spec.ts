@@ -1,3 +1,4 @@
+import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
 import {
   E2E_TIMEOUT_ELEMENT_MS,
@@ -85,7 +86,9 @@ test.describe('AI → Entity Round-trip: Store Pipeline @ui @dev', () => {
   // -------------------------------------------------------------------------
   // 2. Inject update_material tool call → primaryMaterial updates in store
   // -------------------------------------------------------------------------
-  test('calling updateMaterial on store entity reflects in primaryMaterial', async ({ page, editor }) => {
+  test('calling updateMaterial on store entity reflects in primaryMaterial [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
 
     const entityId = 'ai-roundtrip-mat-1';
@@ -105,6 +108,15 @@ test.describe('AI → Entity Round-trip: Store Pipeline @ui @dev', () => {
       }
     `);
 
+    // The Inspector's values belong to the selected and described object. The
+    // engine is substituted here, so supply its description boundary explicitly.
+    const selected = await injectStore(page, '__EDITOR_STORE', `
+      const state = window.__EDITOR_STORE.getState();
+      state.selectEntity('${entityId}', 'replace');
+      state.describeObject('${entityId}');
+    `);
+    expect(selected).toBe(true);
+
     // Now inject a material update (mirrors what the AI chat handler does)
     const injected = await injectStore(page, '__EDITOR_STORE', `
       const store = window.__EDITOR_STORE;
@@ -123,10 +135,8 @@ test.describe('AI → Entity Round-trip: Store Pipeline @ui @dev', () => {
         });
       }
     `);
+    expect(injected, 'material update requires the UI hooks build').toBe(true);
 
-    if (!injected) { test.skip(true, 'Store not available'); return; }
-
-    // primaryMaterial is the last-written material (single slot in the slice)
     const primaryMaterial = await readStore<{ baseColor: number[]; roughness: number; metallic: number } | null>(
       page,
       '__EDITOR_STORE',
@@ -140,6 +150,28 @@ test.describe('AI → Entity Round-trip: Store Pipeline @ui @dev', () => {
       expect(primaryMaterial.roughness).toBeCloseTo(0.3);
       expect(primaryMaterial.metallic).toBeCloseTo(0.7);
     }
+  });
+
+  test('calling updateMaterial for an object that is not selected leaves primaryMaterial alone [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
+    await editor.waitForEditorStore();
+    const material = await page.evaluate(() => {
+      const store = window.__EDITOR_STORE as typeof useEditorStore;
+      const { addNode, selectEntity, describeObject, updateMaterial } = store.getState();
+      for (const [entityId, name] of [['mat-selected', 'Selected'], ['mat-other', 'Other']]) {
+        addNode({ entityId, name, parentId: null, visible: true, children: [], components: ['Mesh3d', 'MeshMaterial3d'] });
+      }
+      selectEntity('mat-selected', 'replace');
+      describeObject('mat-selected');
+      updateMaterial('mat-selected', { baseColor: [0.9, 0.1, 0.2, 1], metallic: 0.3 } as Parameters<typeof updateMaterial>[1]);
+      const before = store.getState().primaryMaterial;
+      updateMaterial('mat-other', { baseColor: [0.2, 0.6, 1, 1] } as Parameters<typeof updateMaterial>[1]);
+      return { before, after: store.getState().primaryMaterial };
+    });
+    expect(material.before).not.toBeNull();
+    expect(material.before?.baseColor).toEqual([0.9, 0.1, 0.2, 1]);
+    expect(material.after).toEqual(material.before);
   });
 
   // -------------------------------------------------------------------------

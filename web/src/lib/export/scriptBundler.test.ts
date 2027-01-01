@@ -174,6 +174,27 @@ describe('scriptBundler', () => {
       expect(result.code).toContain('pendingCommands.splice(0)');
     });
 
+    it('confirms the legacy standalone rotation units without changing export behavior', () => {
+      const result = bundleScripts({
+        entity1: { source: 'function onStart() { forge.setRotation("entity1", 0, Math.PI / 4, 0); forge.rotate("entity1", 0, 0.25, 0); }', enabled: true, template: null },
+      });
+      const exportedWindow: {
+        __forgeTransforms: Record<string, { position: number[]; rotation: number[]; scale: number[] }>;
+        __forgeScriptStart?: () => void;
+        __forgeFlushCommands?: () => unknown[];
+      } = {
+        __forgeTransforms: { entity1: { position: [0, 0, 0], rotation: [0, 0.5, 0], scale: [1, 1, 1] } },
+      };
+      // Execute only this local, synthetic bundle to prove what the shipping
+      // standalone shim queues. This is not an actual engine/exported game test.
+      new Function('window', result.code)(exportedWindow);
+      exportedWindow.__forgeScriptStart?.();
+      expect(exportedWindow.__forgeFlushCommands?.()).toEqual([
+        { cmd: 'update_transform', entityId: 'entity1', rotation: [0, Math.PI / 4, 0] },
+        { cmd: 'update_transform', entityId: 'entity1', rotation: [0, 0.75, 0] },
+      ]);
+    });
+
     it('includes error handling in lifecycle methods', () => {
       const scripts: Record<string, ScriptData> = {
         entity1: {

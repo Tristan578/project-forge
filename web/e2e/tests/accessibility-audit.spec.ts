@@ -143,7 +143,7 @@ test.describe('Accessibility Audit — Hierarchy & Inspector @ui @dev', () => {
     await editor.waitForEditorStore();
     await page.evaluate(() => {
       const store = (window as Window & {
-        __EDITOR_STORE?: Pick<typeof useEditorStore, 'setState'>;
+        __EDITOR_STORE?: Pick<typeof useEditorStore, 'setState' | 'getState'>;
       }).__EDITOR_STORE;
       if (!store) throw new Error('Populated accessibility audit requires the editor store');
       store.setState({
@@ -157,6 +157,11 @@ test.describe('Accessibility Audit — Hierarchy & Inspector @ui @dev', () => {
         selectedIds: new Set(['audit-child']),
         primaryId: 'audit-child',
         primaryName: 'Audit Child',
+      });
+      // This populated UI-only fixture substitutes the engine's selection
+      // acknowledgement and transform report as well as the hierarchy state.
+      store.getState().describeObject('audit-child');
+      store.setState({
         primaryTransform: { entityId: 'audit-child', position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
       });
     });
