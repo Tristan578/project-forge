@@ -252,7 +252,8 @@ export function useGenerationPolling() {
             if (dbRes.ok) {
               const dbJob = (await dbRes.json()) as DurableJobRow;
               if (!isJobOfProject(ownedJob, useEditorStore.getState().projectId)) return;
-              if (await settleFromDurableRow(id, type, jobId, dbJob)) {
+              const settlement = await settleFromDurableRow(id, type, jobId, dbJob);
+              if (settlement !== 'active') {
                 stopPolling(id);
                 return;
               }
@@ -358,9 +359,11 @@ export function useGenerationPolling() {
   }
 
   /**
-   * Apply a DB row the durable callback finalized. Returns true when the row was
-   * terminal and has been reflected (imported or refunded + failed), false when
-   * it is still in flight and the caller should keep polling.
+   * Apply a DB row the durable callback finalized. Returns settled when the row was
+   * terminal and has been reflected (imported or failed with applicable refund), active when
+   * it is still in flight, or deferred when the owner was closed during import.
+   * A deferred saved terminal result must be read from its DB row again, never
+   * downgraded to a live provider poll.
    *
    * `refundTokens` is idempotent on usageId (the webhook's own
    * finalizeFailedAndRefund has usually run already), so the client-side refund
@@ -372,7 +375,7 @@ export function useGenerationPolling() {
     type: string,
     jobId: string,
     dbJob: DurableJobRow,
-  ): Promise<boolean> {
+  ): Promise<'settled' | 'active' | 'deferred'> {
     if (dbJob.status === 'completed') {
       // A hydrated row is already 'downloading' (hydrateFromServer). Writing it
       // again would change nothing on screen and would PATCH the finalized row
@@ -387,14 +390,13 @@ export function useGenerationPolling() {
         type === 'texture' && dbJob.resultMeta && typeof dbJob.resultMeta === 'object'
           ? (dbJob.resultMeta as Record<string, string>)
           : undefined;
-      await handleCompletion(id, type, {
+      return handleCompletion(id, type, {
         jobId,
         status: 'completed',
         progress: 100,
         resultUrl: dbJob.resultUrl ?? undefined,
         maps,
-      });
-      return true;
+      }, true);
     }
     if (dbJob.status === 'failed') {
       await triggerRefund(id);
@@ -402,9 +404,9 @@ export function useGenerationPolling() {
       // wrote is passed through; the bare fallback gets the next step appended.
       // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank job error is unset; falls back to a generated retry message
       failJob(id, dbJob.errorMessage || withRetryGuidance('Generation failed'));
-      return true;
+      return 'settled';
     }
-    return false;
+    return 'active';
   }
 
   /**
@@ -446,9 +448,14 @@ export function useGenerationPolling() {
     );
   }
 
-  async function handleCompletion(id: string, type: string, data: StatusResponse) {
+  async function handleCompletion(
+    id: string,
+    type: string,
+    data: StatusResponse,
+    fromDurableRow = false,
+  ): Promise<'settled' | 'deferred'> {
     const job = useGenerationStore.getState().jobs[id];
-    if (!job) return;
+    if (!job) return 'deferred';
     const inItsProject = () => isJobOfProject(job, useEditorStore.getState().projectId);
     const requireItsProject = () => {
       if (!inItsProject()) throw new Error('Another project was opened');
@@ -490,7 +497,7 @@ export function useGenerationPolling() {
               targetEntityId: job.targetEntityId,
             },
           });
-          return;
+          return 'settled';
         }
 
         const blob = await downloadBinary(data.resultUrl);
@@ -551,7 +558,7 @@ export function useGenerationPolling() {
             status: 'completed',
             metadata: { ...job.metadata, ...ppResult.metadata },
           });
-          return;
+          return 'settled';
         }
 
         const slotMap: Record<string, string> = {
@@ -811,11 +818,24 @@ export function useGenerationPolling() {
           },
         });
       }
+      return 'settled';
     } catch (err) {
       if (!inItsProject()) {
-        // Nothing failed: the result is fetched again once its own project is open.
-        updateJob(id, { status: 'pending' });
-        return;
+        // No failure: retry in the owner project. A saved terminal result
+        // remains authoritative even if QStash is now disabled or the provider
+        // no longer knows the original job. Preserve it locally without a
+        // status/imported PATCH and re-read the DB row on return.
+        if (fromDurableRow && job.dbId) {
+          useGenerationStore.setState((state) => {
+            const current = state.jobs[id];
+            if (!current) return state;
+            // Keep the local UI in its not-yet-imported state (as on hydration).
+            return { jobs: { ...state.jobs, [id]: { ...current, status: 'downloading', needsCompletionSync: true } } };
+          });
+        } else {
+          updateJob(id, { status: 'pending' });
+        }
+        return 'deferred';
       }
       console.error('Completion error:', err);
       // A job that reached `completed` but failed to download or import a usable
@@ -829,6 +849,7 @@ export function useGenerationPolling() {
         userFacing: false,
         refunded,
       });
+      return 'settled';
     }
   }
 
@@ -1072,11 +1093,12 @@ export function useGenerationPolling() {
           }
           const dbJob = (await res.json()) as DurableJobRow;
           if (!isJobOfProject(job, useEditorStore.getState().projectId)) return;
-          const settled = await settleFromDurableRow(id, type, jobId, dbJob);
+          const settlement = await settleFromDurableRow(id, type, jobId, dbJob);
+          // Deferred imports retain their not-yet-imported marker and DB sync
+          // intent. Do not mark the row imported or re-poll the provider.
+          if (settlement === 'deferred') return;
           updateJob(id, { needsCompletionSync: false });
-          // Back to waiting: another project was opened during the download. Marked as imported,
-          // the row would be gone after a reload.
-          if (settled && useGenerationStore.getState().jobs[id]?.status !== 'pending') {
+          if (settlement === 'settled') {
             announceFinishedWhileAway(id);
             // Mark the row reflected so the list route stops returning it.
             // The failed branch's own status sync carries no `imported` (the

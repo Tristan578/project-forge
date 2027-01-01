@@ -43,7 +43,7 @@ beforeEach(() => {
   server.mockReset().mockImplementation(answer);
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => server(String(url), init?.body as string | undefined));
   setCommandDispatcher(engine);
-  useGenerationStore.setState({ jobs: {} });
+  useGenerationStore.setState({ jobs: {}, durableCompletionEnabled: false });
   useEditorStore.setState({ projectId: 'project-a' });
 });
 
@@ -108,7 +108,7 @@ describe('a generation of a project that is no longer open', () => {
 
     await open('project-b');
     await act(async () => { deliver(); await vi.advanceTimersByTimeAsync(0); });
-    await vi.waitFor(() => expect(theJob()).toMatchObject({ status: 'pending', needsCompletionSync: false }));
+    await vi.waitFor(() => expect(theJob()).toMatchObject({ status: 'downloading', needsCompletionSync: true }));
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     expect(skies()).toEqual([]);
     expect(imported()).toEqual([]);
@@ -116,6 +116,72 @@ describe('a generation of a project that is no longer open', () => {
     await open('project-a');
     await vi.waitFor(() => expect(skies()).toHaveLength(1));
     expect(imported()).not.toEqual([]);
+    expect(calls('/status')).toEqual([]);
+    expect(theJob()?.needsCompletionSync).toBe(false);
+  });
+
+  it('reuses a saved terminal row after deferral even when durable completion is now disabled', async () => {
+    let deliver!: () => void;
+    server.mockImplementation((url) => {
+      if (url === '/api/jobs?status=active') {
+        return Response.json({ durableCompletionEnabled: false, jobs: [{
+          id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'completed',
+          progress: 100, createdAt: '2026-12-01T00:00:00Z', tokenUsageId: 'use-1', parameters: { projectId: 'project-a', durable: true },
+        }] });
+      }
+      if (url === '/api/jobs/row-1') return Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null });
+      // The DB row already has the final result; the original provider id no
+      // longer resolves. Falling through to it would lose/refund paid work.
+      if (url.includes('/status')) return Response.json({ error: 'Provider job no longer available' }, { status: 404 });
+      return url === SKY && calls(SKY).length === 1 ? new Promise((resolve) => { deliver = () => resolve(answer(SKY)); }) : answer(url);
+    });
+    const imported = () => calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).imported === true);
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await useGenerationStore.getState().hydrateFromServer(); });
+    await vi.waitFor(() => expect(calls(SKY)).toHaveLength(1));
+    await open('project-b');
+    await act(async () => { deliver(); await vi.advanceTimersByTimeAsync(0); });
+    expect(skies()).toEqual([]);
+    expect(imported()).toEqual([]);
+
+    await open('project-a');
+    await vi.waitFor(() => expect(theJob()?.status).toBe('completed'));
+    expect(skies()).toHaveLength(1);
+    expect(calls('/status')).toEqual([]);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(imported().length).toBeGreaterThan(0);
+    expect(theJob()?.needsCompletionSync).toBe(false);
+  });
+
+  it('preserves an authoritative DB result reached by a normal durable poll when import is deferred', async () => {
+    let deliver!: () => void;
+    server.mockImplementation((url) => {
+      if (url === '/api/jobs/row-1') return Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider job no longer available' }, { status: 404 });
+      return url === SKY && calls(SKY).length === 1 ? new Promise((resolve) => { deliver = () => resolve(answer(SKY)); }) : answer(url);
+    });
+    const imported = () => calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).imported === true);
+    useGenerationStore.setState({ durableCompletionEnabled: true, jobs: {
+      'live-job': {
+        id: 'live-job', jobId: 'sky-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+        provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true, dbId: 'row-1',
+      },
+    } });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(calls(SKY)).toHaveLength(1));
+    await open('project-b');
+    useGenerationStore.setState({ durableCompletionEnabled: false });
+    await act(async () => { deliver(); await vi.advanceTimersByTimeAsync(0); });
+    await vi.waitFor(() => expect(theJob()).toMatchObject({ status: 'downloading', needsCompletionSync: true }));
+    expect(skies()).toEqual([]);
+    expect(imported()).toEqual([]);
+
+    await open('project-a');
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(calls('/status')).toEqual([]);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(imported().length).toBeGreaterThan(0);
+    expect(theJob()?.needsCompletionSync).toBe(false);
   });
 
   it('does not start a second poll while the original project status read remains in flight', async () => {

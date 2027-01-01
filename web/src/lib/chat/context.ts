@@ -62,6 +62,7 @@ interface EditorSnapshot {
   sceneGraph: SceneGraph;
   selectedIds: Set<string>;
   primaryId: string | null;
+  describedId: string | null;
   primaryTransform: TransformData | null;
   primaryMaterial: MaterialData | null;
   primaryShaderEffect?: ShaderEffectData | null | undefined;
@@ -228,6 +229,7 @@ function describeEntityDetailed(
 
 export function buildSceneContext(state: EditorSnapshot): string {
   const { sceneGraph, selectedIds, primaryId, primaryTransform, primaryMaterial, primaryLight, ambientLight, environment } = state;
+  const ownsDescription = primaryId !== null && primaryId === state.describedId;
   const nodeCount = Object.keys(sceneGraph.nodes).length;
   const sections: string[] = [];
 
@@ -300,8 +302,15 @@ export function buildSceneContext(state: EditorSnapshot): string {
     const isActiveGameCamera = state.activeGameCameraId === primaryId;
     const spriteData = (state as { sprites?: Record<string, import('@/stores/editorStore').SpriteData> }).sprites?.[primaryId] ?? null;
     sections.push('\n## Selected Entity');
-    sections.push(describeEntityDetailed(sceneGraph.nodes[primaryId], sceneGraph, primaryTransform, primaryMaterial, state.primaryShaderEffect, primaryLight, state.primaryPhysics, state.physicsEnabled, terrainData, gameComponents, gameCamera, isActiveGameCamera, spriteData));
-    if (state.primaryJoint) {
+    sections.push(describeEntityDetailed(sceneGraph.nodes[primaryId], sceneGraph,
+      ownsDescription ? primaryTransform : null, ownsDescription ? primaryMaterial : null,
+      ownsDescription ? state.primaryShaderEffect : null, ownsDescription ? primaryLight : null,
+      ownsDescription ? state.primaryPhysics : undefined, ownsDescription ? state.physicsEnabled : undefined,
+      terrainData, gameComponents, gameCamera, isActiveGameCamera, spriteData));
+    if (!ownsDescription || !primaryTransform) {
+      sections.push('  Selected-object engine details are pending; do not assume missing components or reuse the previous selection’s values.');
+    }
+    if (ownsDescription && state.primaryJoint) {
       const j = state.primaryJoint;
       const connectedName = sceneGraph.nodes[j.connectedEntityId]?.name ?? j.connectedEntityId;
       sections.push(`  Joint: ${j.jointType} → "${connectedName}", anchors=self${formatVec3(j.anchorSelf)} other${formatVec3(j.anchorOther)}${j.limits ? `, limits=[${j.limits.min}, ${j.limits.max}]` : ''}${j.motor ? `, motor(vel=${j.motor.targetVelocity}, force=${j.motor.maxForce})` : ''}`);
@@ -503,7 +512,7 @@ export function buildSceneContext(state: EditorSnapshot): string {
   }
 
   // Animation (selected entity)
-  if (state.primaryAnimation && state.primaryAnimation.availableClips.length > 0) {
+  if (ownsDescription && state.primaryAnimation && state.primaryAnimation.availableClips.length > 0) {
     const anim = state.primaryAnimation;
     const clipNames = anim.availableClips.map((c) => `${c.name} (${c.durationSecs.toFixed(1)}s)`).join(', ');
     const statusParts: string[] = [`${anim.availableClips.length} clips: ${clipNames}`];
@@ -514,7 +523,7 @@ export function buildSceneContext(state: EditorSnapshot): string {
   }
 
   // Keyframe animation clip (D-2)
-  if (state.primaryAnimationClip) {
+  if (ownsDescription && state.primaryAnimationClip) {
     const clip = state.primaryAnimationClip;
     sections.push(`\n## Keyframe Animation Clip\n${clip.tracks.length} tracks, duration=${clip.duration}s, mode=${clip.playMode}, speed=${clip.speed}x, autoplay=${clip.autoplay}`);
   }

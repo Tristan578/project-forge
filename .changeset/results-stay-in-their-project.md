@@ -2,4 +2,4 @@
 'web': patch
 ---
 
-A generated model, texture, sky or track goes into the project it was made for. When another project was open by the time it was ready, it was put there. It now waits until you open its own project again.
+Tracked generation jobs with an explicit project owner wait until their own project is active before importing the result. Supported tracked submissions preserve the initiating project across asynchronous responses, including an explicitly unassigned origin. Direct synchronous and untracked manual generation paths, and historical jobs without an owner field, remain separate recovery work.

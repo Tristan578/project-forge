@@ -192,6 +192,9 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
       // rapid back-to-back emissions (one per selection request) coalesce
       // into a single Zustand setState call.
       if (type === 'SELECTION_CHANGED') {
+        // Not batched: the engine reports the components of this object next, in the
+        // same tick, and this must not wipe what those reports write (#10665).
+        useEditorStore.getState().describeObject((payload as unknown as SelectionPayload).primaryId);
         selectionBatcher.batch(payload as unknown as SelectionPayload);
         return;
       }
