@@ -65,7 +65,8 @@ paths:
 #### Other core files
 | File | Purpose |
 |------|---------|
-| `csg.rs` | CSG booleans via `csgrs`. `CsgMeshData`, `CsgOperation` enum |
+| `csg.rs` | CSG booleans: limits, conversion to and from `csgrs` meshes. `CsgMeshData`, `CsgOperation` enum |
+| `csg_tree.rs` | The cut itself: a BSP tree of the faces, in double precision |
 | `terrain.rs` | Procedural terrain. `TerrainData`/`TerrainMeshData`/`TerrainEnabled` |
 | `procedural_mesh.rs` | Extrude, lathe, combine. `ProceduralMeshData`/`ProceduralOp` |
 | `entity_factory.rs` | Spawn/delete/duplicate with undo. `EntitySnapshot`, `spawn_from_snapshot` |

@@ -1,8 +1,9 @@
 //! CSG (Constructive Solid Geometry) boolean operations.
 //!
-//! Provides union, difference, and intersection on mesh entities.
-//! Uses the `csgrs` library for BSP-based boolean operations.
+//! Provides union, difference, and intersection on mesh entities. The cut itself is in
+//! `core::csg_tree`; the mesh type and the boxes around faces are those of `csgrs`.
 
+use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::mesh::{Indices, VertexAttributeValues, PrimitiveTopology};
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,8 @@ use csgrs::mesh::vertex::Vertex as CsgVertex;
 use csgrs::traits::CSG;
 // Use nalgebra types re-exported through csgrs → parry3d to avoid version conflicts
 use csgrs::float_types::parry3d::{bounding_volume::BoundingVolume, na::{Point3, Vector3}};
+
+use super::csg_tree::{join, Face};
 
 /// Serializable mesh data for CSG results (stored in snapshots for undo/redo).
 #[derive(Debug, Clone, Serialize, Deserialize, Component)]
@@ -303,9 +306,8 @@ fn too_detailed(near_a: &[CsgPolygon<()>], near_b: &[CsgPolygon<()>]) -> Option<
 
 /// Perform a CSG boolean operation on two meshes.
 ///
-/// csgrs is used only where the surfaces meet. Elsewhere it is slow, and wrong for
-/// Subtract: it looks at the faces near the other shape, so it gives back a shape whole
-/// that is deep inside the other one (#10635).
+/// Only faces near the other shape are cut. The rest is as before or goes, so a shape that is
+/// deep inside the other one, where no face is near, is handled first (#10635).
 pub fn perform_csg(
     mesh_a: &CsgMesh<()>,
     mesh_b: &CsgMesh<()>,
@@ -331,14 +333,33 @@ pub fn perform_csg(
     if let Some(reason) = too_detailed(&near_a, &near_b) {
         return Err(reason);
     }
-    Ok(match operation {
-        CsgOperation::Union => mesh_a.union(mesh_b),
-        CsgOperation::Subtract => mesh_a.difference(mesh_b),
-        // csgrs takes all faces here. Those that are not near cannot be in the result.
-        CsgOperation::Intersect => {
-            CsgMesh::from_polygons(&near_a, None).intersection(&CsgMesh::from_polygons(&near_b, None))
-        }
-    })
+    let (outside_of, far_a, far_b) = match operation {
+        CsgOperation::Union => ([false, false], true, true),
+        CsgOperation::Subtract => ([true, false], true, false),
+        CsgOperation::Intersect => ([true, true], false, false),
+    };
+    let faces = |polygons: &[CsgPolygon<()>]| -> Vec<Face> {
+        let corner = |vertex: &CsgVertex| {
+            let (at, normal) = (vertex.pos, vertex.normal);
+            (Vec3::new(at.x, at.y, at.z).as_dvec3(), Vec3::new(normal.x, normal.y, normal.z))
+        };
+        polygons.iter().filter_map(|polygon| Face::new(polygon.vertices.iter().map(corner).collect())).collect()
+    };
+    let mut result: Vec<_> = join(faces(&near_a), faces(&near_b), outside_of)
+        .into_iter()
+        .map(|face| {
+            let vertex = |(at, normal): (DVec3, Vec3)| {
+                let at = at.as_vec3();
+                CsgVertex { pos: Point3::new(at.x, at.y, at.z), normal: Vector3::new(normal.x, normal.y, normal.z) }
+            };
+            CsgPolygon::new(face.corners.into_iter().map(vertex).collect(), None)
+        })
+        .collect();
+    for (mesh, other, stays) in [(mesh_a, mesh_b, far_a), (mesh_b, mesh_a, far_b)] {
+        let around = other.bounding_box();
+        result.extend(mesh.polygons.iter().filter(|face| stays && !face.bounding_box().intersects(&around)).cloned());
+    }
+    Ok(CsgMesh::from_polygons(&result, None))
 }
 
 #[cfg(test)]
@@ -374,13 +395,16 @@ mod tests {
         csg_to_bevy_mesh(&perform_csg(&a, &b, operation).unwrap()).unwrap().1
     }
 
-    /// What a cut leaves and what it takes are the whole. A panic here would end the engine.
-    fn check(a: &Mesh, b: &Mesh, at: Vec3) -> Result<(), String> {
-        let whole = volume(&cut(a, a, Vec3::splat(5.0), CsgOperation::Subtract));
-        let rest = volume(&cut(a, b, at, CsgOperation::Subtract));
-        let common = volume(&cut(a, b, at, CsgOperation::Intersect));
-        if (rest + common - whole).abs() > 0.05 * whole {
-            return Err(format!("at {at}: {rest} left and {common} taken of {whole}"));
+    /// What a cut leaves and what it takes are the whole, and what it leaves and the other
+    /// shape are both together. A panic here would end the engine.
+    fn check(a: &Mesh, b: &Mesh, place: Transform) -> Result<(), String> {
+        use CsgOperation::{Intersect, Subtract, Union};
+        let (csg_a, csg_b) = (bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap(), bevy_mesh_to_csg(b, &place).unwrap());
+        let of = |mesh: &CsgMesh<()>| csg_to_bevy_mesh(mesh).map_or(0.0, |(_, data)| volume(&data));
+        let (whole, other) = (of(&csg_a), of(&csg_b));
+        let [rest, common, both] = [Subtract, Intersect, Union].map(|operation| of(&perform_csg(&csg_a, &csg_b, operation).unwrap()));
+        if (rest + common - whole).abs().max((both - rest - other).abs()) > 0.01 * whole {
+            return Err(format!("at {place:?}: {rest} left and {common} taken of {whole}, and {both} with the {other} of the other"));
         }
         Ok(())
     }
@@ -400,15 +424,42 @@ mod tests {
             (&ball, &ball, [-0.37, -0.23, -0.26]),
             (&ball, &ball, [-0.35, 0.1, -0.19]),
         ] {
-            check(a, b, Vec3::from(at)).unwrap();
+            check(a, b, Transform::from_translation(at.into())).unwrap();
         }
     }
 
-    /// Other places, always the same ones, with every closed shape of the menu. A cube and a cylinder
-    /// only must not panic: csgrs itself cuts them wrong at some places (#10710).
+    /// Here csgrs itself cut a cube wrong (#10710). What is left was worked out on paper: the
+    /// part of the 32 corners of the cylinder that is in the square, times the common height.
     #[test]
-    fn cuts_with_every_shape_of_the_menu_do_not_panic() {
+    fn cuts_that_csgrs_made_wrong_are_exact() {
+        let [(_, cube), _, (_, cylinder), ..] = shapes();
+        for (at, left) in [
+            ([-0.15673672, -0.028415143, -0.17705964], 0.406221),
+            ([0.013608158, -0.026886314, 0.2721869], 0.409001),
+            ([-0.19041288, 0.04880613, -0.044615567], 0.366648),
+        ] {
+            let rest = volume(&cut(&cube, &cylinder, at.into(), CsgOperation::Subtract));
+            assert!((rest - left).abs() < 1e-4, "{rest} at {at:?}, not {left}");
+            check(&cube, &cylinder, Transform::from_translation(at.into())).unwrap();
+        }
+    }
+
+    /// Faces that lie on each other, and the same shape twice.
+    #[test]
+    fn cuts_along_a_common_face_add_up() {
         let shapes = shapes();
+        for (name, shape) in &shapes {
+            for at in [Vec3::ZERO, Vec3::X * 0.5, Vec3::Y, Vec3::new(0.5, 0.5, 0.0)] {
+                for other in [shape, &shapes[0].1] {
+                    check(shape, other, Transform::from_translation(at)).unwrap_or_else(|error| panic!("{name} {error}"));
+                }
+            }
+        }
+    }
+
+    /// Other places, always the same ones, with every closed shape of the menu.
+    #[test]
+    fn cuts_with_every_shape_of_the_menu_add_up() {
         let mut seed = 0x2545_f491_u32;
         let mut next = || {
             // xorshift32
@@ -417,17 +468,28 @@ mod tests {
             seed ^= seed << 5;
             seed as f32 / u32::MAX as f32 * 0.8 - 0.4
         };
-        for (name_a, a) in &shapes[..2] {
-            for (name_b, b) in &shapes {
-                for _ in 0..2 {
-                    let at = Vec3::new(next(), next(), next());
-                    let result = check(a, b, at);
-                    if (*name_a, *name_b) != ("cube", "cylinder") {
-                        result.unwrap_or_else(|error| panic!("{name_a} and {name_b} {error}"));
+        let mut placed = Vec::new();
+        for (name_a, a) in shapes() {
+            for (name_b, b) in shapes() {
+                for turned in [false, true, true] {
+                    let mut place = Transform::from_xyz(next(), next(), next());
+                    if turned {
+                        place.rotation = Quat::from_euler(EulerRot::XYZ, next() * 8.0, next() * 8.0, next() * 8.0);
+                        place.scale = Vec3::splat(1.0 + next());
                     }
+                    placed.push((format!("{name_a} and {name_b}"), a.clone(), b.clone(), place));
                 }
             }
         }
+        std::thread::scope(|scope| {
+            for part in placed.chunks(placed.len() / 4) {
+                scope.spawn(move || {
+                    for (names, a, b, place) in part {
+                        check(a, b, *place).unwrap_or_else(|error| panic!("{names} {error}"));
+                    }
+                });
+            }
+        });
     }
 
     #[test]

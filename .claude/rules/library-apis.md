@@ -10,7 +10,7 @@ paths:
 
 ## csgrs 0.20 (CSG Boolean Operations)
 - **nalgebra version conflict:** Uses nalgebra 0.33 (via parry3d 0.19). Do NOT add nalgebra as direct dep — re-export via `csgrs::float_types::parry3d::na::{Point3, Vector3}`
-- **CSG trait:** `union()`, `difference()`, `intersection()` are on `csgrs::traits::CSG` trait, not inherent. Must `use csgrs::traits::CSG;`
+- **CSG trait:** `inverse()` and `bounding_box()` are on `csgrs::traits::CSG`, not inherent. Must `use csgrs::traits::CSG;`. **Never use its `union()`, `difference()` or `intersection()`:** they cut round shapes wrong (#10710). `perform_csg` in `core/csg.rs` cuts with `core/csg_tree.rs`
 - **Module paths:** `csgrs::mesh::polygon::Polygon` (NOT `csgrs::polygon`), `csgrs::mesh::vertex::Vertex` (NOT `csgrs::vertex`). Vertex field is `pos` (NOT `position`)
 - **from_polygons:** `Mesh::from_polygons(&[Polygon<S>], metadata: Option<S>)` — requires both args. Use `None`
 - **Never call csgrs' `triangulate()`:** its `earcutr` panics on some small valid pieces, which ends the engine (#10697). `csg_to_bevy_mesh` in `core/csg.rs` fills each piece with a fan, which is right because the pieces are convex
