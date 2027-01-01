@@ -45,6 +45,9 @@ test('particle and audio markers survive undo and redo in the live editor @engin
   });
   await expect.poll(() => page.evaluate((id) =>
     Object.hasOwn((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, id), entityId), soon).toBe(true);
+  // The editor keeps the effect of the selected object only, and drops the report of another (#10665).
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().selectEntity(id, 'replace'), entityId);
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().describedId), soon).toBe(entityId);
 
   await page.evaluate(() => {
     const store = window.__EDITOR_STORE as Store;
