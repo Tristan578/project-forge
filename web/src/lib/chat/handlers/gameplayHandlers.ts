@@ -24,6 +24,7 @@ import {
   parseGameCameraWire,
 } from '@/lib/game/gameCameraPayload';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
+import { SPAWNABLE_ENTITY_TYPES } from '@/stores/slices/sceneGraphSlice';
 import { LINKED_PREFAB_UNAVAILABLE_REASON } from '@/lib/prefabs/prefabAvailability';
 
 // Derived, not hand-listed: the hand-written list had silently fallen one type
@@ -255,6 +256,7 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
 
   save_as_prefab: async (args, ctx) => {
     const { savePrefab } = await import('@/lib/prefabs/prefabStore');
+    const { snapshotOf } = await import('@/lib/prefabs/prefabScene');
     const p = parseArgs(z.object({
       entityId: zEntityId,
       name: z.string().min(1),
@@ -266,34 +268,11 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     const { entityId, name, category = 'uncategorized', description = '' } = p.data;
     const { object, error } = await askAbout(ctx, entityId);
     if (error) return error;
-    const transforms = object.transform;
-    const snapshot = {
-      entityType: 'cube',
-      name: name,
-      transform: transforms ? {
-        position: transforms.position,
-        rotation: transforms.rotation,
-        scale: transforms.scale,
-      } : { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number] },
-      material: object.material ?? undefined,
-      light: object.light ?? undefined,
-      physics: object.physics ?? undefined,
-      script: object.script ?? undefined,
-      // `Object.hasOwn` for the same reason as `get_audio`: `entityId` reaches
-      // here from a tool call, and a bare index on a name like `"constructor"`
-      // would put an inherited function into the snapshot.
-      audio: ownEntry(ctx.store.entityAudio, entityId),
-      particle: object.particle ?? undefined,
-    };
-
-    const node = ownEntry(ctx.store.sceneGraph.nodes, entityId);
-    if (node) {
-      const components = node.components || [];
-      if (components.includes('PointLight') || components.includes('DirectionalLight') || components.includes('SpotLight')) {
-        snapshot.entityType = object.light?.lightType === 'point' ? 'point_light' : object.light?.lightType === 'directional' ? 'directional_light' : 'spot_light';
-      }
+    // The others need a mesh, a picture or a grid that a prefab does not hold.
+    if (!object.entityType || !SPAWNABLE_ENTITY_TYPES.has(object.entityType)) {
+      return { success: false, error: `"${object.name ?? entityId}" cannot be a prefab: only basic shapes and lights can, and it is ${object.entityType ?? 'of an unknown type'}.` };
     }
-
+    const snapshot = { ...snapshotOf(object), name };
     const prefab = savePrefab(name, category, description, snapshot);
     return { success: true, result: { prefabId: prefab.id, message: `Saved "${name}" as prefab` } };
   },

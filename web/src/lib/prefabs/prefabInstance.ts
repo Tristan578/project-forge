@@ -22,7 +22,20 @@ export interface PrefabInstance {
   overrides: PrefabOverrideMap;
   /** Scene entity this instance is bound to, when instantiated into a scene. */
   entityId?: string;
+  /**
+   * Per field, the fingerprints of what the object took from the prefab, the newest last.
+   * What it has now is in there, or somebody changed it. More than one, so that a change that
+   * is undone does not count as an override (`prefabScene.ts`).
+   */
+  followed?: FollowedFields;
+  /** For the object of a nested prefab: the instance it is in, and which child it is. */
+  nestedIn?: { instanceId: string; childId: string };
 }
+
+export type FollowedFields = Partial<Record<keyof PrefabSnapshot, string[]>>;
+
+/** How far back Undo can take an object without its fields counting as overrides. */
+export const MAX_FOLLOWED = 10;
 
 /** A nested prefab reference held on a parent prefab (`Prefab.children`). */
 export interface PrefabChildRef {
@@ -152,12 +165,29 @@ export function sanitizeInstanceRecord(raw: unknown): PrefabInstance | null {
   }
   if (!isOverrideMapWithinSizeLimit(rawOverrides as PrefabOverrideMap | undefined)) return null;
   const overrides = sanitizeOverrides(rawOverrides as PrefabOverrideMap | undefined);
+  const followed = sanitizeFollowed(candidate.followed);
+  const nestedIn = candidate.nestedIn as { instanceId?: unknown; childId?: unknown } | null | undefined;
   return {
     instanceId: candidate.instanceId,
     prefabId: candidate.prefabId,
     overrides,
     ...(candidate.entityId ? { entityId: candidate.entityId as string } : {}),
+    ...(followed ? { followed } : {}),
+    ...(isBoundedString(nestedIn?.instanceId) && isBoundedString(nestedIn.childId)
+      ? { nestedIn: { instanceId: nestedIn.instanceId, childId: nestedIn.childId } }
+      : {}),
   };
+}
+
+/** Only fields that exist and strings the size of a hash. The rest is dropped. */
+function sanitizeFollowed(raw: unknown): FollowedFields | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const clean: FollowedFields = {};
+  for (const field of SNAPSHOT_FIELDS) {
+    const values: unknown = Object.hasOwn(raw, field) ? (raw as Record<string, unknown>)[field] : undefined;
+    if (Array.isArray(values)) clean[field] = values.filter((value) => isBoundedString(value, 16)).slice(-MAX_FOLLOWED);
+  }
+  return clean;
 }
 
 /**

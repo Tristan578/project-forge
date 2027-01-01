@@ -262,6 +262,8 @@ export function fakeEngine(
     if (command !== 'get_object_state') return response;
     const { entityId, requestId } = payload as { entityId: string; requestId: string };
     const known = Object.hasOwn(objects, entityId) ? objects[entityId] : {
+      entityType: 'cube' as const,
+      audio: null,
       transform: store.primaryTransform,
       material: store.primaryMaterial ?? {},
       light: store.primaryLight ?? {},
