@@ -23,7 +23,7 @@ if (process.env.INCLUDE_INTERNAL === 'true' && !process.env.IS_INTERNAL_DOCS_BUI
 
 const nextConfig: NextConfig = {};
 
-// Compile the MDX under `content/` and generate the `.source` loader index for
+// Configure compilation of the MDX under `content/` and generate the `.source` loader index for
 // a future route consumer. The generated command pages and index pages need
 // this foundation before they can be navigable (#9061). The
 // Clerk and INCLUDE_INTERNAL guards above stay in force — they run at module

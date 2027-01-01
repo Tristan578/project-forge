@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 /**
- * Frontmatter schema for the docs content tree. It has to accept TWO shapes,
- * both machine-emitted, that share no required key:
+ * Frontmatter schema for the docs content tree. It supports two shapes
+ * that share no required key:
  *
  *  - `content/index.mdx` and `content/api/index.mdx` carry only `title`.
  *  - generated `content/mcp/*.mdx` from `scripts/generate-mcp-docs.ts` carry

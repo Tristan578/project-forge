@@ -8,16 +8,14 @@
  * — only `commandName` / `category` / `visibility` / `description`
  * (`scripts/generate-mcp-docs.ts`). The fumadocs source schema in
  * `lib/docs-schema.ts` is the single place that turns that into the title a
- * command page shows in the sidebar and heading, by deriving `title` from
+ * future command page consumer can show in the sidebar and heading, by deriving `title` from
  * `commandName`. This asserts that derivation over a REAL generated page — the
  * same generator output the site ships — so a regression to a hardcoded label
  * (e.g. the layout's "SpawnForge Documentation" default) fails here.
  *
- * It exercises the schema directly rather than the fumadocs `loader()`: the
- * generated `.source` loader index imports every page through the fumadocs
- * webpack MDX loader (`../content/mcp/x.mdx?collection=docs`), which only exists
- * inside a Next build, not under vitest/node. The schema is the node-testable
- * contract that governs the title either way.
+ * These focused tests exercise the schema directly. The normal production
+ * build separately checks actual generated config and imports the complete
+ * `.source` collection through Fumadocs' Node loader (verify-mdx-source.mjs).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
