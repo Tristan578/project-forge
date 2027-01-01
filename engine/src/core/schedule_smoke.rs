@@ -1113,7 +1113,6 @@ fn skybox_appliers_are_chained_with_the_creators_before_the_mutators() {
 fn script_commands_are_applied_before_the_mode_restore() {
     let code = bridge_code_without_comments();
     for system in [
-        "entity_factory::apply_spawn_requests",
         "entity_factory::apply_delete_requests",
         "entity_factory::apply_material_updates",
         "core_systems::apply_pending_transforms",
@@ -1153,6 +1152,22 @@ fn script_commands_are_applied_before_the_mode_restore() {
              the frame of Stop can be applied to the authored scene",
         );
     }
+}
+
+/// Every command of a frame can name an object that is made in it. A new scene is cleared
+/// before that, or it takes the new objects with it.
+#[test]
+fn objects_are_made_before_the_commands_that_change_them() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(".add_systems(Update,entity_factory::apply_spawn_requests.before(PlayCommandSet))"));
+    assert!(code.contains(".before(ModeRestoreSet).before(PlayCommandSet).before(entity_factory::apply_spawn_requests)"));
+}
+
+/// An object that is selected and deleted in one frame must not stay selected in the editor.
+#[test]
+fn selections_are_applied_before_deletes() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains("core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests)"));
 }
 
 /// Undo skips an object that is still there, so a delete must be flushed first.
