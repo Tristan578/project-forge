@@ -63,7 +63,11 @@ the pair. These checks validate configuration shape, not live Clerk connectivity
 
 `MANIFEST_PATH` selects the build-time command manifest; Vercel uses
 `./data/commands.json`, while a local unset value reads the canonical repository
-copy. `INCLUDE_INTERNAL=true` is for the protected internal deployment and requires
+copy. Both deployment and CI invoke the same `npm run build` sequence: generate
+command pages, remove only the generated `.source` index, run the normal Next
+build, then verify its actual emitted MDX configuration and compile the entire
+generated source collection. This checks the loader foundation, not a public
+MDX route or rendered metadata. `INCLUDE_INTERNAL=true` is for the protected internal deployment and requires
 `IS_INTERNAL_DOCS_BUILD`; the public site must not enable internal content.
 These switches control generated content, independently of origin, commit stamp,
 and optional authentication.
