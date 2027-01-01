@@ -78,11 +78,11 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // The engine's own empty scene, stating its dimension (#10374), so that it
-        // opens the same way whatever the tab did before: the one chosen for a
-        // described game, or else 3D, the type a fresh engine starts in.
+        // opens the same way whatever the tab did before: the one that was
+        // chosen, or 3D for a template, the type a fresh engine starts in.
         body: JSON.stringify({
           name,
-          sceneData: emptySceneFile(name, start.kind === 'description' ? start.projectType : FRESH_ENGINE_PROJECT_TYPE),
+          sceneData: emptySceneFile(name, start.kind === 'template' ? FRESH_ENGINE_PROJECT_TYPE : start.projectType),
         }),
       });
       if (res.ok) {

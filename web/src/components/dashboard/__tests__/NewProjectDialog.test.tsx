@@ -92,7 +92,7 @@ describe('NewProjectDialog', () => {
       expect(link).toHaveAttribute('target', '_blank');
       await userEvent.click(way('Empty project'));
       await userEvent.click(screen.getByRole('button', { name: 'Create' }));
-      expect(onCreate).toHaveBeenCalledExactlyOnceWith('My Game', { kind: 'empty' });
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith('My Game', { kind: 'empty', projectType: '3d' });
     });
 
     it('is not offered to a free account whose tokens are not enough', async () => {
@@ -180,8 +180,16 @@ describe('NewProjectDialog', () => {
     const { onCreate, onClose } = open({ initialKind: 'empty' });
     await userEvent.clear(nameField());
     await userEvent.type(nameField(), '  Cool Project {Enter}');
-    expect(onCreate).toHaveBeenCalledExactlyOnceWith('Cool Project', { kind: 'empty' });
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith('Cool Project', { kind: 'empty', projectType: '3d' });
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('creates an empty project in 2D or 3D, as the person chooses (#10671)', async () => {
+    const { onCreate } = open({ initialKind: 'empty' });
+    expect(way('With depth (3D)').checked).toBe(true);
+    await userEvent.click(way('Flat (2D)'));
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith('My Game', { kind: 'empty', projectType: '2d' });
   });
 
   it('needs a name', async () => {
