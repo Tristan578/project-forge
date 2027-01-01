@@ -10,12 +10,19 @@ import { setCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 import { useGenerationStore } from '@/stores/generationStore';
 import { useGenerationPolling } from '../useGenerationPolling';
 import { generationHandlers } from '@/lib/chat/handlers/generationHandlers';
+import { cancelDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
+import { handleTransformEvent } from '../events/transformEvents';
 
 const SKY = 'https://cdn.example.com/sky.png';
 const engine = vi.fn();
 const server = vi.fn<(url: string, body?: string) => Response | Promise<Response>>();
-const open = (projectId: string) => act(async () => {
+const openReady = (projectId: string) => {
   useEditorStore.getState().setProjectId(projectId);
+  useEditorStore.getState().loadScene(JSON.stringify({ name: projectId, entities: [] }), { deferUntilEngineAttaches: true, projectSet: 'own' });
+  handleTransformEvent('SCENE_LOADED', { name: projectId }, useEditorStore.setState, useEditorStore.getState);
+};
+const open = (projectId: string) => act(async () => {
+  openReady(projectId);
   await vi.advanceTimersByTimeAsync(3100);
 });
 const skies = () => engine.mock.calls.filter(([command]) => command === 'set_custom_skybox');
@@ -44,14 +51,15 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => server(String(url), init?.body as string | undefined));
   setCommandDispatcher(engine);
   useGenerationStore.setState({ jobs: {}, durableCompletionEnabled: false });
-  useEditorStore.setState({ projectId: 'project-a' });
+  openReady('project-a');
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  useEditorStore.setState({ projectId: null });
+  cancelDeferredSceneLoad();
+  useEditorStore.getState().setProjectId(null);
 });
 
 describe('a generation of a project that is no longer open', () => {
@@ -191,7 +199,7 @@ describe('a generation of a project that is no longer open', () => {
         provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1',
       },
     } });
-    useEditorStore.setState({ projectId: 'project-b' });
+    openReady('project-b');
     server.mockImplementation((url) => url === '/api/jobs?status=active'
       ? Response.json({ jobs: [{
         id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'pending',
@@ -218,7 +226,7 @@ describe('a generation of a project that is no longer open', () => {
         provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
       },
     } });
-    useEditorStore.setState({ projectId: 'project-b' });
+    openReady('project-b');
     server.mockImplementation((url) => {
       if (url === '/api/jobs?status=active') return Response.json({ durableCompletionEnabled: false, jobs: [{
         id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'completed',
@@ -267,6 +275,313 @@ describe('a generation of a project that is no longer open', () => {
     expect(skies()).toHaveLength(1);
     expect(calls('/api/generate/refund')).toEqual([]);
     expect(theJob()).toMatchObject({ status: 'completed', needsCompletionSync: false });
+  });
+
+  it('settles one durable row once across a live durable download and actual hook remount', async () => {
+    const releases: Array<() => void> = [];
+    useGenerationStore.setState({ durableCompletionEnabled: true, jobs: {
+      'live-row': {
+        id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+        provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+      },
+    } });
+    server.mockImplementation((url) => {
+      if (url === '/api/jobs?status=active') return Response.json({ durableCompletionEnabled: true, jobs: [{
+        id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'completed',
+        progress: 100, createdAt: '2026-12-01T00:00:00Z', tokenUsageId: 'use-1', parameters: { projectId: 'project-a', durable: true },
+      }] });
+      if (url === '/api/jobs/row-1') return Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null });
+      if (url === SKY) return new Promise((resolve) => { releases.push(() => resolve(answer(SKY))); });
+      return answer(url);
+    });
+    const original = renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    original.unmount();
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await useGenerationStore.getState().hydrateFromServer(); await vi.advanceTimersByTimeAsync(100); });
+    await act(async () => { releases[0](); await vi.advanceTimersByTimeAsync(100); });
+    await act(async () => { releases.slice(1).forEach((release) => release()); await vi.advanceTimersByTimeAsync(3100); });
+    expect(skies()).toHaveLength(1);
+    expect(calls(SKY)).toHaveLength(1);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(theJob()).toMatchObject({ status: 'completed', needsCompletionSync: false });
+  });
+
+  it('releases a stalled durable import after its deadline and rejects the old artifact when it eventually arrives', async () => {
+    let finishOld!: () => void;
+    useGenerationStore.setState({ durableCompletionEnabled: true, jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+    } } });
+    server.mockImplementation((url) => {
+      if (url === '/api/jobs?status=active') return Response.json({ durableCompletionEnabled: true, jobs: [{
+        id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'completed',
+        progress: 100, createdAt: '2026-12-01T00:00:00Z', parameters: { projectId: 'project-a', durable: true },
+      }] });
+      if (url === '/api/jobs/row-1') return Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null });
+      if (url === SKY && calls(SKY).length === 1) return new Promise((resolve) => { finishOld = () => resolve(answer(SKY)); });
+      return answer(url);
+    });
+    const original = renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(calls(SKY)).toHaveLength(1));
+    original.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1); });
+    expect(skies()).toEqual([]);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await useGenerationStore.getState().hydrateFromServer(); await vi.advanceTimersByTimeAsync(100); });
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    await act(async () => { finishOld(); await vi.advanceTimersByTimeAsync(100); });
+    expect(skies()).toHaveLength(1);
+    expect(calls(SKY)).toHaveLength(2);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(theJob()).toMatchObject({ status: 'completed', needsCompletionSync: false });
+  });
+
+  it('reconciles a row visible to hydration before its original POST acknowledgement returns', async () => {
+    let acknowledge!: () => void;
+    server.mockImplementation((url, body) => {
+      if (url === '/api/jobs' && body) return new Promise((resolve) => { acknowledge = () => resolve(answer(url)); });
+      if (url === '/api/jobs?status=active') {
+        const submitted = JSON.parse(calls('/api/jobs')[0]![1]!);
+        return Response.json({ jobs: [{ ...submitted, id: 'row-1', status: 'pending', progress: 0, createdAt: '2026-12-01T00:00:00Z' }] });
+      }
+      return answer(url);
+    });
+    await startSky();
+    await act(async () => { await useGenerationStore.getState().hydrateFromServer(); });
+    await act(async () => { acknowledge(); await vi.advanceTimersByTimeAsync(0); });
+    expect(Object.keys(useGenerationStore.getState().jobs)).toEqual(['gen-1']);
+    expect(theJob()).toMatchObject({ dbId: 'row-1', projectId: 'project-a' });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(calls('/status')).toHaveLength(1);
+  });
+
+  it('recovers a stored completion instead of refunding an expired provider when QStash is disabled', async () => {
+    useGenerationStore.setState({ durableCompletionEnabled: false, jobs: {
+      'live-row': {
+        id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+        provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+      },
+    } });
+    server.mockImplementation((url) => {
+      if (url === '/api/jobs/row-1') return Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider unavailable' }, { status: 404 });
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(skies()).toHaveLength(1);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(theJob()?.status).toBe('completed');
+  });
+
+  it('stops an expired provider loop while the saved row is unavailable, then recovers on reopen', async () => {
+    let available = false;
+    useGenerationStore.setState({ durableCompletionEnabled: false, jobs: {
+      'live-row': {
+        id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+        provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+      },
+    } });
+    server.mockImplementation((url) => {
+      if (url === '/api/jobs/row-1') return available
+        ? Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null })
+        : Response.json({ error: 'Temporary store failure' }, { status: 503 });
+      if (url.includes('/status')) return Response.json({ error: 'Provider unavailable' }, { status: 404 });
+      return answer(url);
+    });
+    const first = renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(theJob()).toMatchObject({ status: 'pending', needsCompletionSync: true }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6 * 60 * 1000); });
+    expect(calls('/status')).toHaveLength(1);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(skies()).toEqual([]);
+    first.unmount();
+    available = true;
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(theJob()).toMatchObject({ status: 'completed', needsCompletionSync: false });
+    expect(calls('/api/generate/refund')).toEqual([]);
+  });
+
+  it('waits for the named project load confirmation, not just its optimistic ID', async () => {
+    setSceneDispatcher(null);
+    useEditorStore.getState().setProjectId('cold-project');
+    useEditorStore.getState().loadScene(JSON.stringify({ name: 'Cold scene', entities: [] }), { deferUntilEngineAttaches: true, projectSet: 'own' });
+    useGenerationStore.setState({ jobs: {
+      'live-row': {
+        id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'downloading', progress: 100,
+        provider: 'meshy', createdAt: 0, projectId: 'cold-project', needsCompletionSync: true, durable: true,
+      },
+    } });
+    server.mockImplementation((url) => url === '/api/jobs/row-1'
+      ? Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null })
+      : answer(url));
+    renderHook(() => useGenerationPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(skies()).toEqual([]);
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).imported === true)).toEqual([]);
+    await act(async () => { setCommandDispatcher(engine); await vi.advanceTimersByTimeAsync(100); });
+    expect(skies()).toEqual([]);
+    await act(async () => {
+      handleTransformEvent('SCENE_LOADED', { name: 'Cold scene' }, useEditorStore.setState, useEditorStore.getState);
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(theJob()?.status).toBe('completed');
+  });
+
+  it('does not import into the outgoing scene when the named project load is rejected', async () => {
+    useEditorStore.getState().setProjectId('rejected-project');
+    engine.mockImplementation((command) => command === 'load_scene' ? { success: false, error: 'Scene refused' } : undefined);
+    expect(useEditorStore.getState().loadScene(JSON.stringify({ name: 'Rejected', entities: [] }), { deferUntilEngineAttaches: true, projectSet: 'own' })).toBe(false);
+    engine.mockImplementation(() => undefined);
+    useGenerationStore.setState({ jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'downloading', progress: 100,
+      provider: 'meshy', createdAt: 0, projectId: 'rejected-project', needsCompletionSync: true, durable: true,
+    } } });
+    server.mockImplementation((url) => url === '/api/jobs/row-1'
+      ? Response.json({ status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null }) : answer(url));
+    renderHook(() => useGenerationPolling());
+    await act(async () => {
+      handleTransformEvent('SCENE_LOADED', { name: 'Outgoing' }, useEditorStore.setState, useEditorStore.getState);
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(skies()).toEqual([]);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).imported === true)).toEqual([]);
+    await open('rejected-project');
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(theJob()?.status).toBe('completed');
+  });
+
+  it('preserves a completed saved result when an old provider refund request is already in flight', async () => {
+    let finishRefund!: () => void;
+    let rowCompleted = false;
+    useGenerationStore.setState({ jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+    } } });
+    server.mockImplementation((url) => {
+      if (url === '/api/jobs?status=active') return Response.json({ jobs: [{
+        id: 'row-1', providerJobId: 'sky-1', provider: 'meshy', type: 'skybox', prompt: 'two moons', status: 'completed',
+        progress: 100, createdAt: '2026-12-01T00:00:00Z', parameters: { projectId: 'project-a', durable: true },
+      }] });
+      if (url === '/api/jobs/row-1') return Response.json(rowCompleted
+        ? { status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null }
+        : { status: 'processing', resultUrl: null, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider unavailable' }, { status: 404 });
+      if (url === '/api/generate/refund') return new Promise((resolve) => { finishRefund = () => resolve(Response.json({ error: 'The saved row is complete' }, { status: 409 })); });
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(calls('/api/generate/refund')).toHaveLength(1));
+    rowCompleted = true;
+    await act(async () => { await useGenerationStore.getState().hydrateFromServer(); await vi.advanceTimersByTimeAsync(100); });
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    await act(async () => { finishRefund(); await vi.advanceTimersByTimeAsync(3100); });
+    expect(skies()).toHaveLength(1);
+    expect(theJob()).toMatchObject({ status: 'completed', needsCompletionSync: false });
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).status === 'failed')).toEqual([]);
+    expect(calls('/api/generate/refund')).toHaveLength(1);
+  });
+
+  it('re-reads a newly completed saved row after a guarded provider-failure refund conflict', async () => {
+    let rowCompleted = false;
+    useGenerationStore.setState({ jobs: { 'live-row': {
+      id: 'live-row', jobId: 'sky-1', dbId: 'row-1', type: 'skybox', prompt: 'two moons', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', durable: true,
+    } } });
+    server.mockImplementation((url, body) => {
+      if (url === '/api/jobs/row-1') return Response.json(rowCompleted
+        ? { status: 'completed', resultUrl: SKY, resultMeta: null, errorMessage: null }
+        : { status: 'processing', resultUrl: null, resultMeta: null, errorMessage: null });
+      if (url.includes('/status')) return Response.json({ error: 'Provider unavailable' }, { status: 404 });
+      if (url === '/api/generate/refund') {
+        expect(JSON.parse(body!)).toEqual({ usageId: 'use-1', providerFailure: true, generationJobId: 'row-1' });
+        rowCompleted = true;
+        return Response.json({ error: 'The saved row is complete' }, { status: 409 });
+      }
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(skies()).toHaveLength(1));
+    expect(theJob()?.status).toBe('completed');
+    expect(calls('/api/generate/refund')).toHaveLength(1);
+    expect(calls('/api/jobs/row-1').filter(([, body]) => body !== undefined && JSON.parse(body).status === 'failed')).toEqual([]);
+  });
+
+  it('prepares both texture maps before applying either across a project switch', async () => {
+    const albedo = 'https://cdn.example.com/albedo.png';
+    const normal = 'https://cdn.example.com/normal.png';
+    let finishNormal!: () => void;
+    const textures = () => engine.mock.calls.filter(([command]) => command === 'load_texture');
+    useGenerationStore.setState({ jobs: { 'maps': {
+      id: 'maps', jobId: 'maps-1', type: 'texture', prompt: 'rock', status: 'pending', progress: 0,
+      provider: 'meshy', createdAt: 0, projectId: 'project-a', usageId: 'use-1', targetEntityId: 'material', autoPlace: true,
+    } } });
+    server.mockImplementation((url) => {
+      if (url.includes('/status')) return Response.json({ status: 'completed', progress: 100, maps: { albedo, normal } });
+      if (url === normal && calls(normal).length === 1) return new Promise((resolve) => { finishNormal = () => resolve(answer(SKY)); });
+      if (url === albedo || url === normal) return answer(SKY);
+      return answer(url);
+    });
+    renderHook(() => useGenerationPolling());
+    await vi.waitFor(() => expect(calls(normal)).toHaveLength(1));
+    expect(textures()).toEqual([]);
+    await open('project-b');
+    await act(async () => { finishNormal(); await vi.advanceTimersByTimeAsync(100); });
+    expect(textures()).toEqual([]);
+    expect(calls('/api/generate/refund')).toEqual([]);
+    expect(theJob()?.status).toBe('pending');
+    await open('project-a');
+    await vi.waitFor(() => expect(textures()).toHaveLength(2));
+    expect(textures().map(([, payload]) => payload.slot)).toEqual(['base_color', 'normal_map']);
+    expect(theJob()?.status).toBe('completed');
+  });
+
+  it('waits for sprite sheet dimensions before applying a texture or sheet to the owning project', async () => {
+    let finishDimensions!: () => void;
+    let images = 0;
+    const placements = () => engine.mock.calls.filter(([command]) => command === 'load_texture' || command === 'set_sprite_sheet');
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    try {
+      URL.createObjectURL = vi.fn(() => 'blob:synthetic-sheet');
+      URL.revokeObjectURL = vi.fn();
+      vi.stubGlobal('Image', class {
+        naturalWidth = 256;
+        naturalHeight = 64;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_url: string) {
+          if (++images === 1) finishDimensions = () => this.onload?.();
+          else queueMicrotask(() => this.onload?.());
+        }
+      });
+      useGenerationStore.setState({ jobs: { sheet: {
+        id: 'sheet', jobId: 'sheet-1', type: 'sprite_sheet', prompt: 'walking', status: 'pending', progress: 0,
+        provider: 'replicate', createdAt: 0, projectId: 'project-a', usageId: 'use-1', targetEntityId: 'sprite', autoPlace: true,
+      } } });
+      server.mockImplementation((url) => url.includes('/status')
+        ? Response.json({ status: 'completed', progress: 100, resultUrl: SKY }) : answer(url));
+      renderHook(() => useGenerationPolling());
+      await vi.waitFor(() => expect(images).toBe(1));
+      expect(placements()).toEqual([]);
+      await open('project-b');
+      await act(async () => { finishDimensions(); await vi.advanceTimersByTimeAsync(100); });
+      expect(placements()).toEqual([]);
+      expect(calls('/api/generate/refund')).toEqual([]);
+      expect(theJob()?.status).toBe('pending');
+      await open('project-a');
+      await vi.waitFor(() => expect(placements().map(([command]) => command)).toEqual(['load_texture', 'set_sprite_sheet']));
+      expect(theJob()?.status).toBe('completed');
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
   });
 
   it('does not start a second poll while the original project status read remains in flight', async () => {
@@ -336,7 +651,7 @@ describe('a generation of a project that is no longer open', () => {
     await startSky();
     const saved = JSON.parse(calls('/api/jobs')[0]![1]!);
     useGenerationStore.setState({ jobs: {} });
-    useEditorStore.setState({ projectId: 'project-b' });
+    openReady('project-b');
     server.mockImplementation((url) => (url === '/api/jobs?status=active'
       ? Response.json({ jobs: [{ ...saved, id: 'row-1', status: 'pending', progress: 0, createdAt: '2026-12-01T00:00:00Z' }] })
       : answer(url)));

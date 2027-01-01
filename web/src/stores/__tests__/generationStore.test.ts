@@ -410,7 +410,7 @@ describe('generationStore', () => {
         );
         expect(postCalls).toHaveLength(1);
         const body = JSON.parse((postCalls[0][1] as RequestInit).body as string);
-        expect(body.parameters).toEqual({ projectId: null });
+        expect(body.parameters).toEqual({ projectId: null, clientSubmissionId: 'client-123' });
       });
     });
 

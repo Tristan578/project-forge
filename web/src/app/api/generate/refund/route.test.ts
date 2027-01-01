@@ -78,6 +78,12 @@ describe('POST /api/generate/refund', () => {
     expect(data.code).toBe('VALIDATION_ERROR');
   });
 
+  it.each([undefined, 'not-a-uuid'])('requires a valid saved row ID for provider-failure refund: %s', async (generationJobId) => {
+    const res = await POST(makeRequest({ usageId: 'usage-1', providerFailure: true, generationJobId }));
+    expect(res.status).toBe(422);
+    expect(refundTokens).not.toHaveBeenCalled();
+  });
+
   it('returns 500 when refund fails', async () => {
     vi.mocked(refundTokens).mockRejectedValue(new Error('Refund failed'));
 

@@ -486,6 +486,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
   setSceneDispatcher(tracked);
   setAssetDispatcher(tracked);
   setEditModeDispatcher(tracked);
+  useEditorStore.setState((state) => ({ generationEngineAttachRevision: state.generationEngineAttachRevision + 1 }));
 }
 
 /** Get the raw command dispatcher for direct engine communication. */

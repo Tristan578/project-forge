@@ -19,11 +19,12 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useGenerationStore } from '@/stores/generationStore';
+import { useGenerationStore, type GenerationJob } from '@/stores/generationStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { useUserStore } from '@/stores/userStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { isJobOfProject } from '@/lib/generation/jobProject';
+import { isGraphOfOpenScene } from '@/lib/scenes/deletedEntities';
 import { getStatusEndpoint } from '@/lib/generation/statusEndpoints';
 import { postProcess, inferSfxCategory } from '@/lib/generate/postProcess';
 import { analyzeModelQuality } from '@/lib/generate/modelQuality';
@@ -92,9 +93,30 @@ interface DurableJobRow {
   errorMessage: string | null;
 }
 
+/** A named project must have its own accepted load confirmed by the engine. */
+function canUseProjectScene(job: GenerationJob): boolean {
+  const state = useEditorStore.getState();
+  if (!isJobOfProject(job, state.projectId)) return false;
+  // Historical ownerless jobs retain their explicitly documented legacy behavior.
+  if (job.projectId === undefined) return true;
+  if (!state.isEngineAttached() || state.sceneLoadError || !isGraphOfOpenScene()) return false;
+  return job.projectId === null || state.confirmedGenerationProjectRevision === state.projectRevision;
+}
+
+type DurableSettlement = 'settled' | 'active' | 'deferred';
+// Both the live durable fast path and the hydration sync can reach the same
+// row, even across actual React hook unmount/remount. Share its settlement.
+const durableSettlements = new Map<string, Promise<DurableSettlement>>();
+class SavedCompletionConflict extends Error {}
+
 export function useGenerationPolling() {
   const jobs = useGenerationStore((s) => s.jobs);
   const projectId = useEditorStore((s) => s.projectId);
+  const projectReadyRevision = useEditorStore((s) => s.confirmedGenerationProjectRevision);
+  const sceneLoadCount = useEditorStore((s) => s.sceneLoadCount);
+  const openedSceneCount = useEditorStore((s) => s.openedSceneCount);
+  const sceneLoadError = useEditorStore((s) => s.sceneLoadError);
+  const engineAttachRevision = useEditorStore((s) => s.generationEngineAttachRevision);
   const updateJob = useGenerationStore((s) => s.updateJob);
   const timersRef = useRef<Record<string, NodeJS.Timeout>>({});
   const startedAtRef = useRef<Record<string, number>>({});
@@ -191,7 +213,7 @@ export function useGenerationPolling() {
         const current = useGenerationStore.getState().jobs[id];
         return !!current && current.needsCompletionSync !== true
           && current.status !== 'completed' && current.status !== 'failed'
-          && isJobOfProject(current, useEditorStore.getState().projectId);
+          && canUseProjectScene(current);
       };
       if (!livePollCurrent() || inFlightPollsRef.current[id]) return;
       inFlightPollsRef.current[id] = true;
@@ -223,7 +245,6 @@ export function useGenerationPolling() {
       // Keep the existing five-minute overall cap independent of focus events
       // or the selected safety interval.
       if (Date.now() - startedAt >= MAX_POLL_DURATION_MS) {
-        await triggerRefund(id);
         // Prefer whatever the status route last told us. "Generation timed
         // out" is accurate but useless when the real story is "the status
         // route has been returning 500 for five minutes".
@@ -237,7 +258,7 @@ export function useGenerationPolling() {
         // just ended in an indefinite red toast nothing to do about it. A
         // status route's own message already carries its guidance, so it is
         // passed through unchanged.
-        failJob(id, lastStatusErrorRef.current[id] ?? withRetryGuidance('Generation timed out'));
+        if (!(await settleProviderFailure(id, type, jobId, lastStatusErrorRef.current[id] ?? withRetryGuidance('Generation timed out'), livePollCurrent))) return;
         delete lastStatusErrorRef.current[id];
         stopPolling(id);
         return;
@@ -304,8 +325,7 @@ export function useGenerationPolling() {
           // polling, so a DB blip never refunds a job the provider is still
           // finishing.
           if (response.status === 404) {
-            await triggerRefund(id);
-            failJob(id, message ?? JOB_NOT_FOUND_MESSAGE);
+            if (!(await settleProviderFailure(id, type, jobId, message ?? JOB_NOT_FOUND_MESSAGE, livePollCurrent))) return;
             delete lastStatusErrorRef.current[id];
             stopPolling(id);
             return;
@@ -328,12 +348,11 @@ export function useGenerationPolling() {
           // Stop polling
           stopPolling(id);
         } else if (data.status === 'failed') {
-          await triggerRefund(id);
           // Same rule as the timeout fallback above: the provider reported a
           // terminal failure with no message of its own, so the bare sentence
           // gets the next step appended.
           // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank job error is unset; falls back to a generated retry message
-          failJob(id, data.error || withRetryGuidance('Generation failed'));
+          if (!(await settleProviderFailure(id, type, jobId, data.error || withRetryGuidance('Generation failed'), livePollCurrent))) return;
 
           // Stop polling
           stopPolling(id);
@@ -364,6 +383,63 @@ export function useGenerationPolling() {
     void poll();
   }
 
+  /** Authoritative persisted completion comes before a stale provider failure,
+   * including when QStash has since been disabled. A failed DB read cannot
+   * establish that a paid durable artifact is missing. Leave it recoverable. */
+  async function settleSavedRowBeforeFailure(id: string, type: string, jobId: string, isCurrent: () => boolean): Promise<'none' | 'handled' | 'retry'> {
+    const job = useGenerationStore.getState().jobs[id];
+    if (!isCurrent()) return 'handled';
+    if (!job?.durable || !job.dbId) return 'none';
+    try {
+      const result = await fetch(`/api/jobs/${encodeURIComponent(job.dbId)}`);
+      if (!isCurrent()) return 'handled';
+      if (!result.ok) return 'retry';
+      const row = await result.json() as DurableJobRow;
+      if (!isCurrent()) return 'handled';
+      if (row.status === 'completed' || row.status === 'failed') {
+        await settleFromDurableRow(id, type, jobId, row);
+        return 'handled';
+      }
+      return 'none';
+    } catch (err) {
+      console.error('Could not reconcile saved generation before provider failure:', err);
+      return 'retry';
+    }
+  }
+
+  async function settleProviderFailure(id: string, type: string, jobId: string, message: string, isCurrent: () => boolean): Promise<boolean> {
+    const saved = await settleSavedRowBeforeFailure(id, type, jobId, isCurrent);
+    if (saved === 'retry') {
+      deferUnconfirmedSavedResult(id, isCurrent);
+      return true;
+    }
+    if (saved === 'handled') return true;
+    if (!isCurrent()) return true;
+    const job = useGenerationStore.getState().jobs[id];
+    try {
+      await triggerRefund(id, isCurrent, job?.durable === true && !!job.dbId);
+    } catch (err) {
+      if (!(err instanceof SavedCompletionConflict)) throw err;
+      const recovered = await settleSavedRowBeforeFailure(id, type, jobId, isCurrent);
+      if (recovered !== 'handled') deferUnconfirmedSavedResult(id, isCurrent);
+      return true;
+    }
+    if (isCurrent()) failJob(id, message);
+    return true;
+  }
+
+  function deferUnconfirmedSavedResult(id: string, isCurrent: () => boolean) {
+    if (!isCurrent()) return;
+    // Stop the provider loop at its existing deadline. Never PATCH a guessed
+    // terminal status or refund an artifact we cannot currently verify.
+    useGenerationStore.setState((state) => {
+      const job = state.jobs[id];
+      if (!job) return state;
+      return { jobs: { ...state.jobs, [id]: { ...job, status: 'pending', needsCompletionSync: true } } };
+    });
+    showPersistentError('Could not check the saved generation. Reopen its project to retry. A refund has not been confirmed.', { id: `generation-saved-unconfirmed:${id}` });
+  }
+
   /**
    * Apply a DB row the durable callback finalized. Returns settled when the row was
    * terminal and has been reflected (imported or failed with applicable refund), active when
@@ -381,9 +457,70 @@ export function useGenerationPolling() {
     type: string,
     jobId: string,
     dbJob: DurableJobRow,
-  ): Promise<'settled' | 'active' | 'deferred'> {
+  ): Promise<DurableSettlement> {
     const current = useGenerationStore.getState().jobs[id];
     if (!current) return 'deferred';
+    if (dbJob.status !== 'completed' && dbJob.status !== 'failed') {
+      if (current.needsCompletionSync === true) updateJob(id, { needsCompletionSync: false });
+      return 'active';
+    }
+    const key = current.dbId ?? id;
+    const existing = durableSettlements.get(key);
+    if (existing) return existing;
+    let valid = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stillOwned = () => valid;
+    const work = Promise.resolve().then(async () => {
+      const result = await applyDurableRow(id, type, jobId, dbJob, stillOwned);
+      if (!stillOwned()) return 'deferred' as const;
+      const latest = useGenerationStore.getState().jobs[id];
+      if (result !== 'deferred' && latest?.needsCompletionSync === true) {
+        updateJob(id, { needsCompletionSync: false });
+        if (result === 'settled' && latest.dbId) {
+          announceFinishedWhileAway(id);
+          // Keep the independent reflected latch for terminal hydrated jobs,
+          // but only the shared settlement owner is allowed to send it.
+          fetch(`/api/jobs/${encodeURIComponent(latest.dbId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ imported: true, ...(useGenerationStore.getState().jobs[id]?.status === 'failed' && { status: 'failed' }) }),
+          }).catch((err) => console.error('Failed to mark job imported:', err));
+        }
+      }
+      return result;
+    });
+    // A stalled network or decode must not hold a shared remount lock forever.
+    // The old continuation is revoked before making saved-row recovery eligible
+    // again. The five-minute bound matches the existing overall polling cap;
+    // expiration is a deferral, NOT a provider failure or refund.
+    const expiry = new Promise<DurableSettlement>((resolve) => {
+      timer = setTimeout(() => {
+        valid = false;
+        const latest = useGenerationStore.getState().jobs[id];
+        if (latest && latest.dbId === current.dbId && latest.jobId === current.jobId && latest.createdAt === current.createdAt
+            && !((latest.status === 'completed' || latest.status === 'failed') && latest.needsCompletionSync !== true)) {
+          useGenerationStore.setState((state) => {
+            const job = state.jobs[id];
+            if (!job) return state;
+            return { jobs: { ...state.jobs, [id]: { ...job, needsCompletionSync: true,
+              status: job.status === 'failed' ? 'failed' : 'downloading' } } };
+          });
+          if (canUseProjectScene(latest)) showPersistentError('The saved result did not finish importing. Reopen its project to retry.', { id: `generation-saved-unconfirmed:${id}` });
+        }
+        resolve('deferred');
+      }, MAX_POLL_DURATION_MS);
+    });
+    const settlement = Promise.race([work, expiry]).finally(() => {
+      clearTimeout(timer);
+      if (durableSettlements.get(key) === settlement) durableSettlements.delete(key);
+    });
+    durableSettlements.set(key, settlement);
+    return settlement;
+  }
+
+  async function applyDurableRow(id: string, type: string, jobId: string, dbJob: DurableJobRow, stillOwned: () => boolean): Promise<DurableSettlement> {
+    const current = useGenerationStore.getState().jobs[id];
+    if (!stillOwned() || !current || !canUseProjectScene(current)) return 'deferred';
     if ((current.status === 'completed' || current.status === 'failed')
         && current.needsCompletionSync !== true) return 'settled';
     if (dbJob.status === 'completed') {
@@ -406,10 +543,15 @@ export function useGenerationPolling() {
         progress: 100,
         resultUrl: dbJob.resultUrl ?? undefined,
         maps,
-      }, true);
+      }, true, stillOwned);
     }
     if (dbJob.status === 'failed') {
-      await triggerRefund(id);
+      const stillCurrent = () => {
+        const latest = useGenerationStore.getState().jobs[id];
+        return stillOwned() && !!latest && canUseProjectScene(latest) && (latest.status !== 'completed' || latest.needsCompletionSync === true);
+      };
+      await triggerRefund(id, stillCurrent);
+      if (!stillCurrent()) return 'deferred';
       // Same rule as the provider-failure branch: the message a server route
       // wrote is passed through; the bare fallback gets the next step appended.
       // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank job error is unset; falls back to a generated retry message
@@ -463,12 +605,13 @@ export function useGenerationPolling() {
     type: string,
     data: StatusResponse,
     fromDurableRow = false,
+    stillOwned: () => boolean = () => true,
   ): Promise<'settled' | 'deferred'> {
     const job = useGenerationStore.getState().jobs[id];
     if (!job) return 'deferred';
     const canImport = () => {
       const current = useGenerationStore.getState().jobs[id];
-      if (!current || !isJobOfProject(current, useEditorStore.getState().projectId)) return false;
+      if (!stillOwned() || !current || !canUseProjectScene(current)) return false;
       const terminal = current.status === 'completed' || current.status === 'failed';
       // A hydrated terminal row is only a server verdict until local import or
       // failure/refund reconciliation clears its needs-sync marker.
@@ -763,6 +906,17 @@ export function useGenerationPolling() {
         const imgDims = await getImageDimensions(blob);
         requireItsProject();
 
+        // Prepare all sheet metadata before the first editor mutation. A
+        // failed decode/slice or project switch must not leave half a sheet.
+        const grid = detectGridDimensions(imgDims.width, imgDims.height);
+        const frames = sliceSheet(imgDims.width, imgDims.height, grid.rows, grid.columns);
+        const sheetData = buildSpriteSheetData(
+          assetName,
+          { width: imgDims.width, height: imgDims.height, grid, frames },
+          assetName,
+        );
+        requireItsProject();
+
         // A sheet aimed at a 2D sprite goes to the sprite's own slot (#10399).
         // It is still not cut into frames: the sheet names its texture by
         // `assetName`, while the engine registers the texture under a fresh id
@@ -775,15 +929,6 @@ export function useGenerationPolling() {
               defaultTextureSlot(entityId, useEditorStore.getState().sprites),
             ))
           : { autoPlaced: false };
-
-        // Slice the sprite sheet into individual frames
-        const grid = detectGridDimensions(imgDims.width, imgDims.height);
-        const frames = sliceSheet(imgDims.width, imgDims.height, grid.rows, grid.columns);
-        const sheetData = buildSpriteSheetData(
-          assetName,
-          { width: imgDims.width, height: imgDims.height, grid, frames },
-          assetName,
-        );
 
         if (shouldPlace) {
           useEditorStore.getState().setSpriteSheet(entityId, sheetData);
@@ -838,6 +983,7 @@ export function useGenerationPolling() {
       }
       return 'settled';
     } catch (err) {
+      if (!stillOwned()) return 'deferred';
       if (!canImport()) {
         const current = useGenerationStore.getState().jobs[id];
         // A saved-row hydration, or another already-reflected import, has
@@ -869,7 +1015,16 @@ export function useGenerationPolling() {
       // upstream, #8757). triggerRefund is idempotent server-side (refundTokens uses a
       // CTE ON CONFLICT keyed on usageId) and polling has already stopped by the time
       // this branch is reached, so it fires at most once per job.
-      const refunded = await triggerRefund(id);
+      if (!fromDurableRow) {
+        const saved = await settleSavedRowBeforeFailure(id, type, job.jobId, canImport);
+        if (saved === 'handled') return 'deferred';
+        if (saved === 'retry') {
+          deferUnconfirmedSavedResult(id, canImport);
+          return 'deferred';
+        }
+      }
+      const refunded = await triggerRefund(id, canImport);
+      if (!canImport()) return 'deferred';
       failJob(id, err instanceof Error ? err.message : 'Download failed', {
         userFacing: false,
         refunded,
@@ -971,43 +1126,51 @@ export function useGenerationPolling() {
    * return) and `false` when the refund API fails after three attempts and the
    * work is queued for a future session.
    */
-  async function triggerRefund(id: string): Promise<boolean> {
+  async function triggerRefund(id: string, isCurrent: () => boolean = () => true, providerFailure = false): Promise<boolean> {
     const job = useGenerationStore.getState().jobs[id];
-    if (!job?.usageId) return false;
+    if (!job?.usageId || !isCurrent()) return false;
 
     try {
       await retryWithBackoff(
-        () =>
-          fetch('/api/generate/refund', {
+        () => {
+          if (!isCurrent()) throw Object.assign(new Error('Generation failure was superseded'), { status: 409 });
+          return fetch('/api/generate/refund', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ usageId: job.usageId }),
+            body: JSON.stringify({ usageId: job.usageId, ...(providerFailure && { providerFailure: true, generationJobId: job.dbId }) }),
           }).then((res) => {
             if (!res.ok) {
+              if (providerFailure && res.status === 409) throw Object.assign(new SavedCompletionConflict('Saved result already completed'), { status: 409 });
               const err = new Error(`Refund API error: ${res.status}`);
               (err as Error & { status: number }).status = res.status;
               throw err;
             }
-          }),
+          });
+        },
         {
           maxAttempts: 3,
           baseDelayMs: 500,
           isRetryable: (err) => {
             const status = (err as Error & { status?: number }).status;
-            return status === undefined || status >= 500;
+            return isCurrent() && (status === undefined || status >= 500);
           },
         },
       );
+      if (!isCurrent()) return false;
       await useUserStore.getState().fetchBalance();
+      if (!isCurrent()) return false;
       showSuccess('Tokens refunded for the failed generation.');
       return true;
     } catch (err) {
+      if (!isCurrent()) return false;
+      if (err instanceof SavedCompletionConflict) throw err;
       console.error('Token refund failed after retries — queuing for next session:', err);
       enqueueFailedRefund({
         jobId: job.usageId,
         provider: job.type,
         amount: 0,
         timestamp: Date.now(),
+        ...(providerFailure && { providerFailure: true, generationJobId: job.dbId }),
       });
       return false;
     }
@@ -1103,7 +1266,7 @@ export function useGenerationPolling() {
   // this path and the poll fast path read one source, GET /api/jobs/[id].
   useEffect(() => {
     for (const job of Object.values(jobs)) {
-      if (job.needsCompletionSync !== true || !job.dbId || !isJobOfProject(job, projectId)) continue;
+      if (job.needsCompletionSync !== true || !job.dbId || !canUseProjectScene(job)) continue;
       if (syncingRef.current.has(job.id)) continue;
       syncingRef.current.add(job.id);
       const { id, dbId, type, jobId } = job;
@@ -1117,26 +1280,8 @@ export function useGenerationPolling() {
             return;
           }
           const dbJob = (await res.json()) as DurableJobRow;
-          if (!isJobOfProject(job, useEditorStore.getState().projectId)) return;
-          const settlement = await settleFromDurableRow(id, type, jobId, dbJob);
-          // Deferred imports retain their not-yet-imported marker and DB sync
-          // intent. Do not mark the row imported or re-poll the provider.
-          if (settlement === 'deferred') return;
-          updateJob(id, { needsCompletionSync: false });
-          if (settlement === 'settled') {
-            announceFinishedWhileAway(id);
-            // Mark the row reflected so the list route stops returning it.
-            // The failed branch's own status sync carries no `imported` (the
-            // store never sends false, and the route ignores false), so this
-            // and that unordered PATCH cannot race the row back to 0.
-            fetch(`/api/jobs/${encodeURIComponent(dbId)}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              // Sent with the status when it failed: a finished row that reads imported is not refunded
-              // any more, and the status sync above can be lost while this one arrives.
-              body: JSON.stringify({ imported: true, ...(useGenerationStore.getState().jobs[id]?.status === 'failed' && { status: 'failed' }) }),
-            }).catch((err) => console.error('Failed to mark job imported:', err));
-          }
+          if (!canUseProjectScene(job)) return;
+          await settleFromDurableRow(id, type, jobId, dbJob);
         } catch (err) {
           console.error('Durable completion sync error:', err);
           restoreHydratedTerminal(id);
@@ -1146,12 +1291,12 @@ export function useGenerationPolling() {
       })();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobs, projectId]);
+  }, [jobs, projectId, projectReadyRevision, sceneLoadCount, openedSceneCount, sceneLoadError, engineAttachRevision]);
 
   useEffect(() => {
     // The job of another project waits until that one is open: its result belongs there.
     const activeJobs = Object.values(jobs).filter(
-      (j) => (j.status === 'pending' || j.status === 'processing') && j.needsCompletionSync !== true && isJobOfProject(j, projectId)
+      (j) => (j.status === 'pending' || j.status === 'processing') && j.needsCompletionSync !== true && canUseProjectScene(j)
     );
 
     for (const job of activeJobs) {
@@ -1173,5 +1318,5 @@ export function useGenerationPolling() {
     // in-flight polls every time updateJob() causes a re-render (PF-699 desync bug).
     // Unmount cleanup is handled by the separate [] -deps effect above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobs, projectId]);
+  }, [jobs, projectId, projectReadyRevision, sceneLoadCount, openedSceneCount, sceneLoadError, engineAttachRevision]);
 }

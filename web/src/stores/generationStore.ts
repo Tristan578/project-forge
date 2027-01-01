@@ -96,6 +96,9 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     // autoPlace/targetEntityId/materialSlot/projectId are stored in the parameters JSONB
     // column so they survive page refresh and are restored in hydrateFromServer.
     const parameters: Record<string, unknown> = {};
+    // The authenticated row may be visible in the list before this POST's
+    // acknowledgement arrives. Carry its initiating local identity with it.
+    parameters['clientSubmissionId'] = job.id;
     if (job.autoPlace !== undefined) parameters['autoPlace'] = job.autoPlace;
     if (job.targetEntityId !== undefined) parameters['targetEntityId'] = job.targetEntityId;
     if (job.materialSlot !== undefined) parameters['materialSlot'] = job.materialSlot;
@@ -137,7 +140,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
           // Inline import can finish before the POST establishes the DB id.
           // Replay the latest state so the persisted job cannot remain pending.
           const latest = get().jobs[job.id];
-          if (latest && (latest.status !== job.status || latest.progress !== job.progress || latest.resultUrl !== job.resultUrl || latest.error !== job.error)) get().updateJob(job.id, {
+          if (latest && latest.needsCompletionSync !== true && (latest.status !== job.status || latest.progress !== job.progress || latest.resultUrl !== job.resultUrl || latest.error !== job.error)) get().updateJob(job.id, {
             status: latest.status, progress: latest.progress,
             resultUrl: latest.resultUrl, error: latest.error,
           });
@@ -247,6 +250,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
       }
 
       const hydratedJobs: Record<string, GenerationJob> = {};
+      const submissionIds = new Map<string, string>();
       let artifactRecoveryFailed = false;
       for (const sj of serverJobs) {
         const localId = `hydrated_${sj.id}`;
@@ -255,6 +259,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
           sj.parameters && typeof sj.parameters === 'object'
             ? (sj.parameters as Record<string, unknown>)
             : {};
+        if (typeof params['clientSubmissionId'] === 'string') submissionIds.set(localId, params['clientSubmissionId']);
         let resultUrl = typeof sj.resultUrl === 'string' ? sj.resultUrl : undefined;
         if (sj.hasInlineResult === true) {
           try {
@@ -326,7 +331,16 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
           if (job.dbId) localByDbId.set(job.dbId, id);
         }
         for (const hydrated of Object.values(hydratedJobs)) {
-          const existingId = hydrated.dbId ? localByDbId.get(hydrated.dbId) : undefined;
+          let existingId = hydrated.dbId ? localByDbId.get(hydrated.dbId) : undefined;
+          if (existingId === undefined) {
+            const submissionId = submissionIds.get(hydrated.id);
+            const local = submissionId !== undefined && Object.hasOwn(jobs, submissionId) ? jobs[submissionId] : undefined;
+            // Adopt only the initiating local submission before its DB ID is
+            // established; never conflate two distinct known database rows or
+            // guess identity from providerJobId alone.
+            if (local && local.dbId === undefined && local.jobId === hydrated.jobId && local.provider === hydrated.provider
+                && local.type === hydrated.type && local.projectId === hydrated.projectId) existingId = submissionId;
+          }
           if (existingId === undefined) {
             newlyHydrated[hydrated.id] = hydrated;
             if (hydrated.dbId) localByDbId.set(hydrated.dbId, hydrated.id);
@@ -343,6 +357,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
           // the existing record's completion sync instead of a provider poll.
           jobs[existingId] = {
             ...existing,
+            dbId: existing.dbId ?? hydrated.dbId,
             projectId: existing.projectId === undefined ? hydrated.projectId : existing.projectId,
             ...(!alreadyReflected && hydrated.needsCompletionSync === true && {
               status: hydrated.status === 'failed' ? 'failed' : 'downloading',
@@ -350,6 +365,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
               needsCompletionSync: true,
             }),
           };
+          if (hydrated.dbId) localByDbId.set(hydrated.dbId, existingId);
         }
         // Preserve the old ordering: hydrated history first, existing live jobs last.
         return { jobs: { ...newlyHydrated, ...jobs }, hydrated: true, durableCompletionEnabled: data.durableCompletionEnabled === true };

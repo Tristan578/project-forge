@@ -40,17 +40,19 @@ async function charge(): Promise<string> {
   return result.usageId;
 }
 
-async function addJob(usageId: string, status: string, imported: number, userId = ref.userId): Promise<void> {
-  await harness().neonSql`
+async function addJob(usageId: string, status: string, imported: number, userId = ref.userId): Promise<string> {
+  const [row] = await harness().neonSql`
     INSERT INTO generation_jobs (user_id, provider, provider_job_id, type, prompt, status, imported, token_usage_id)
     VALUES (${userId}::uuid, 'meshy', 'task-1', 'model', 'a chair', ${status}::job_status, ${imported}, ${usageId})
+    RETURNING id
   `;
+  return String(row.id);
 }
 
-async function requestRefund(usageId: string): Promise<{ status: number; addon: number }> {
+async function requestRefund(usageId: string, generationJobId?: string): Promise<{ status: number; addon: number }> {
   const res = await POST(new NextRequest('http://test/api/generate/refund', {
     method: 'POST',
-    body: JSON.stringify({ usageId }),
+    body: JSON.stringify({ usageId, ...(generationJobId !== undefined && { providerFailure: true, generationJobId }) }),
   }));
   const user = await getUserRow(harness().neonSql, ref.userId);
   return { status: res.status, addon: Number(user?.addon_tokens) };
@@ -72,6 +74,38 @@ describe('POST /api/generate/refund', () => {
     const usageId = await charge();
     await addJob(usageId, 'completed', 1);
     expect(await requestRefund(usageId)).toEqual({ status: 409, addon: 400 });
+  });
+
+  it('refuses a stale provider failure for an authoritative, unimported completion', async () => {
+    const usageId = await charge();
+    const id = await addJob(usageId, 'completed', 0);
+    expect(await requestRefund(usageId, id)).toEqual({ status: 409, addon: 400 });
+    // Genuine artifact import failure retains the existing refund path.
+    expect(await requestRefund(usageId)).toEqual({ status: 200, addon: 500 });
+  });
+
+  it('permits a provider failure refund for a failed job', async () => {
+    const usageId = await charge();
+    const id = await addJob(usageId, 'failed', 0);
+    expect(await requestRefund(usageId, id)).toEqual({ status: 200, addon: 500 });
+  });
+
+  it('claims a nonterminal owned job as failed before refund and prevents a later durable callback from finalizing it', async () => {
+    const usageId = await charge();
+    const id = await addJob(usageId, 'processing', 0);
+    expect(await requestRefund(usageId, id)).toEqual({ status: 200, addon: 500 });
+    const { updateJobStatusByProviderJob } = await import('@/lib/generate/jobRecord');
+    await updateJobStatusByProviderJob('task-1', ref.userId, { status: 'completed', progress: 100, resultUrl: 'https://cdn.example.com/model.glb' });
+    const [row] = await harness().neonSql`SELECT status, imported FROM generation_jobs WHERE id = ${id}::uuid`;
+    expect(row).toMatchObject({ status: 'failed', imported: 0 });
+    expect(await requestRefund(usageId, id)).toEqual({ status: 200, addon: 500 });
+  });
+
+  it('refuses a provider failure claim for a row belonging to another account', async () => {
+    const usageId = await charge();
+    const other = (await seedUser(harness().neonSql)).id;
+    const id = await addJob(usageId, 'processing', 0, other);
+    expect(await requestRefund(usageId, id)).toEqual({ status: 404, addon: 400 });
   });
 
   it.each([

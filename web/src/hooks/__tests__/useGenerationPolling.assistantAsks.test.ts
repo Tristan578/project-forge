@@ -13,7 +13,7 @@ vi.mock('sonner', () => ({ toast: { warning: vi.fn() } }));
 vi.mock('@/lib/monitoring/sentry-client', () => ({ captureException: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ showSuccess: vi.fn(), showPersistentError: vi.fn(), showInfo: vi.fn() }));
 vi.mock('@/stores/editorStore', () => {
-  const state = { projectId: null, setCustomSkybox };
+  const state = { projectId: null, setCustomSkybox, isEngineAttached: () => true };
   return { useEditorStore: Object.assign((select: (s: typeof state) => unknown) => select(state), { getState: () => state }) };
 });
 vi.mock('@/stores/userStore', () => ({

@@ -331,9 +331,16 @@ export function handleTransformEvent(
       const payload = castPayload<{ name: string }>(data);
       recoverySceneLoaded();
       sceneOpened();
+      const { projectRevision, pendingGenerationProjectRevision, confirmedGenerationProjectRevision } = useEditorStore.getState();
       useEditorStore.setState({
         sceneName: payload.name,
         sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
+        // Engine callbacks are synchronous, and apply_scene_load processes the
+        // last queued load. Only an accepted project-open load may confirm a
+        // revision; an outgoing scene event cannot confirm an optimistic ID.
+        confirmedGenerationProjectRevision: pendingGenerationProjectRevision === projectRevision
+          ? projectRevision : confirmedGenerationProjectRevision,
+        pendingGenerationProjectRevision: null,
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).
         sceneModified: editorDataEditedSinceLoad(),

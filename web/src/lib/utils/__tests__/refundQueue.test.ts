@@ -48,6 +48,14 @@ afterEach(() => {
 });
 
 describe('enqueueFailedRefund', () => {
+  it('preserves the provider-status refund guard through a persisted retry', async () => {
+    enqueueFailedRefund(makeRefund('provider-1', { providerFailure: true, generationJobId: 'row-1' }));
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 409 });
+    await processFailedRefunds();
+    expect(JSON.parse(String(mockFetch.mock.calls[0][1].body))).toEqual({ usageId: 'provider-1', providerFailure: true, generationJobId: 'row-1' });
+    expect(getFailedRefunds()).toEqual([]);
+  });
+
   it('adds an entry to an empty queue', () => {
     enqueueFailedRefund(makeRefund('job-1'));
     const queue = getFailedRefunds();

@@ -15,6 +15,9 @@ export interface FailedRefund {
   provider: string;
   amount: number;
   timestamp: number;
+  /** Keep the saved-completion guard when retrying a provider-status failure. */
+  providerFailure?: boolean;
+  generationJobId?: string | undefined;
 }
 
 const STORAGE_KEY = 'forge-failed-refunds';
@@ -27,7 +30,9 @@ function isValidRefund(item: unknown): item is FailedRefund {
     typeof obj.jobId === 'string' &&
     typeof obj.provider === 'string' &&
     typeof obj.amount === 'number' &&
-    typeof obj.timestamp === 'number'
+    typeof obj.timestamp === 'number' &&
+    (obj.providerFailure === undefined || typeof obj.providerFailure === 'boolean') &&
+    (obj.providerFailure !== true || typeof obj.generationJobId === 'string')
   );
 }
 
@@ -91,7 +96,7 @@ export async function processFailedRefunds(): Promise<void> {
           fetch('/api/generate/refund', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ usageId: refund.jobId }),
+            body: JSON.stringify({ usageId: refund.jobId, ...(refund.providerFailure === true && { providerFailure: true, generationJobId: refund.generationJobId }) }),
           }).then((res) => {
             if (!res.ok && res.status !== 409) {
               const err = new Error(`Refund failed: ${res.status}`);
