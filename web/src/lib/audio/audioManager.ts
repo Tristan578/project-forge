@@ -20,6 +20,8 @@ interface AudioInstance {
   source: AudioBufferSourceNode | null;
   gainNode: GainNode;
   pannerNode: PannerNode | null;
+  /** Ends a spatial sound at its Max Distance, which the inverse model of a panner does not read. */
+  rangeNode?: GainNode | undefined;
   isPlaying: boolean;
   isPaused: boolean;
   startTime: number;
@@ -295,12 +297,15 @@ class AudioManager {
 
     // Create panner node if spatial
     let pannerNode: PannerNode | null = null;
+    let rangeNode: GainNode | undefined;
     if (audioData.spatial) {
       pannerNode = ctx.createPanner();
       pannerNode.distanceModel = 'inverse';
       pannerNode.refDistance = clampFinite(audioData.refDistance, REF_DISTANCE_RANGE.min, REF_DISTANCE_RANGE.max, REF_DISTANCE_RANGE.fallback);
       pannerNode.maxDistance = clampFinite(audioData.maxDistance, MAX_DISTANCE_RANGE.min, MAX_DISTANCE_RANGE.max, MAX_DISTANCE_RANGE.fallback);
       pannerNode.rolloffFactor = clampFinite(audioData.rolloffFactor, ROLLOFF_RANGE.min, ROLLOFF_RANGE.max, ROLLOFF_RANGE.fallback);
+      rangeNode = ctx.createGain();
+      rangeNode.connect(gainNode);
     }
 
     // Create instance
@@ -310,6 +315,7 @@ class AudioManager {
       source: null,
       gainNode,
       pannerNode,
+      rangeNode,
       isPlaying: false,
       isPaused: false,
       startTime: 0,
@@ -360,10 +366,11 @@ class AudioManager {
     // Route through bus
     const bus = this.busFor(instance.bus);
 
-    // Connect: source → gain → [panner → [occlusionFilter]] → busGainNode
+    // Connect: source → [range] → gain → [panner → [occlusionFilter]] → busGainNode
     const occlusionFilter = this.occlusionFilters.get(instance.entityId);
     if (instance.pannerNode) {
-      const lastNode = source.connect(instance.gainNode).connect(instance.pannerNode);
+      source.connect(instance.rangeNode ?? instance.gainNode);
+      const lastNode = instance.gainNode.connect(instance.pannerNode);
       if (occlusionFilter && this.occlusionEnabled.has(instance.entityId)) {
         lastNode.connect(occlusionFilter).connect(bus.gainNode);
       } else {
@@ -538,9 +545,15 @@ class AudioManager {
   placeSounds({ listener, sources }: SoundPlaces): void {
     if (!this.ctx) return;
     this.updateListener(...(listener?.position ?? [0, 0, 0]), ...(listener?.forward ?? [0, 0, -1]));
-    for (const [key, { entityId }] of this.instances) {
+    const [x, y, z] = listener?.position ?? [0, 0, 0];
+    for (const [key, { entityId, pannerNode, rangeNode }] of this.instances) {
       const place = listener ? lookupOwn(sources, entityId) : [0, 0, 0] as const;
-      if (place) this.updatePosition(entityId, ...place, key.slice(entityId.length + 1));
+      if (!place) continue;
+      this.updatePosition(entityId, ...place, key.slice(entityId.length + 1));
+      if (!pannerNode || !rangeNode) continue;
+      // Over the last tenth of the way, so that the sound does not break off.
+      const left = 1 - Math.hypot(place[0] - x, place[1] - y, place[2] - z) / pannerNode.maxDistance;
+      rangeNode.gain.value = clampFinite(left * 10, 0, 1, rangeNode.gain.value);
     }
     this.hasGameEnded = !listener;
     if (listener) return;
