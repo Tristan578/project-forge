@@ -586,6 +586,10 @@ export function useGenerationPolling() {
           );
         } else if (appliedMaps === 0) {
           placementErrors.push('none of the maps that were asked for came back');
+        } else if (Array.isArray(chosenMaps)) {
+          const returned = data.maps;
+          const missing = chosenMaps.filter((map) => !Object.hasOwn(returned, String(map)));
+          if (missing.length > 0) placementErrors.push(`${missing.join(', ')} did not come back`);
         }
 
         updateJob(id, {

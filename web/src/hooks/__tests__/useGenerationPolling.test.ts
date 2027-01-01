@@ -2053,6 +2053,21 @@ describe('useGenerationPolling', () => {
       cleanup();
     });
 
+    it('names a chosen map that did not come back', async () => {
+      const cleanup = setupTextureCompletion({
+        autoPlace: true, targetEntityId: 'ent-tex-target', metadata: { maps: ['normal', 'ao'] },
+      });
+
+      renderHook(() => useGenerationPolling());
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+      expect(mockLoadTexture).toHaveBeenCalledTimes(1);
+      expect(mockUpdateJob).toHaveBeenCalledWith('at1', expect.objectContaining({
+        metadata: expect.objectContaining({ autoPlaced: false, placementError: 'ao did not come back' }),
+      }));
+      cleanup();
+    });
+
     it('does not record a texture as placed when none of the chosen maps came back', async () => {
       const cleanup = setupTextureCompletion({
         autoPlace: true, targetEntityId: 'ent-tex-target', metadata: { maps: ['ao'] },
