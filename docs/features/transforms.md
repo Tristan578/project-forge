@@ -5,7 +5,7 @@ Move, rotate, and scale entities using gizmos, the Inspector, or commands.
 ## Overview
 Every entity has a Transform with three components:
 - **Position** (X, Y, Z) — location in 3D space
-- **Rotation** (X, Y, Z) — orientation in euler degrees
+- **Rotation** (X, Y, Z) — orientation; the Inspector displays Euler degrees
 - **Scale** (X, Y, Z) — size multiplier per axis
 
 ## Gizmo Tools
@@ -35,11 +35,14 @@ The Transform section in the Inspector shows numeric XYZ fields. You can:
 - Copy/paste transforms between entities
 
 ## MCP Commands
+
+The public MCP `update_transform` tool expects Euler degrees. The handler converts them to radians before the store and raw engine command; the raw engine `update_transform` expects radians. This MCP example requests a 45-degree turn about Y.
+
 ```json
 {"command": "update_transform", "params": {
   "entityId": "entity_1",
   "position": [3.0, 1.0, 0.0],
-  "rotation": [0.0, 0.7853981633974483, 0.0],
+  "rotation": [0.0, 45.0, 0.0],
   "scale": [2.0, 2.0, 2.0]
 }}
 

@@ -91,8 +91,13 @@ describe('FORGE_TYPE_DEFINITIONS', () => {
     expect(text).toMatch(/worker/i);
   });
 
-  it('uses radians in the adjacent direct update_transform example', () => {
-    expect(doc('features/transforms.md')).toContain('"rotation": [0.0, 0.7853981633974483, 0.0]');
+  it('distinguishes the public MCP degrees contract from script and raw engine radians', () => {
+    const transforms = doc('features/transforms.md');
+    const mcp = transforms.split('## MCP Commands')[1]?.split('## Script API')[0] ?? '';
+    expect(mcp).toMatch(/MCP.*update_transform.*degrees/i);
+    expect(mcp).toMatch(/raw engine.*radians/i);
+    expect(mcp).toContain('"rotation": [0.0, 45.0, 0.0]');
+    expect(transforms).toContain('forge.setRotation(entityId, 0, Math.PI / 4, 0)');
   });
 
 });
