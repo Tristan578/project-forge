@@ -101,6 +101,25 @@ describe('the assistant asks for the state of a job', () => {
       expect(refunds).toBe(1);
     });
 
+    it('a last look without an answer does not hold the job for ever', async () => {
+      renderHook(() => useGenerationPolling());
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const answering = vi.mocked(fetch).getMockImplementation()!;
+      const limit = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+      vi.mocked(fetch).mockImplementation((url, init) => String(url).includes('/status')
+        ? new Promise((_, reject) => { init?.signal?.addEventListener('abort', () => reject(new Error('no answer'))); })
+        : answering(url, init));
+      vi.setSystemTime(Date.now() + 5 * 60 * 1000);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(timeout).toHaveBeenLastCalledWith(30_000);
+
+      await act(async () => { limit.abort(); await vi.advanceTimersByTimeAsync(0); });
+      expect(useGenerationStore.getState().jobs.job).toMatchObject({ status: 'failed' });
+      expect(refunds).toBe(1);
+      timeout.mockRestore();
+    });
+
     it('a job that has failed says why, and is refunded once', async () => {
       await sleepUntil({ status: 'failed', error: 'Skybox generation failed' });
       expect(useGenerationStore.getState().jobs.job).toMatchObject({ status: 'failed', error: 'Skybox generation failed' });

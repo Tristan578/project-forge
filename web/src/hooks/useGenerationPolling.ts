@@ -39,6 +39,8 @@ import { defaultTextureSlot } from '@/lib/engine/textureSlot';
 const POLL_INTERVAL_MS = 3000;
 const DURABLE_POLL_INTERVAL_MS = 30_000;
 const MAX_POLL_DURATION_MS = 5 * 60 * 1000;
+/** A look that gets no answer must end, because the next one waits for it, and so does the cap. */
+const READ_TIMEOUT_MS = 30_000;
 /**
  * Fallback source length for an async-generated music clip when neither the
  * status route nor the post-process metadata reports one. Matches the music
@@ -222,7 +224,9 @@ export function useGenerationPolling() {
         const durableJob = useGenerationStore.getState().jobs[id];
         if (durableJob?.dbId) {
           try {
-            const dbRes = await fetch(`/api/jobs/${encodeURIComponent(durableJob.dbId)}`);
+            const dbRes = await fetch(`/api/jobs/${encodeURIComponent(durableJob.dbId)}`, {
+              signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+            });
             if (dbRes.ok) {
               const dbJob = (await dbRes.json()) as DurableJobRow;
               if (await settleFromDurableRow(id, type, jobId, dbJob)) {
@@ -243,7 +247,9 @@ export function useGenerationPolling() {
         // urlencoded`, so a raw `+`/`&`/`#`/space in a provider id would be
         // corrupted or truncated. Provider prediction ids are url-safe today,
         // but encoding is the correct contract and defends any id shape (#9734).
-        const response = await fetch(`${endpoint}?jobId=${encodeURIComponent(jobId)}`);
+        const response = await fetch(`${endpoint}?jobId=${encodeURIComponent(jobId)}`, {
+          signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+        });
 
         if (!response.ok) {
           // Read the body BEFORE throwing. The route's message is written for

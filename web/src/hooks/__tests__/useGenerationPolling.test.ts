@@ -247,6 +247,7 @@ describe('useGenerationPolling', () => {
 
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining('/api/generate/model/status?jobId=job-j1'),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     fetchSpy.mockRestore();
   });
@@ -366,6 +367,7 @@ describe('useGenerationPolling', () => {
 
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining('/api/generate/texture/status'),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     fetchSpy.mockRestore();
   });
@@ -384,6 +386,7 @@ describe('useGenerationPolling', () => {
 
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining('/api/generate/skybox/status'),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     fetchSpy.mockRestore();
   });
@@ -402,6 +405,7 @@ describe('useGenerationPolling', () => {
 
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining('/api/generate/music/status'),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     fetchSpy.mockRestore();
   });
@@ -420,6 +424,7 @@ describe('useGenerationPolling', () => {
 
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining('/api/generate/sprite/status'),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     fetchSpy.mockRestore();
   });
@@ -438,6 +443,7 @@ describe('useGenerationPolling', () => {
 
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining('/api/generate/sprite-sheet/status'),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     fetchSpy.mockRestore();
   });
@@ -456,6 +462,7 @@ describe('useGenerationPolling', () => {
 
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining('/api/generate/tileset-gen/status'),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     fetchSpy.mockRestore();
   });
@@ -1676,6 +1683,7 @@ describe('useGenerationPolling', () => {
     // It must actually poll, not time out on its first tick.
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining('/api/generate/model/status?jobId=job-reuse'),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     const timedOut = mockUpdateJob.mock.calls.some(
       (c: unknown[]) => (c[1] as Record<string, unknown>).error === 'Generation timed out',
