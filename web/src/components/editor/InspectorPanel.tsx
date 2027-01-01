@@ -53,6 +53,7 @@ const EMPTY_COMPONENTS: string[] = [];
 export const InspectorPanel = memo(function InspectorPanel() {
   const isSectionVisible = useComplexityStore((s) => s.isInspectorSectionVisible);
   const primaryId = useEditorStore((s) => s.primaryId);
+  const describedId = useEditorStore((s) => s.describedId);
   const sceneEmpty = useEditorStore((s) => s.sceneGraph.rootIds.length === 0);
   const primaryName = useEditorStore((s) => s.primaryName);
   const primaryTransform = useEditorStore((s) => s.primaryTransform);
@@ -233,13 +234,23 @@ export const InspectorPanel = memo(function InspectorPanel() {
     );
   }
 
-  // While a game runs, the engine reports nothing about a newly selected object. The
-  // sections would show an object without parts: an unticked Physics box, for example.
-  if ((engineMode === 'play' || engineMode === 'paused') && !primaryTransform) {
+  // The optimistic selection can precede the engine's description by a frame.
+  // Never mount mutation controls with component buffers belonging to the old
+  // entity (or missing data mistaken for absent components). In Play/Pause the
+  // engine does not answer a new selection until Stop.
+  if (primaryId !== describedId || !primaryTransform) {
+    const running = engineMode === 'play' || engineMode === 'paused';
     return (
-      <div role="region" aria-label="Inspector" className="flex h-full flex-col bg-zinc-900 px-3 py-4 overflow-y-auto">
-        <h2 className="mb-4 text-sm font-semibold text-zinc-300">{primaryName ?? 'Inspector'}</h2>
-        <p className="text-xs text-zinc-400">The details of this object come back when you press Stop.</p>
+      <div role="region" aria-label="Inspector" className="flex h-full flex-col bg-[var(--sf-bg-app)] px-3 py-4 overflow-y-auto">
+        <h2 className="mb-4 text-sm font-semibold text-[var(--sf-text)]">{primaryName ?? 'Inspector'}</h2>
+        <p role="status" className="text-xs text-[var(--sf-text-secondary)]">
+          {running ? 'The details of this object come back when you press Stop.' : 'Waiting for engine data...'}
+        </p>
+        {!running && <div aria-hidden="true" className="mt-4 space-y-3">
+          <div className="h-3 w-24 animate-pulse rounded bg-[var(--sf-bg-surface)]" />
+          <div className="h-8 w-full animate-pulse rounded bg-[var(--sf-bg-surface)]" />
+          <div className="h-8 w-full animate-pulse rounded bg-[var(--sf-bg-surface)]" />
+        </div>}
       </div>
     );
   }
@@ -562,17 +573,6 @@ export const InspectorPanel = memo(function InspectorPanel() {
           {hasScript ? 'Edit Script' : 'Add Script'}
         </button>
       </CollapsibleSection>
-
-      {/* Show skeleton if we have selection but no transform yet (engine still loading) */}
-      {!primaryTransform && (
-        <div className="mt-4 space-y-3">
-          <p className="text-xs text-zinc-500">Waiting for engine data...</p>
-          <div className="h-3 w-24 animate-pulse rounded bg-[var(--sf-bg-surface)]" />
-          <div className="h-8 w-full animate-pulse rounded bg-[var(--sf-bg-surface)]" />
-          <div className="h-8 w-full animate-pulse rounded bg-[var(--sf-bg-surface)]" />
-          <div className="h-8 w-full animate-pulse rounded bg-[var(--sf-bg-surface)]" />
-        </div>
-      )}
 
       {/* Input bindings section */}
       {isSectionVisible('input-bindings') && (

@@ -8,7 +8,7 @@ import { createScriptSlice, setScriptDispatcher, type ScriptSlice } from '../scr
  * decide whether the incoming script is the SELECTED entity's, so an isolated
  * store has to supply it the way `createSceneGraphSlice`'s suite does.
  */
-type TestState = ScriptSlice & { primaryId: string | null };
+type TestState = ScriptSlice & { primaryId: string | null; describedId: string | null };
 
 describe('scriptSlice', () => {
   let store: ReturnType<typeof createTestStore>;
@@ -18,6 +18,7 @@ describe('scriptSlice', () => {
     return create<TestState>()((set, get, api) => ({
       ...createScriptSlice(set, get, api),
       primaryId: null,
+      describedId: null,
     }));
   }
 
@@ -137,7 +138,7 @@ describe('scriptSlice', () => {
       // engine-side script never reached `allScripts` — the map every consumer
       // reads, and the one `get_script` answers from.
       const script = { source: 'entity-code', enabled: false };
-      store.setState({ primaryId: 'ent-1' });
+      store.setState({ primaryId: 'ent-1', describedId: 'ent-1' });
       store.getState().setEntityScript('ent-1', script);
       expect(store.getState().allScripts).toEqual({ 'ent-1': script });
       expect(store.getState().primaryScript).toEqual(script);
@@ -149,7 +150,7 @@ describe('scriptSlice', () => {
       // from a generation pass, say — silently replaced the source the user was
       // editing, with the panel giving no sign the file had changed underneath.
       const selected = { source: 'the-open-file', enabled: true };
-      store.setState({ primaryId: 'ent-1' });
+      store.setState({ primaryId: 'ent-1', describedId: 'ent-1' });
       store.getState().setEntityScript('ent-1', selected);
 
       store.getState().setEntityScript('ent-2', { source: 'background', enabled: true });
@@ -162,7 +163,7 @@ describe('scriptSlice', () => {
     });
 
     it('setEntityScript clears primaryScript only for the selected entity', () => {
-      store.setState({ primaryId: 'ent-1' });
+      store.setState({ primaryId: 'ent-1', describedId: 'ent-1' });
       store.getState().setEntityScript('ent-1', { source: 'x', enabled: true });
       store.getState().setEntityScript('ent-1', null);
 

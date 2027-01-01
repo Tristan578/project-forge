@@ -84,6 +84,7 @@ const mockSetRightPanelTab = vi.fn();
 
 function setupStore(overrides: {
   primaryId?: string | null;
+  describedId?: string | null;
   primaryName?: string | null;
   primaryTransform?: { position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] } | null;
   primaryLight?: unknown;
@@ -97,6 +98,7 @@ function setupStore(overrides: {
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
     const state = {
       primaryId: 'primaryId' in overrides ? overrides.primaryId : 'ent-1',
+      describedId: 'describedId' in overrides ? overrides.describedId : ('primaryId' in overrides ? overrides.primaryId : 'ent-1'),
       primaryName: overrides.primaryName ?? 'MyCube',
       primaryTransform: 'primaryTransform' in overrides ? overrides.primaryTransform : {
         position: [0, 0, 0] as [number, number, number],
@@ -229,6 +231,17 @@ describe('InspectorPanel', () => {
     render(<InspectorPanel />);
     const skeletons = document.querySelectorAll('.animate-pulse');
     expect(skeletons.length).toBeGreaterThan(0);
+    expect(screen.queryByText('PhysicsInspector')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(/Waiting for engine data/);
+  });
+
+  it('hides stale Edit inspector controls until the selected object is described', () => {
+    setupStore({ primaryId: 'ent-2', describedId: 'ent-1' });
+    render(<InspectorPanel />);
+    expect(screen.getByRole('status')).toHaveTextContent(/Waiting for engine data/);
+    expect(screen.queryByText('PhysicsInspector')).toBeNull();
+    expect(screen.queryByText('MaterialInspector')).toBeNull();
+    expect(screen.queryByTestId('vec3-Position')).toBeNull();
   });
 
   // ── 3D project sections ───────────────────────────────────────────────

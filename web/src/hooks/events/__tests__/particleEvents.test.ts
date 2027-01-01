@@ -62,6 +62,29 @@ describe('handleParticleEvent', () => {
   // PARTICLE_CHANGED
   // -------------------------------------------------------------------------
 
+  it('ignores particle reports for a different selected object', async () => {
+    actions.primaryId = 'selected';
+    expect(handleParticleEvent(
+      'PARTICLE_CHANGED',
+      { entityId: 'foreign', enabled: true, particle: { preset: 'fire' } },
+      mockSetGet.set, mockSetGet.get,
+    )).toBe(true);
+    await Promise.resolve();
+    expect(actions.setEntityParticle).not.toHaveBeenCalled();
+  });
+
+  it('ignores particle reports before the selection is described', async () => {
+    actions.primaryId = 'selected';
+    Object.defineProperty(actions, 'describedId', { configurable: true, value: 'previous' });
+    expect(handleParticleEvent(
+      'PARTICLE_CHANGED',
+      { entityId: 'selected', enabled: true, particle: { preset: 'fire' } },
+      mockSetGet.set, mockSetGet.get,
+    )).toBe(true);
+    await Promise.resolve();
+    expect(actions.setEntityParticle).not.toHaveBeenCalled();
+  });
+
   it('PARTICLE_CHANGED: returns true', () => {
     actions.primaryId = 'ent-1';
     const result = handleParticleEvent(
