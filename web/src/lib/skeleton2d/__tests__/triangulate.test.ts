@@ -66,6 +66,12 @@ describe('triangulate', () => {
     }
   });
 
+  it.each([1, 2, 3])('should fill the outline of many points (%i)', (seed) => {
+    const next = numbers(seed);
+    const points = Array.from({ length: 1600 }, (): Point => [next(), next()]);
+    expect(sum(areas(points))).toBeCloseTo(hullArea(points), 3);
+  });
+
   it('should make none when there is nothing to fill', () => {
     expect(triangulate([])).toEqual([]);
     expect(triangulate([[0, 0], [1, 0]])).toEqual([]);

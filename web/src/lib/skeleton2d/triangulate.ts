@@ -50,9 +50,11 @@ export function triangulate(points: readonly Point[]): number[] {
 
 function inCircle(a: Point, b: Point, c: Point, p: Point): boolean {
   const [ax, ay, bx, by, cx, cy] = [a[0] - p[0], a[1] - p[1], b[0] - p[0], b[1] - p[1], c[0] - p[0], c[1] - p[1]];
-  return (
-    (ax * ax + ay * ay) * (bx * cy - cx * by) -
-    (bx * bx + by * by) * (ax * cy - cx * ay) +
-    (cx * cx + cy * cy) * (ax * by - bx * ay) > 1e-9
-  );
+  const parts = [
+    (ax * ax + ay * ay) * (bx * cy - cx * by),
+    (bx * bx + by * by) * (cx * ay - ax * cy),
+    (cx * cx + cy * cy) * (ax * by - bx * ay),
+  ];
+  // Measured against the parts, because in a mesh of many points the circles are very small.
+  return parts[0] + parts[1] + parts[2] > 1e-12 * parts.reduce((sum, part) => sum + Math.abs(part), 0);
 }
