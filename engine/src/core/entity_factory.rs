@@ -1772,10 +1772,10 @@ fn queue_resync(resync: ComponentResync, direction: &str) {
 /// The three enablement markers a re-report needs, for one entity.
 ///
 /// Read from the ECS rather than from the action because these markers are
-/// toggled by their own commands: `PhysicsChange`, `ParticleChange` and
-/// `Physics2dChange` neither record nor write them, so the live marker IS the
-/// post-state. The arms that DO write a marker (`Physics2dToggle`) take the
-/// value from the action instead, and never call this.
+/// toggled by their own commands: `PhysicsChange` and `Physics2dChange` neither
+/// record nor write them, so the live marker IS the post-state. The arms that DO
+/// write a marker (`Physics2dToggle`, and `ParticleChange` where the step changed
+/// it) take the value from the action instead.
 ///
 /// `Has<T>` registers no component access, so this query cannot conflict with
 /// the mutable queries beside it.
@@ -1978,11 +1978,16 @@ fn execute_undo(
                 }
             }
         }
-        UndoableAction::AudioChange { entity_id, old_audio, .. } => {
+        UndoableAction::AudioChange { entity_id, old_audio, old_enabled, .. } => {
             for (entity, eid, _) in audio_query.iter() {
                 if &eid.0 == entity_id {
                     if let Some(audio) = old_audio {
                         commands.entity(entity).insert(audio.clone());
+                        if *old_enabled {
+                            commands.entity(entity).insert_if_new(AudioEnabled);
+                        } else {
+                            commands.entity(entity).remove::<AudioEnabled>();
+                        }
                     } else {
                         commands.entity(entity).remove::<AudioData>().remove::<AudioEnabled>();
                     }
@@ -1997,24 +2002,30 @@ fn execute_undo(
                 }
             }
         }
-        UndoableAction::ParticleChange { entity_id, old_particle, .. } => {
+        UndoableAction::ParticleChange { entity_id, old_particle, old_enabled, new_enabled, .. } => {
             for (entity, eid, _) in particle_query.iter() {
                 if &eid.0 == entity_id {
+                    let enabled = old_particle.is_some()
+                        && if old_enabled == new_enabled {
+                            marker_state(enabled_query, entity_id).particle
+                        } else {
+                            *old_enabled
+                        };
                     if let Some(particle) = old_particle {
                         commands.entity(entity).insert(particle.clone());
                     } else {
-                        commands.entity(entity).remove::<ParticleData>().remove::<ParticleEnabled>();
+                        commands.entity(entity).remove::<ParticleData>();
                     }
-                    // The removal branch takes `ParticleEnabled` off, so the
-                    // post-state is `false` there regardless of the live marker;
-                    // the restore branch does not touch it, so the live marker
-                    // IS the post-state.
+                    if enabled {
+                        commands.entity(entity).insert_if_new(ParticleEnabled);
+                    } else {
+                        commands.entity(entity).remove::<ParticleEnabled>();
+                    }
                     queue_resync(
                         ComponentResync::Particle {
                             entity_id: entity_id.clone(),
                             data: old_particle.clone(),
-                            enabled: old_particle.is_some()
-                                && marker_state(enabled_query, entity_id).particle,
+                            enabled,
                         },
                         "undo",
                     );
@@ -2553,11 +2564,16 @@ fn execute_redo(
                 }
             }
         }
-        UndoableAction::AudioChange { entity_id, new_audio, .. } => {
+        UndoableAction::AudioChange { entity_id, new_audio, new_enabled, .. } => {
             for (entity, eid, _) in audio_query.iter() {
                 if &eid.0 == entity_id {
                     if let Some(audio) = new_audio {
                         commands.entity(entity).insert(audio.clone());
+                        if *new_enabled {
+                            commands.entity(entity).insert_if_new(AudioEnabled);
+                        } else {
+                            commands.entity(entity).remove::<AudioEnabled>();
+                        }
                     } else {
                         commands.entity(entity).remove::<AudioData>().remove::<AudioEnabled>();
                     }
@@ -2572,24 +2588,30 @@ fn execute_redo(
                 }
             }
         }
-        UndoableAction::ParticleChange { entity_id, new_particle, .. } => {
+        UndoableAction::ParticleChange { entity_id, new_particle, old_enabled, new_enabled, .. } => {
             for (entity, eid, _) in particle_query.iter() {
                 if &eid.0 == entity_id {
+                    let enabled = new_particle.is_some()
+                        && if old_enabled == new_enabled {
+                            marker_state(enabled_query, entity_id).particle
+                        } else {
+                            *new_enabled
+                        };
                     if let Some(particle) = new_particle {
                         commands.entity(entity).insert(particle.clone());
                     } else {
-                        commands.entity(entity).remove::<ParticleData>().remove::<ParticleEnabled>();
+                        commands.entity(entity).remove::<ParticleData>();
                     }
-                    // The removal branch takes `ParticleEnabled` off, so the
-                    // post-state is `false` there regardless of the live marker;
-                    // the restore branch does not touch it, so the live marker
-                    // IS the post-state.
+                    if enabled {
+                        commands.entity(entity).insert_if_new(ParticleEnabled);
+                    } else {
+                        commands.entity(entity).remove::<ParticleEnabled>();
+                    }
                     queue_resync(
                         ComponentResync::Particle {
                             entity_id: entity_id.clone(),
                             data: new_particle.clone(),
-                            enabled: new_particle.is_some()
-                                && marker_state(enabled_query, entity_id).particle,
+                            enabled,
                         },
                         "redo",
                     );
