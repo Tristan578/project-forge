@@ -691,6 +691,12 @@ describe('SkeletonInspector', () => {
     expect(applyWithVertices([[0, 10]]).cloak.triangles).toEqual(before);
   });
 
+  it('should leave a mesh without triangles when its last one is taken apart', () => {
+    openTriangleMesh();
+    fireEvent.click(screen.getByLabelText('Remove vertex 1'));
+    expect(applyWithVertices([[0, 10]]).cloak.triangles).toEqual([]);
+  });
+
   it('should make a vertex that is added later part of the mesh on request', () => {
     openTriangleMesh();
     const { triangles } = applyWithVertices([[0, 10]], 'Apply and make triangles again').cloak;

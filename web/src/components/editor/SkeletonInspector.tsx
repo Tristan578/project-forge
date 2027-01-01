@@ -320,7 +320,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
     }
     // The engine draws triangles only, so a mesh without any gets them. Others are replaced
     // only on request: nothing in a mesh tells who made its triangles.
-    if (newTriangles || triangles.length === 0) {
+    if (newTriangles || originalTriangles.length === 0) {
       triangles = triangulate(vertices);
     }
 
