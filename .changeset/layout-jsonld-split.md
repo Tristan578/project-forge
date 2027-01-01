@@ -2,4 +2,4 @@
 "web": patch
 ---
 
-Emit the site-wide WebApplication and Organization JSON-LD as two separate `<script type="application/ld+json">` tags instead of one top-level array. A script that Safari injects into pages read `@context` from the root of each JSON-LD block and threw a `TypeError` on the array (Sentry SPAWNFORGE-AI-A). Search engines read the same structured data as before.
+Emit the existing site-wide WebApplication/SoftwareApplication and Organization JSON-LD as two separate `<script type="application/ld+json">` elements rather than a top-level array. Each root now exposes `@context`, addressing the JSON-LD shape described in the Sentry SPAWNFORGE-AI-A report. The existing structured-data values are preserved, with literal less-than characters escaped before HTML embedding. The original injected Safari script and crawler behavior were not independently reproduced.
