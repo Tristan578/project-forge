@@ -11,8 +11,10 @@ use super::asset_manager::AssetMetadata;
 use super::audio::AudioBusConfig;
 use super::custom_wgsl::CustomWgslSource;
 use super::environment::EnvironmentSettings;
+use super::camera_2d::Camera2dData;
 use super::history::EntitySnapshot;
 use super::input::InputMap;
+use super::pending_commands::Camera2dDataUpdate;
 use super::post_processing::PostProcessingSettings;
 use super::quality::QualitySettings;
 use super::project_type::ProjectType;
@@ -58,6 +60,11 @@ pub struct SceneFile {
     #[serde(default)]
     pub audio_buses: AudioBusConfig,
     pub entities: Vec<EntitySnapshot>,
+    /// The 2D view: zoom, bounds and pixel snapping. Written for a 2D scene
+    /// only. A file without it opens at the engine's default zoom, as every 2D
+    /// scene did before the view was saved (#10464).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_2d: Option<Camera2dData>,
     #[serde(default)]
     pub game_ui: Option<String>,
     /// Scene-global custom WGSL shader source (optional, preserved across save/load).
@@ -181,8 +188,28 @@ pub fn build_scene_file(
         quality: quality.clone(),
         audio_buses: audio_buses.clone(),
         entities,
+        // Set by the export when there is a 2D view to save.
+        camera_2d: None,
         game_ui,
         custom_wgsl_source,
+    }
+}
+
+impl SceneFile {
+    /// Record the 2D view being saved. Only a 2D scene has one: a camera left
+    /// over in a 3D project says nothing about that scene.
+    pub fn state_2d_view(&mut self, view: Option<&Camera2dData>) {
+        if self.metadata.project_type == Some(ProjectType::TwoD) {
+            self.camera_2d = view.cloned();
+        }
+    }
+
+    /// What opening this file asks of the 2D camera. A 2D file without a view
+    /// asks for the default, so it never opens with the zoom of the scene it
+    /// replaces. Any other file asks for nothing.
+    pub fn view_2d_update(&self) -> Option<Camera2dDataUpdate> {
+        (self.metadata.project_type == Some(ProjectType::TwoD))
+            .then(|| Camera2dDataUpdate::replacing(self.camera_2d.clone().unwrap_or_default()))
     }
 }
 
@@ -1281,5 +1308,99 @@ mod project_type_persistence_tests {
         assert_eq!(count_executable(block_body(fn_body(hoisted, "corpus", "s"), opener), "emit(*p)"), 0);
         assert_eq!(count_executable(block_body(fn_body(commented, "corpus", "s"), opener), "emit(*p)"), 1);
         assert!(std::panic::catch_unwind(|| block_body(fn_body(inside, "corpus", "s"), "for nothing in here {")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod camera_2d_persistence_tests {
+    //! The 2D view is part of the scene (#10464): a game framed at 48 pixels to
+    //! a unit used to reopen, and publish, at one.
+    use super::*;
+    use crate::core::camera_2d::CameraBounds;
+
+    fn scene_of(project_type: ProjectType, camera_2d: Option<Camera2dData>) -> String {
+        let mut file = build_scene_file(
+            "View",
+            project_type,
+            &EnvironmentSettings::default(),
+            &GlobalAmbientLight::default(),
+            &InputMap::default(),
+            HashMap::new(),
+            &PostProcessingSettings::default(),
+            &QualitySettings::default(),
+            &AudioBusConfig::default(),
+            vec![],
+            None,
+            None,
+        );
+        file.state_2d_view(camera_2d.as_ref());
+        serde_json::to_string(&file).unwrap()
+    }
+
+    fn scene(camera_2d: Option<Camera2dData>) -> String {
+        scene_of(ProjectType::TwoD, camera_2d)
+    }
+
+    #[test]
+    fn the_view_survives_save_and_load() {
+        let view = Camera2dData {
+            zoom: 48.0,
+            pixel_perfect: true,
+            bounds: Some(CameraBounds { min_x: -20.0, max_x: 20.0, min_y: 0.0, max_y: 9.0 }),
+        };
+        let loaded = parse_scene_file(&scene(Some(view.clone()))).unwrap();
+        assert_eq!(loaded.camera_2d, Some(view));
+        assert_eq!(loaded.view_2d_update().unwrap().zoom, Some(48.0));
+    }
+
+    /// The limits of a scene file reach the view unchecked. Reversed ones ended the
+    /// engine at every Play, for visitors of a published game too (#10464).
+    #[test]
+    fn limits_from_a_scene_file_never_end_the_engine() {
+        use crate::core::camera_2d::{apply_camera_2d_updates, Managed2dCamera};
+        use crate::core::pending_commands::PendingCommands;
+
+        let written = scene(Some(Camera2dData {
+            bounds: Some(CameraBounds { min_x: 1.5, max_x: 2.5, min_y: 3.5, max_y: 4.5 }),
+            ..Default::default()
+        }));
+        let mut app = App::new();
+        app.init_resource::<PendingCommands>().insert_resource(ProjectType::TwoD).add_systems(Update, apply_camera_2d_updates);
+        let camera = app.world_mut().spawn((Managed2dCamera, Camera2dData::default())).id();
+        let mut opened = |limits: [&str; 4]| {
+            let mut json = written.clone();
+            for (from, to) in ["1.5", "2.5", "3.5", "4.5"].into_iter().zip(limits) {
+                assert_eq!(json.matches(&format!(":{from}")).count(), 1, "inert fixture: {json}");
+                json = json.replace(&format!(":{from}"), &format!(":{to}"));
+            }
+            let update = parse_scene_file(&json).unwrap().view_2d_update().unwrap();
+            app.world_mut().resource_mut::<PendingCommands>().camera_2d_data_updates.push(update);
+            app.update();
+            app.world().get::<Camera2dData>(camera).unwrap().bounds.clone()
+        };
+
+        assert_eq!(
+            opened(["20.0", "-20.0", "9.0", "0.0"]),
+            Some(CameraBounds { min_x: -20.0, max_x: 20.0, min_y: 0.0, max_y: 9.0 })
+        );
+        // A number in JSON, and infinite in the engine.
+        assert_eq!(opened(["0.0", "1e300", "0.0", "9.0"]), None);
+    }
+
+    #[test]
+    fn a_3d_scene_neither_saves_a_view_nor_touches_the_2d_camera_when_opened() {
+        let json = scene_of(ProjectType::ThreeD, Some(Camera2dData { zoom: 48.0, ..Default::default() }));
+        assert!(!json.contains("camera2d"), "{json}");
+        assert!(parse_scene_file(&json).unwrap().view_2d_update().is_none());
+    }
+
+    #[test]
+    fn a_scene_without_a_view_neither_writes_one_nor_fails_to_load() {
+        let json = scene(None);
+        assert!(!json.contains("camera2d"), "{json}");
+        let loaded = parse_scene_file(&json).unwrap();
+        assert_eq!(loaded.camera_2d, None);
+        // Opened after a zoomed-in scene, it must not keep that zoom.
+        assert_eq!(loaded.view_2d_update().unwrap().zoom, Some(1.0));
     }
 }

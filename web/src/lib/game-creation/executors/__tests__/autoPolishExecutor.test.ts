@@ -166,13 +166,13 @@ describe('autoPolishExecutor', () => {
     });
 
     const result = await autoPolishExecutor.execute({
-      projectType: '2d',
+      projectType: '3d',
       feelDirective: FEEL_DIRECTIVE,
     }, ctx);
 
     expect(result.success).toBe(true);
 
-    const expected = buildDefaultGroundDescriptor('2d');
+    const expected = buildDefaultGroundDescriptor('3d');
     const calls = vi.mocked(ctx.dispatchCommand).mock.calls;
     const spawn = calls[0][1] as Record<string, unknown>;
     expect(spawn).toEqual({
@@ -185,10 +185,22 @@ describe('autoPolishExecutor', () => {
 
     // Pinned literally as well as against the descriptor: a change that moves
     // BOTH sides at once is precisely what a self-referential assertion cannot
-    // see. A 2D world is seen from the side, so its ground is wide and only as
-    // deep as it is thick.
+    // see.
     expect(expected.position).toEqual([0, -0.5, 0]);
-    expect(expected.scale).toEqual([60, 1, 1]);
+    expect(expected.scale).toEqual([40, 1, 40]);
+  });
+
+  it('never adds the 3D ground to a 2D game', async () => {
+    const ctx = makeCtx({
+      projectType: '2d',
+      resolveStepOutput: vi.fn().mockReturnValue({ issues: ['no_ground_plane'] }),
+    });
+    const result = await autoPolishExecutor.execute(
+      { projectType: '2d', feelDirective: FEEL_DIRECTIVE },
+      ctx,
+    );
+    expect(result.success).toBe(true);
+    expect(vi.mocked(ctx.dispatchCommand)).not.toHaveBeenCalled();
   });
 
   it('waits a frame between the ground spawn, its toggle and its patch', async () => {

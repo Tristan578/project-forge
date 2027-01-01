@@ -178,7 +178,7 @@ describe('entitySetupExecutor', () => {
     expect(result.output?.entityType).toBe('cube');
   });
 
-  it('always spawns a plane for 2D projects regardless of role', async () => {
+  it('always spawns a sprite for 2D projects regardless of role', async () => {
     const ctx = makeCtx();
     const result = await entitySetupExecutor.execute({
       entity: { name: 'Player', role: 'player' },
@@ -187,7 +187,7 @@ describe('entitySetupExecutor', () => {
     }, ctx);
 
     expect(result.success).toBe(true);
-    expect(result.output?.entityType).toBe('plane');
+    expect(result.output?.entityType).toBe('sprite');
   });
 
   it('uses dispatchCommandBatch when available', async () => {
@@ -380,9 +380,8 @@ describe('entitySetupExecutor', () => {
       expect(result.output?.entityType).toBe('cube');
     });
 
-    // 2D entities are textured planes. A capsule in a 2D scene is not a style
-    // choice, it is a broken sprite.
-    it('never overrides the plane in 2D', async () => {
+    // A 2D camera draws no mesh, so a capsule would simply be missing.
+    it('never turns a 2D sprite into a mesh', async () => {
       const ctx = makeCtx();
       const result = await entitySetupExecutor.execute({
         entity: { name: 'Hero', role: 'player', appearance: 'primitive:capsule' },
@@ -390,7 +389,7 @@ describe('entitySetupExecutor', () => {
         projectType: '2d',
       }, ctx);
 
-      expect(result.output?.entityType).toBe('plane');
+      expect(result.output?.entityType).toBe('sprite');
     });
 
     it('falls back to the role default when appearance is absent', async () => {

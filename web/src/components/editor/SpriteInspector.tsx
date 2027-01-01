@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useRef, useState, useId } from 'react';
-import { X, Image as ImageIcon, Pencil } from 'lucide-react';
+import { useCallback, useState, useId } from 'react';
 import { useEditorStore, type SpriteData, type SpriteAnchor } from '@/stores/editorStore';
 import { PixelArtEditor } from './PixelArtEditor';
 import { readTextureFile, fileReadFailureMessage, textureLoadFailureMessage } from '@/lib/engine/textureFormatGuard';
 import { showError } from '@/lib/toast';
+import { SpritePicture } from './SpritePicture';
 
 /** Anchor point grid positions */
 const ANCHOR_GRID: SpriteAnchor[][] = [
@@ -22,8 +22,6 @@ export function SpriteInspector() {
   const primaryId = useEditorStore((s) => s.primaryId);
   const spriteData = useEditorStore((s) => primaryId ? s.sprites[primaryId] : null);
   const sortingLayers = useEditorStore((s) => s.sortingLayers);
-  const assetRegistry = useEditorStore((s) => s.assetRegistry);
-  const fileRef = useRef<HTMLInputElement>(null);
   const [pixelEditorOpen, setPixelEditorOpen] = useState(false);
 
   const setSpriteData = useEditorStore((s) => s.setSpriteData);
@@ -62,21 +60,7 @@ export function SpriteInspector() {
     }
   }, [primaryId, loadTexture]);
 
-  const handleSelectTexture = useCallback((assetId: string) => {
-    if (!primaryId) return;
-    handleUpdate({ textureAssetId: assetId });
-  }, [primaryId, handleUpdate]);
-
-  const handleClearTexture = useCallback(() => {
-    handleUpdate({ textureAssetId: null });
-  }, [handleUpdate]);
-
   if (!spriteData || !primaryId) return null;
-
-  const textureAssets = Object.values(assetRegistry).filter((a) => a.kind === 'texture');
-  const currentAsset = spriteData.textureAssetId
-    ? assetRegistry[spriteData.textureAssetId]
-    : null;
 
   return (
     <div className="border-t border-zinc-800 pt-4">
@@ -85,95 +69,13 @@ export function SpriteInspector() {
       </h3>
 
       <div className="space-y-3">
-        {/* Texture Section */}
-        <div className="space-y-2">
-          {/* `for` only while the select renders; with no texture asset the
-              "Upload Texture" button stands in and names itself. */}
-          <label htmlFor={textureAssets.length > 0 ? fieldId('texture') : undefined} className="text-xs text-zinc-400">
-            Texture
-          </label>
-
-          {/* Texture Preview */}
-          {spriteData.textureAssetId && (
-            <div
-              className="h-12 w-12 rounded border border-zinc-700 bg-zinc-800"
-              style={{
-                backgroundImage: 'repeating-conic-gradient(#606060 0% 25%, transparent 0% 50%) 50% / 8px 8px',
-              }}
-              title={currentAsset?.name ?? 'Texture'}
-            />
-          )}
-
-          {/* Texture Selector */}
-          {textureAssets.length > 0 ? (
-            <div className="flex items-center gap-2">
-              <select
-                id={fieldId('texture')}
-                value={spriteData.textureAssetId ?? '__none__'}
-                onChange={(e) => {
-                  if (e.target.value === '__upload__') {
-                    fileRef.current?.click();
-                  } else if (e.target.value === '__none__') {
-                    handleClearTexture();
-                  } else {
-                    handleSelectTexture(e.target.value);
-                  }
-                }}
-                className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300"
-              >
-                <option value="__none__">None</option>
-                {textureAssets.map((asset) => (
-                  <option key={asset.id} value={asset.id}>{asset.name}</option>
-                ))}
-                <option value="__upload__">Upload new...</option>
-              </select>
-              {spriteData.textureAssetId && (
-                <button
-                  onClick={handleClearTexture}
-                  className="rounded bg-zinc-700 p-1 text-zinc-400 hover:bg-zinc-600 hover:text-red-400"
-                  title="Clear texture"
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => fileRef.current?.click()}
-                className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
-              >
-                <ImageIcon size={12} />
-                <span>Upload Texture</span>
-              </button>
-              {spriteData.textureAssetId && (
-                <button
-                  onClick={handleClearTexture}
-                  className="rounded p-1 text-zinc-400 hover:text-red-400"
-                  title="Clear texture"
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </div>
-          )}
-
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".png,.jpg,.jpeg"
-            className="hidden"
-            onChange={(e) => handleTextureUpload(e.target.files)}
+        <div>
+          <SpritePicture
+            value={spriteData.textureAssetId}
+            onChange={(textureAssetId) => handleUpdate({ textureAssetId })}
+            onUpload={(files) => void handleTextureUpload(files)}
+            onDraw={() => setPixelEditorOpen(true)}
           />
-
-          {/* Pixel Art Editor */}
-          <button
-            onClick={() => setPixelEditorOpen(true)}
-            className="flex w-full items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-400 hover:border-blue-600 hover:text-blue-400"
-          >
-            <Pencil size={12} />
-            <span>Draw Pixel Art</span>
-          </button>
           <PixelArtEditor
             open={pixelEditorOpen}
             onClose={() => setPixelEditorOpen(false)}

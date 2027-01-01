@@ -30,8 +30,8 @@ The 2D engine has two tiers of readiness:
 
 | Feature | Phase | Notes |
 |---------|-------|-------|
-| Sprites | 2D-1 | Real `Sprite` components with textures, tinting, flip, anchor, sorting layers |
-| Camera 2D | 2D-1 | Real `Camera2d` + `OrthographicProjection` with zoom sync |
+| Sprites | 2D-1 | Real `Sprite` components with textures, tinting, flip, anchor, sorting layers, 13 built-in pictures |
+| Camera 2D | 2D-1 | Real `Camera2d` + `OrthographicProjection` with zoom sync. Follows the active game camera's target in Play; saved with the scene. It cannot be panned in Edit mode |
 | Sprite Animation | 2D-2 | `TextureAtlas` frame advancement, per-frame timing, looping, ping-pong, state machines with bool/float/trigger conditions |
 | Tilemaps | 2D-3 | Child `Sprite` entities per tile, multi-layer rendering, visibility, opacity, grid/manual atlas slicing |
 | 2D Physics (bodies & colliders) | 2D-4 | Full Rapier2D simulation — rigid bodies, 5 collider shapes, mass/friction/restitution, sensors, CCD, gravity scale, debug rendering |

@@ -45,7 +45,20 @@ const inputSchema = z.object({
    * never match, and it would reach `set_game_camera` as one.
    */
   targetEntityId: z.string().min(1).optional(),
+  /**
+   * 2D only: the entity the plan spawned to carry the camera settings. The
+   * editor's own "Main Camera" is never saved, so a 2D game configured on it
+   * would stop following its player as soon as it was reopened or published.
+   */
+  cameraEntityId: z.string().min(1).optional(),
 });
+
+/**
+ * Pixels per world unit. A sprite is one unit, so at the engine's zoom of 1 a
+ * generated game would be drawn one pixel to a character.
+ */
+export const GAME_ZOOM_2D = 48;
+
 
 export const cameraSetupExecutor: ExecutorDefinition = {
   name: 'camera_setup',
@@ -85,7 +98,8 @@ export const cameraSetupExecutor: ExecutorDefinition = {
     // pipeline, so a snapshot taken at pipeline start cannot see it — and
     // `set_game_camera` against an id the engine does not have is a silent no-op
     // (PF-1118).
-    const entityId = resolveCameraEntityId(Object.values(ctx.getStore().sceneGraph.nodes));
+    const entityId = (ctx.projectType === '2d' ? parsed.data.cameraEntityId : undefined)
+      ?? resolveCameraEntityId(Object.values(ctx.getStore().sceneGraph.nodes));
 
     if (!entityId) {
       // Not a failure: the game still plays on the engine's default camera, and
@@ -121,6 +135,13 @@ export const cameraSetupExecutor: ExecutorDefinition = {
     if (!sendCommands(ctx, [
       { command: 'set_game_camera', payload: buildSetGameCameraPayload(entityId, cameraData) },
       { command: 'set_active_game_camera', payload: { entityId } },
+      ...(ctx.projectType === '2d'
+        ? [{
+            // The whole view: limits of the scene before would hold the camera back.
+            command: 'update_camera_2d',
+            payload: { zoom: GAME_ZOOM_2D, pixelPerfect: false, bounds: null },
+          }]
+        : []),
     ])) {
       return failResult(
         makeStepError(

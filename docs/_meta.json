@@ -45,6 +45,12 @@
       "related": ["features/scripting", "features/input-system", "guides/build-platformer"],
       "commands": ["set_physics", "remove_physics", "set_physics_force", "get_physics", "set_gravity", "set_debug_physics"]
     },
+    "features/sprites": {
+      "title": "Sprites & 2D View",
+      "tags": ["2d", "sprite", "picture", "pixel art", "camera", "zoom", "bounds", "sorting layer", "platformer", "top-down"],
+      "related": ["features/game-cameras", "features/game-components", "features/input-system"],
+      "commands": ["create_sprite", "set_sprite_texture", "set_camera_2d", "set_project_type"]
+    },
     "features/audio": {
       "title": "Audio",
       "tags": ["audio", "sound", "music", "volume", "pitch", "loop", "spatial", "3d audio", "bus", "mixer", "reverb", "delay", "crossfade", "one-shot", "fade"],

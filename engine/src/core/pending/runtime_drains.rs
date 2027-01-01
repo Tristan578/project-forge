@@ -61,10 +61,12 @@ pub(super) mod scan {
         ("bridge/skeleton2d.rs", include_str!("../../bridge/skeleton2d.rs")),
         ("bridge/sprite.rs", include_str!("../../bridge/sprite.rs")),
         ("core/camera.rs", include_str!("../camera.rs")),
+        ("core/camera_2d.rs", include_str!("../camera_2d.rs")),
         ("core/camera_presets.rs", include_str!("../camera_presets.rs")),
         ("core/entity_factory.rs", include_str!("../entity_factory.rs")),
         ("core/game_camera.rs", include_str!("../game_camera.rs")),
         ("core/reparent.rs", include_str!("../reparent.rs")),
+        ("core/sprite.rs", include_str!("../sprite.rs")),
         ("core/simulation_clock.rs", include_str!("../simulation_clock.rs")),
     ];
 
@@ -469,6 +471,22 @@ pub(super) mod scan {
 #[cfg(test)]
 mod tests {
     use super::scan::*;
+
+    /// Hiding an object is something a game does, not only the editor (#10700).
+    /// The system that carries it out must be registered once, in the block an
+    /// exported game has too, and not in a set that runs in Edit mode only.
+    #[test]
+    fn hiding_an_object_works_in_an_exported_game() {
+        let system = "visibility::sync_visibility";
+        assert_eq!(BRIDGE_MOD.matches(system).count(), 1, "registered exactly once");
+        let runtime: String = runtime_view(BRIDGE_MOD).split_whitespace().collect();
+        assert!(
+            runtime.contains(
+                ".add_systems(PostUpdate,core::visibility::sync_visibility.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate))"
+            ),
+            "registered for the editor only, in a set, or too late for the frame"
+        );
+    }
 
     /// Queues a runtime build fills and never drains, each with the reason it
     /// is tolerated for now. Checked in BOTH directions below: an entry that

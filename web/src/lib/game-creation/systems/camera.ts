@@ -53,6 +53,7 @@ registerSystem({
           cameraMode: system.type,
           cameraConfig: system.config,
           ...(player ? { targetEntityId: player.entityId } : {}),
+          ...(ctx.view2d ? { cameraEntityId: ctx.view2d.cameraEntityId } : {}),
         },
       },
     ];

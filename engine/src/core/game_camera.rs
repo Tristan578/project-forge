@@ -304,7 +304,7 @@ fn flat_damping(params: &serde_json::Value, key: &str, default: f32) -> Result<f
 /// letting them do so keeps this continuous: `1e38` and `INFINITY` both mean
 /// "snap", where projecting all non-finite input to `0.0` would have made an
 /// infinite rate freeze while a merely enormous one snapped.
-fn follow_lerp_factor(damping: f32, delta: f32) -> f32 {
+pub(crate) fn follow_lerp_factor(damping: f32, delta: f32) -> f32 {
     let t = damping * delta;
     if t.is_nan() {
         return 0.0;
@@ -320,7 +320,7 @@ fn follow_lerp_factor(damping: f32, delta: f32) -> f32 {
 /// through `from_flat` at all. So the consume sites order the bounds themselves
 /// rather than trusting the field — a bad range should frame the shot wrongly,
 /// never take the engine down.
-fn clamp_ordered(value: f32, a: f32, b: f32) -> f32 {
+pub(crate) fn clamp_ordered(value: f32, a: f32, b: f32) -> f32 {
     let (lo, hi) = (a.min(b), a.max(b));
     if !lo.is_finite() || !hi.is_finite() {
         return value;
@@ -503,6 +503,7 @@ impl Plugin for GameCameraPlugin {
             .add_systems(Update, (
                 first_person_mouse_look,
                 game_camera_system,
+                super::camera_2d::follow_with_2d_camera,
             ).chain().in_set(PlaySystemSet))
             .add_systems(Update, update_orbital_angle.in_set(PlaySystemSet))
             // A caller that replaces a camera removes it first, and activates it last.
@@ -917,17 +918,23 @@ fn game_camera_system(
     }
 
     // Apply camera shake (additive offset)
-    if camera_data.shake_intensity > 0.0 {
-        let elapsed = time.elapsed_secs();
-        let decay = camera_data.shake_timer / camera_data.shake_duration.max(0.001);
-        let intensity = camera_data.shake_intensity * decay;
-        let shake_offset = Vec3::new(
-            (elapsed * 20.0).sin() * intensity,
-            (elapsed * 25.0).cos() * intensity,
-            (elapsed * 30.0).sin() * intensity * 0.5,
-        );
-        camera_transform.translation += shake_offset;
+    if let Some(offset) = shake_offset(&camera_data, time.elapsed_secs()) {
+        camera_transform.translation += offset;
     }
+}
+
+/// How far a running camera shake moves the view this frame.
+pub(crate) fn shake_offset(camera: &GameCameraData, elapsed: f32) -> Option<Vec3> {
+    if camera.shake_intensity <= 0.0 {
+        return None;
+    }
+    let decay = camera.shake_timer / camera.shake_duration.max(0.001);
+    let intensity = camera.shake_intensity * decay;
+    Some(Vec3::new(
+        (elapsed * 20.0).sin() * intensity,
+        (elapsed * 25.0).cos() * intensity,
+        (elapsed * 30.0).sin() * intensity * 0.5,
+    ))
 }
 
 /// System to update OrbitalState angle (separated to avoid query conflicts).

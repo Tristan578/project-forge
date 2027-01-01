@@ -37,7 +37,8 @@ export function Camera2dInspector() {
             id={fieldId('zoom')}
             type="range"
             min={0.1}
-            max={10}
+            // A generated game is seen at 48.
+            max={Math.max(100, camera2dData.zoom)}
             step={0.1}
             value={camera2dData.zoom}
             onChange={(e) => handleUpdate({ zoom: parseFloat(e.target.value) })}

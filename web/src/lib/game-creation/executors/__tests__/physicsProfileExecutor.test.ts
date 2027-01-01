@@ -585,6 +585,7 @@ describe('physicsProfileExecutor', () => {
         COLLECTOR,
         ['sprite_1'],
         components,
+        'side',
       );
     });
 
@@ -615,6 +616,7 @@ describe('physicsProfileExecutor', () => {
         COLLECTOR,
         ['sprite_1'],
         useEditorStore.getState().allGameComponents,
+        'side',
       );
       const output = result.output as { entityCount: number };
       expect(output.entityCount).toBe(1);

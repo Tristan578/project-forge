@@ -19,9 +19,9 @@ use bevy::sprite::Anchor;
 
 use crate::core::{
     asset_manager::TextureHandleMap,
-    camera_2d::{Camera2dData, Camera2dEnabled, CameraBounds, Managed2dCamera},
+    camera_2d::{Camera2dData, Camera2dEnabled, Managed2dCamera},
     engine_mode::JustRestored,
-    entity_id::{EntityId, EntityName, EntityVisible},
+    entity_id::EntityId,
     history::{HistoryStack, UndoableAction},
     pending_commands::PendingCommands,
     project_type::ProjectType,
@@ -82,66 +82,6 @@ fn to_bevy_anchor(anchor: &SpriteAnchor) -> Anchor {
         SpriteAnchor::BottomLeft => Anchor::BOTTOM_LEFT,
         SpriteAnchor::BottomCenter => Anchor::BOTTOM_CENTER,
         SpriteAnchor::BottomRight => Anchor::BOTTOM_RIGHT,
-    }
-}
-
-/// System that processes pending spawn_sprite requests from the bridge.
-/// Creates a new entity with EntityType::Sprite, SpriteData, SpriteEnabled, Transform.
-pub(super) fn apply_spawn_sprite_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    mut name_counter: Local<crate::core::entity_factory::EntityNameCounter>,
-    mut history: ResMut<HistoryStack>,
-) {
-    use crate::core::entity_factory::{EntitySnapshot, TransformSnapshot};
-    use crate::core::pending_commands::EntityType;
-
-    for request in pending.spawn_sprite_requests.drain(..) {
-        let name = request.name.unwrap_or_else(|| {
-            name_counter.next_name(EntityType::Sprite)
-        });
-
-        let entity_id = EntityId::default();
-        let eid_str = entity_id.0.clone();
-
-        let position = request.position.unwrap_or([0.0, 0.0, 0.0]);
-
-        let mut sprite_data = SpriteData::default();
-        if let Some(texture_id) = request.texture_asset_id {
-            sprite_data.texture_asset_id = Some(texture_id);
-        }
-        if let Some(layer) = request.sorting_layer {
-            sprite_data.sorting_layer = layer;
-        }
-        if let Some(order) = request.sorting_order {
-            sprite_data.sorting_order = order;
-        }
-
-        let z = crate::core::sprite::z_from_sorting(&sprite_data);
-
-        commands.spawn((
-            EntityType::Sprite,
-            entity_id,
-            EntityName::new(&name),
-            EntityVisible(true),
-            sprite_data.clone(),
-            SpriteEnabled,
-            Transform::from_xyz(position[0], position[1], z),
-        ));
-
-        // Record spawn in history — use the calculated z so undo/redo restores correct depth
-        let mut snapshot = EntitySnapshot::new(
-            eid_str,
-            EntityType::Sprite,
-            name,
-            TransformSnapshot {
-                position: [position[0], position[1], z],
-                rotation: [0.0, 0.0, 0.0, 1.0],
-                scale: [1.0, 1.0, 1.0],
-            },
-        );
-        snapshot.sprite_data = Some(sprite_data);
-        history.push(UndoableAction::Spawn { snapshot });
     }
 }
 
@@ -424,34 +364,6 @@ fn switch_cameras_for(
 }
 
 // ========== Camera 2D Systems ==========
-
-/// System that processes pending Camera2dData updates from the bridge.
-/// Applies partial updates (zoom, pixel_perfect, bounds) to the Camera2dData component.
-pub(super) fn apply_camera_2d_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut camera_query: Query<&mut Camera2dData, With<Managed2dCamera>>,
-) {
-    for update in pending.camera_2d_data_updates.drain(..) {
-        let Ok(mut camera_data) = camera_query.single_mut() else {
-            continue;
-        };
-
-        if let Some(zoom) = update.zoom {
-            camera_data.zoom = zoom.max(0.01); // Prevent zero/negative zoom
-        }
-        if let Some(pixel_perfect) = update.pixel_perfect {
-            camera_data.pixel_perfect = pixel_perfect;
-        }
-        if let Some(bounds) = update.bounds {
-            camera_data.bounds = bounds.map(|b| CameraBounds {
-                min_x: b.min_x,
-                max_x: b.max_x,
-                min_y: b.min_y,
-                max_y: b.max_y,
-            });
-        }
-    }
-}
 
 /// System that syncs Camera2dData changes to Bevy's Projection and Camera.
 /// Runs when Camera2dData is changed on the managed 2D camera entity.
@@ -1541,8 +1453,8 @@ pub(super) fn clamp_camera_2d_bounds(
 ) {
     for (cam, mut transform) in query.iter_mut() {
         if let Some(bounds) = &cam.bounds {
-            transform.translation.x = transform.translation.x.clamp(bounds.min_x, bounds.max_x);
-            transform.translation.y = transform.translation.y.clamp(bounds.min_y, bounds.max_y);
+            let held = bounds.hold(transform.translation.truncate());
+            transform.translation = held.extend(transform.translation.z);
         }
     }
 }

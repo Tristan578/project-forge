@@ -15,6 +15,7 @@ pub mod asset_manager;
 pub mod audio;
 pub mod blend_tree2d;
 pub mod camera;
+pub mod builtin_sprites;
 pub mod camera_2d;
 pub mod camera_presets;
 pub mod character_controller;

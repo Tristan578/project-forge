@@ -91,6 +91,7 @@ function setupStore(overrides: {
   projectType?: '2d' | '3d';
   sceneGraph?: { nodes: Record<string, { components: string[] }>; rootIds: string[] };
   skeletons2d?: Record<string, unknown>;
+  sprites?: Record<string, unknown>;
 } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
@@ -109,6 +110,7 @@ function setupStore(overrides: {
       projectType: overrides.projectType ?? '3d',
       sceneGraph: overrides.sceneGraph ?? { nodes: { 'ent-1': { components: [] } }, rootIds: ['ent-1'] },
       skeletons2d: overrides.skeletons2d ?? {},
+      sprites: overrides.sprites ?? {},
     };
     return selector(state);
   });
@@ -266,11 +268,19 @@ describe('InspectorPanel', () => {
   it('renders Sprite section for 2D sprite entity', () => {
     setupStore({
       projectType: '2d',
-      sceneGraph: { nodes: { 'ent-1': { components: ['Sprite'] } }, rootIds: ['ent-1'] },
+      // What the engine reports: the scene graph has no name for a sprite.
+      sceneGraph: { nodes: { 'ent-1': { components: [] } }, rootIds: ['ent-1'] },
+      sprites: { 'ent-1': {} },
     });
     render(<InspectorPanel />);
     expect(screen.getByText('SpriteInspector').textContent).toBe('SpriteInspector');
     expect(screen.getByText('SpriteAnimationInspector').textContent).toBe('SpriteAnimationInspector');
+  });
+
+  it('shows the 2D view when nothing is selected in a 2D project', () => {
+    setupStore({ projectType: '2d', primaryId: null });
+    render(<InspectorPanel />);
+    expect(screen.getByText('Camera2dInspector')).toBeTruthy();
   });
 
   it('renders Physics2d in 2D project', () => {
