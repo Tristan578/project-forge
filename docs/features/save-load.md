@@ -142,6 +142,8 @@ Until you decide, an older tab cannot switch, add or delete scenes, because all 
 
 If an old tab says that the project could not be saved, reload it: it can be from before this change.
 
+**During Play or Pause.** Opening another scene, or a new one, ends the game after the engine accepts the scene. You are then in the new scene, ready to edit. If the engine refuses the scene, the current game keeps running. This is the same for the Scene Browser, a file, a template and the assistant. When the assistant replaces a playing or paused scene with new objects, keep the editor tab visible so it can finish. A hidden tab refuses a new replacement request before clearing anything. If you switch tabs after the engine has accepted the replacement, it waits for the editor to return before continuing. If the remote MCP command times out in the meantime, check the scene before retrying.
+
 **Only in this browser.** The Scene Browser lists versions of scenes that this browser has and the project does not, for example after you opened a newer version. **Add as a scene** puts one into the project, next to the others. **Delete** removes it for good. Nothing is added or deleted by itself.
 
 **When the browser is full.** The project still opens. If this browser holds another version of a scene and there is no room to keep both, the editor says so and replaces neither. You cannot go to another scene until there is room, and saves leave that version out. In the Scene Browser you can **Download** it, delete old checkpoints to free up space, and **Try again**.
