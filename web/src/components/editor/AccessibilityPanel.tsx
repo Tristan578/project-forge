@@ -413,28 +413,38 @@ function applyColorblindFilter(mode: ColorblindType | null, strength: number): v
   canvas.style.filter = `saturate(${sat}) hue-rotate(${hue}deg)`;
 }
 
+interface SentBinding {
+  actionName: string;
+  actionType: 'digital';
+  sources: string[];
+}
+
 /**
- * Send the remappings that the project has no binding for, and return their actions.
+ * Send the remappings that the project has no binding for, and return what was sent.
  *
  * Auto-Generate copies the creator's own bindings into the profile. Those are in
  * the engine already, for every player and with their axes, and the engine has no
  * defaults behind them. So they are neither sent nor, later, removed.
  */
-function applyInputRemappings(remappings: AccessibilityProfile['inputRemapping']['remappings']): Set<string> {
+function applyInputRemappings(remappings: AccessibilityProfile['inputRemapping']['remappings']): SentBinding[] {
   const dispatch = getCommandDispatcher();
-  if (!dispatch) return new Set();
+  if (!dispatch) return [];
 
   const authored = new Set(useEditorStore.getState().inputBindings.map((b) => b.actionName));
-  const added = remappings.filter((remap) => !authored.has(remap.action));
-  for (const remap of added) {
-    const sources = [remap.primaryKey, ...remap.alternativeKeys].filter(Boolean);
-    dispatch('set_input_binding', {
-      actionName: remap.action,
-      actionType: 'digital',
-      sources,
-    });
-  }
-  return new Set(added.map((remap) => remap.action));
+  const added = remappings.filter((remap) => !authored.has(remap.action)).map((remap): SentBinding => ({
+    actionName: remap.action,
+    actionType: 'digital',
+    sources: [remap.primaryKey, ...remap.alternativeKeys].filter(Boolean),
+  }));
+  for (const binding of added) dispatch('set_input_binding', { ...binding });
+  return added;
+}
+
+/** Is the binding still the one that this panel sent, and not one that the creator has made since? */
+function isUnchanged(sent: SentBinding): boolean {
+  const now = useEditorStore.getState().inputBindings.filter((b) => b.actionName === sent.actionName);
+  return now.every((b) => (b.player ?? 0) === 0 && b.actionType === sent.actionType
+    && b.sources.length === sent.sources.length && b.sources.every((key, i) => key === sent.sources[i]));
 }
 
 // ---------------------------------------------------------------------------
@@ -471,9 +481,9 @@ export function AccessibilityPanel() {
   // remappings list changes (e.g., a remap is deleted while enabled).
   const irEnabled = profile.inputRemapping.enabled;
   const irRemappings = profile.inputRemapping.remappings;
-  const prevAppliedActionsRef = useRef<Set<string>>(new Set());
+  const prevAppliedActionsRef = useRef<SentBinding[]>([]);
   useEffect(() => {
-    prevAppliedActionsRef.current = irEnabled ? applyInputRemappings(irRemappings) : new Set();
+    prevAppliedActionsRef.current = irEnabled ? applyInputRemappings(irRemappings) : [];
 
     return () => {
       // Remove the bindings that this panel added, and only those.
@@ -481,11 +491,11 @@ export function AccessibilityPanel() {
       // profile regenerations are always cleaned up (#8307).
       const d = getCommandDispatcher();
       if (d) {
-        for (const action of prevAppliedActionsRef.current) {
-          d('remove_input_binding', { actionName: action });
+        for (const sent of prevAppliedActionsRef.current) {
+          if (isUnchanged(sent)) d('remove_input_binding', { actionName: sent.actionName });
         }
       }
-      prevAppliedActionsRef.current = new Set();
+      prevAppliedActionsRef.current = [];
     };
   }, [irEnabled, irRemappings]);
 

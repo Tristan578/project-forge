@@ -48,4 +48,21 @@ describe('AccessibilityPanel and the key bindings of the project', () => {
 
     expect(bindingCommands()).toEqual([]);
   });
+
+  it('keeps a binding that the creator makes while the panel is open', async () => {
+    const { unmount } = render(<AccessibilityPanel />);
+    fireEvent.click(screen.getByLabelText('Auto-generate accessibility profile'));
+    await screen.findByText('jump');
+    // The profile still names both actions, and the project has neither any more.
+    useEditorStore.setState({ inputBindings: [] });
+    fireEvent.click(screen.getByLabelText('Enable input remapping'));
+    expect(bindingCommands()).toContainEqual(['set_input_binding', expect.objectContaining({ actionName: 'jump' })]);
+
+    useEditorStore.getState().setInputBinding({ actionName: 'jump', actionType: 'digital', sources: ['KeyJ'], player: 0 });
+    unmount();
+
+    const removed = dispatch.mock.calls.filter(([command]) => command === 'remove_input_binding').map(([, { actionName }]) => actionName);
+    expect(removed).toContain('attack');
+    expect(removed).not.toContain('jump');
+  });
 });
