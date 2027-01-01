@@ -388,6 +388,32 @@ describe('scriptWorker', () => {
     });
   });
 
+  it('keeps an impossible move to itself and says so once for each object (#10810)', async () => {
+    const handler = await setupWorker();
+    const state = { position: [1, 2, 3], rotation: [0, 0, 0], scale: [1, 1, 1] };
+    const info = (name: string) => ({ name, type: 'cube', colliderRadius: 0.5 });
+    const source = `function onUpdate() {
+      forge.setPosition('e2', 1e39, 0, 0);
+      forge.translate('e1', 0 / 0, 0, 0);
+      forge.setPosition('e2', 0, -1000001, 0);
+      forge.setRotation('e2', 0, undefined, 0);
+      forge.translate('e2', 999000, 0, 0);
+    }`;
+    await handler(initMsg([{ entityId: 'e1', enabled: true, source }], {
+      entities: { e1: state, e2: state }, entityInfos: { e1: info('Player'), e2: info('Crate') },
+    }));
+    for (let i = 0; i < 3; i += 1) {
+      await handler({ data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: {}, removed: [], isKeyframe: false } } });
+    }
+    const said = mockPostMessage.mock.calls.map(([message]) => message).filter(({ type }) => type === 'log' || type === 'error');
+    expect(said).toEqual([
+      expect.objectContaining({ level: 'error', entityId: 'e1', message: expect.stringContaining('The script of "Player" gave "Crate" an impossible position (1e+39, 0, 0)') }),
+      expect.objectContaining({ level: 'error', entityId: 'e1', message: expect.stringContaining('gave "Player" an impossible position (NaN, 2, 3)') }),
+    ]);
+    // What is possible still goes, and from where the object is.
+    expect(pushedCommands()).toEqual(Array(3).fill(expect.objectContaining({ entityId: 'e2', position: [999001, 2, 3] })));
+  });
+
   it('forge.spawn returns runtime ID and pushes spawn_entity command', async () => {
     const handler = await setupWorker();
     const code = `function onStart() {

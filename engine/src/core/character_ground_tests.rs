@@ -595,3 +595,54 @@ fn cost_of_continuous_collision_detection() {
         println!("COST {label}: {:.3} ms a frame", start.elapsed().as_secs_f64() * 1000.0 / 300.0);
     }
 }
+
+/// #10810. Without the guard, the numbers of one body make the others fall through the ground.
+#[test]
+fn an_impossible_force_puts_its_object_back_and_leaves_the_others_alone() {
+    let run = |disturb: fn(&mut World, Entity)| {
+        let mut scene = plane(0.5);
+        let [broken, other] = [3.0, -5.0].map(|x| {
+            let place = Transform::from_xyz(x, 5.0, 0.0);
+            scene.app.world_mut().spawn((EntityId(x.to_string()), EntityType::Cube, place, PhysicsData::default(), PhysicsEnabled)).id()
+        });
+        scene.app.insert_resource(EngineMode::Play);
+        for _ in 0..5 {
+            scene.frame(1.0 / 60.0);
+        }
+        let before = place(&scene, broken);
+        disturb(scene.app.world_mut(), broken);
+        scene.frame(1.0 / 60.0);
+        let after = place(&scene, broken);
+        for _ in 0..90 {
+            scene.frame(1.0 / 60.0);
+        }
+        (before, after, place(&scene, broken), place(&scene, other), scene.height())
+    };
+    let (.., undisturbed, player) = run(|_, _| {});
+    let disturbances: [fn(&mut World, Entity); 4] = [
+        |world, body| world.get_mut::<Transform>(body).unwrap().translation.y = f32::NAN,
+        |world, body| world.get_mut::<Transform>(body).unwrap().scale.x = f32::INFINITY,
+        |world, body| drop(world.entity_mut(body).insert(Velocity::linear(Vec3::splat(f32::NAN)))),
+        |world, body| drop(world.entity_mut(body).insert(ExternalForce { force: Vec3::splat(f32::MAX), torque: Vec3::splat(f32::MAX) })),
+    ];
+    for (i, disturb) in disturbances.into_iter().enumerate() {
+        let (before, after, end, other, height) = run(disturb);
+        assert_eq!(after, before, "{i}: it goes back at once");
+        assert!((0.9..1.2).contains(&end.translation.y), "{i}: it falls on from there and lands: {end:?}");
+        assert_eq!((other, height), (undisturbed, player), "{i}");
+    }
+}
+
+/// The slowed game of #10781, in which the player sank. The clock gives a frame 0.25 s at most.
+#[test]
+fn a_player_in_a_game_with_one_frame_a_second_stays_on_the_ground() {
+    let mut scene = plane(0.5);
+    scene.app.insert_resource(EngineMode::Play);
+    for step in 0..60 {
+        scene.frame(1.0);
+        // A script moves it, as the runner does.
+        scene.app.world_mut().get_mut::<Transform>(scene.player).unwrap().translation.x = (step % 10) as f32 * 0.4;
+        let height = scene.height();
+        assert!(step < 3 || (0.5..0.55).contains(&height), "step {step}: {height}");
+    }
+}
