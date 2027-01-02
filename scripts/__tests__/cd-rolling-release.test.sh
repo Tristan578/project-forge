@@ -662,7 +662,7 @@ else
   fail "web deploy filter must deploy web/package changes without deploying .github-only pushes (filter: $WEB_FILTER)"
 fi
 # shellcheck disable=SC2016  # workflow expressions are matched literally
-if grep -qF 'needs: [lint, typecheck, test-web, test-mcp, test-engine, build-wasm, e2e, security, upload-wasm-cdn, check-validated, check-changes]' "$CD" \
+if grep -qF 'needs: [lint, typecheck, test-web, test-mcp, test-engine, build-wasm, e2e, e2e-engine, security, upload-wasm-cdn, check-validated, check-changes]' "$CD" \
   && grep -qF "needs.check-changes.outputs.web-changed == 'true' &&" "$CD"; then
   pass "staging deploy consumes the web-change result and skips non-web pushes"
 else

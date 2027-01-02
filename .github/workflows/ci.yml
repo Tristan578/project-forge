@@ -61,6 +61,7 @@ jobs:
       actions: read
     outputs:
       needs-web: ${{ steps.changes.outputs.web }}
+      needs-web-tests: ${{ steps.changes.outputs.web-tests }}
       needs-web-build-inputs: ${{ steps.changes.outputs.web-build-inputs }}
       needs-engine: ${{ steps.changes.outputs.engine }}
       needs-engine-build: ${{ steps.changes.outputs.engine-build }}
@@ -111,6 +112,7 @@ jobs:
           BASE_SHA: ${{ steps.refs.outputs.base-sha }}
           HEAD_SHA: ${{ steps.refs.outputs.head-sha }}
           PROVEN: ${{ steps.refs.outputs.proven }}
+          NUMBERS: ${{ steps.refs.outputs.numbers }}
         run: |
           # Both places of a moved file, and names with accents as they are: git by default
           # leaves out the old place, and quotes such names so that no pattern matches them.
@@ -298,16 +300,26 @@ jobs:
           case "$engine_build" in true|false) ;; *) echo "::error::scripts/engine-build-changes.mjs did not say whether the engine has to be built."; exit 1 ;; esac
           if [ "$PROVEN" = "true" ]; then engine_build=false; fi
 
+          # Numbers only, with the proof of scripts/resolve-ci-diff-range.sh (#10826).
+          # Version numbers leave the lockfile to check. Thresholds are read by the web tests,
+          # so those run, in Quality Gates, without the browser jobs that needs-web starts.
+          web_tests=$web
+          case "$NUMBERS" in
+            versions) web=false; web_build_inputs=false; web_tests=false; mcp=false; ci=false; docs=false; design=false; player=false; engine_build=false ;;
+            coverage) web=false; web_build_inputs=false ;;
+          esac
+
           # engine_build too: WASM Build is a job of Quality Gates, which runs only for
           # any_code. A merge and its revert give an empty list, for which the engine is
           # built, and CI Success would miss that build if Quality Gates were left out.
           any_code=false
-          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$engine_build" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
+          if [ "$web_tests" = "true" ] || [ "$engine" = "true" ] || [ "$engine_build" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
             any_code=true
           fi
 
           {
             echo "web=$web"
+            echo "web-tests=$web_tests"
             echo "web-build-inputs=$web_build_inputs"
             echo "engine=$engine"
             echo "engine-build=$engine_build"
@@ -329,7 +341,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           echo "Changed paths detected:"
-          echo "  web=$web engine=$engine engine-build=$engine_build mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
+          echo "  web=$web web-tests=$web_tests engine=$engine engine-build=$engine_build mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
           if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ] && [ "$player" = "false" ]; then
             echo "No relevant changes — downstream jobs will be skipped"
           fi
@@ -341,7 +353,8 @@ jobs:
     if: ${{ needs.ci-gate.outputs.needs-any-code == 'true' }}
     uses: ./.github/workflows/quality-gates.yml
     with:
-      web-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-web) }}
+      web-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-web-tests) }}
+      editor-boot-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-web) }}
       web-build-inputs-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-web-build-inputs) }}
       engine-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-engine-build) }}
       mcp-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-mcp) }}
@@ -1392,6 +1405,9 @@ jobs:
       # change to the gate's files always runs this one.
       - name: Verify the Lighthouse delta gate
         run: node --test scripts/__tests__/lighthouse-delta.test.mjs
+
+      - name: Verify what counts as a change of numbers only
+        run: node --test scripts/__tests__/number-changes.test.mjs
 
       - name: Run ci-success verifier test suite
         run: bash scripts/__tests__/check-ci-success.test.sh

@@ -194,6 +194,19 @@ esac
 # player-tests is the only pre-merge proof that a published game cannot leave its frame,
 # and the only run of the player in Chromium, Firefox and WebKit (#10605).
 check_triggered "player-tests"              "needs-player"
+# The web tests are a job inside quality-gates too, and needs-web does not speak for them any
+# more: when only coverage thresholds changed, it is false and they still have to run (#10826).
+web_tests="$(jq -r '(."ci-gate".outputs // {})["needs-web-tests"] // "missing"' "$needs_file")"
+web_tests_result="$(jq -r '(."quality-gates".outputs // {})["test-web-result"] // "absent"' "$needs_file")"
+case "$web_tests" in
+  false) ;;
+  true)
+    if [ "$web_tests_result" != "success" ]; then
+      tamper="$tamper"$'\n'"  - quality-gates / Web Tests (trigger needs-web-tests=true but result=$web_tests_result)"
+    fi
+    ;;
+  *) drift="$drift"$'\n'"  - quality-gates / Web Tests: trigger output 'needs-web-tests' missing from ci-gate outputs or not true or false" ;;
+esac
 # The docs gate is the only required PR proof that the docs Vitest suite,
 # internal-command MDX gate, and manifest sync ran for docs changes.
 check_triggered "docs-internal-gate"        "needs-docs"

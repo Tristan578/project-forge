@@ -95,11 +95,11 @@ assert_extraction_is_real() {
   for sentinel in 'web=true' 'engine=true' 'mcp=true' 'ci=true' 'docs=true' \
                   'design=true' 'hooks=true' 'deps=true' 'agentic=true' \
                   'onboarding=true' 'codex=true' 'ghaw=true' 'api=true' \
-                  'skills=true' 'observatory=true' 'player-changes.mjs' 'engine-build-changes.mjs' 'any-code='; do
+                  'skills=true' 'observatory=true' 'player-changes.mjs' 'engine-build-changes.mjs' 'web-tests=' 'any-code='; do
     grep -qF "$sentinel" "$STEP_BODY" || { echo "  FAIL: extracted body has no '$sentinel'"; missing=1; }
   done
   [ "$missing" -eq 0 ] || exit 1
-  pass "step body extracted from ci.yml ($body_lines lines, all 18 outputs present)"
+  pass "step body extracted from ci.yml ($body_lines lines, all 19 outputs present)"
 }
 readonly -f assert_extraction_is_real
 
@@ -297,7 +297,7 @@ assert_output "a list without files runs the player's tests" "" player true
 BASE_SHA=aaa HEAD_SHA=aaa assert_output "the same commit as base and head is no proof" "" player true
 PROVEN=false assert_output "only the word true is a proof" "" player true
 # What resolve-ci-diff-range.sh emits for a push that CI has already proved.
-if all="$(PROVEN=true run_gate "")" && [ "$(grep -c '=false$' <<<"$all")" -ge 18 ] && ! grep -v '=false$' <<<"$all"; then
+if all="$(PROVEN=true run_gate "")" && [ "$(grep -c '=false$' <<<"$all")" -ge 19 ] && ! grep -v '=false$' <<<"$all"; then
   pass "a proven push runs no path-gated job at all"
 else
   fail "a proven push still fires: $all"
@@ -407,6 +407,31 @@ assert_output "…but it still fires agentic, where its drift is checked" "tools
 assert_output "a near-miss of the manifest does NOT fire hooks" "tools/agentic-sync/port.json.bak" hooks false
 assert_output "the OTHER agentic generator does NOT fire hooks" "tools/agentic-sync/sync.mjs" hooks false
 assert_output "a generated agent does NOT fire hooks" ".codex/agents/security-reviewer.toml" hooks false
+
+# ---- Numbers only (#10826) ----
+echo "--- numbers only ---"
+release_files=$'.changeset/a.md\napps/docs/CHANGELOG.md\napps/docs/package.json\nmcp-server/package.json\npackage-lock.json\npackages/ui/package.json\nweb/CHANGELOG.md\nweb/package.json'
+ratchet_files=$'.codex/AGENTS.md\n.cursorrules\n.github/copilot-instructions.md\nAGENTS.md\ntools/agentic-sync/canonical.json\nweb/vitest.config.ts'
+fired() { grep '=true$' | cut -d= -f1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
+readonly -f fired
+numbers_case() {
+  local label="$1" want="$2" got
+  got="$(NUMBERS="$3" run_gate "$4" | fired)"
+  if [ "$got" = "$want" ]; then pass "$label: $want"; else fail "$label: expected '$want', got '$got'"; fi
+}
+readonly -f numbers_case
+numbers_case "versions only fire the lockfile check" "deps" versions "$release_files"
+numbers_case "thresholds only fire the web tests and the sync checks" "agentic any-code onboarding web-tests" coverage "$ratchet_files"
+for word in "" none Versions; do
+  got="$(NUMBERS="$word" run_gate "$release_files" | fired)"
+  if [[ " $got " == *" web "* && " $got " == *" ci "* && " $got " == *" web-tests "* ]]; then
+    pass "without the exact word the same files run everything (NUMBERS='$word')"
+  else
+    fail "NUMBERS='$word' left something out: $got"
+  fi
+done
+assert_output "a web change runs the web tests" "web/src/app/page.tsx" web-tests true
+assert_output "a change elsewhere does not" "docs/README.md" web-tests false
 
 # ---- Empty diff -------------------------------------------------------------
 echo "--- empty diff ---"

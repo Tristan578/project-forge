@@ -30,6 +30,7 @@ jobs:
     uses: ./.github/workflows/quality-gates.yml
     with:
       web-changed: true
+      editor-boot-changed: false
       web-build-inputs-changed: false
       mcp-changed: false
       engine-changed: false

@@ -109,7 +109,7 @@ mk() {
     --arg te2es "$te2es" --arg nengine "$nengine" --arg dig "$dig" --arg ndesign "$ndesign" \
     --arg bvt "$bvt" --arg pp "$pp" --arg alr "$alr" '
     {
-      "ci-gate":              { result: "success", outputs: { "needs-ci": $nci, "needs-deps": $ndeps, "needs-agentic": $nagentic, "needs-onboarding": $nonboarding, "needs-codex": $ncodex, "needs-ghaw": $nghaw, "needs-hooks": $nhooks, "needs-web": $nweb, "needs-engine": $nengine, "needs-engine-build": "false", "needs-skills": $nskills, "needs-api": $napi, "needs-design": $ndesign, "needs-docs": "false", "needs-mcp": "false", "needs-any-code": "true", "needs-observatory": "false", "needs-player": "false" } },
+      "ci-gate":              { result: "success", outputs: { "needs-ci": $nci, "needs-deps": $ndeps, "needs-agentic": $nagentic, "needs-onboarding": $nonboarding, "needs-codex": $ncodex, "needs-ghaw": $nghaw, "needs-hooks": $nhooks, "needs-web": $nweb, "needs-engine": $nengine, "needs-engine-build": "false", "needs-web-tests": "false", "needs-skills": $nskills, "needs-api": $napi, "needs-design": $ndesign, "needs-docs": "false", "needs-mcp": "false", "needs-any-code": "true", "needs-observatory": "false", "needs-player": "false" } },
       "quality-gates":        { result: $qg },
       "player-tests":         { result: "success" },
       "command-parity":       { result: "success" },
@@ -1084,6 +1084,26 @@ for answer in "" maybe; do
 done
 res="$(run_verify "$(engine_case false skipped | jq -c 'del(."ci-gate".outputs."needs-engine-build")')")"
 if [ "${res%%|*}" = "1" ] && grep -q "needs-engine-build" <<<"$res"; then pass "a missing needs-engine-build output is reported"; else fail "a missing needs-engine-build output was not reported: $res"; fi
+
+# The web tests (#10826): the same, because needs-web is false when only thresholds changed.
+web_case() { mk false false success success | jq -c --arg t "$1" --arg r "$2" '
+    ."ci-gate".outputs."needs-web-tests" = $t | ."quality-gates".outputs."test-web-result" = $r'; }
+readonly -f web_case
+for state in skipped failure ""; do
+  res="$(run_verify "$(web_case true "$state")")"
+  if [ "${res%%|*}" = "1" ] && grep -q 'Web Tests' <<<"${res#*|}"; then
+    pass "web tests that are '${state:-empty}' fail when they had to run"
+  else
+    fail "web tests that are '${state:-empty}' should fail when they had to run: $res"
+  fi
+done
+for pair in "true success" "false skipped"; do
+  read -r trigger state <<<"$pair"
+  res="$(run_verify "$(web_case "$trigger" "$state")")"
+  if [ "${res%%|*}" = "0" ]; then pass "needs-web-tests=$trigger with '$state' web tests is accepted"; else fail "needs-web-tests=$trigger with '$state' web tests was rejected: $res"; fi
+done
+res="$(run_verify "$(web_case false skipped | jq -c 'del(."ci-gate".outputs."needs-web-tests")')")"
+if [ "${res%%|*}" = "1" ] && grep -q "needs-web-tests" <<<"$res"; then pass "a missing needs-web-tests output is reported"; else fail "a missing needs-web-tests output was not reported: $res"; fi
 
 # The player's tests (#10605): required when the player changed, not waited for otherwise.
 for state in skipped absent failure cancelled; do

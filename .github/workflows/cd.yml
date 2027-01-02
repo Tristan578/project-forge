@@ -994,6 +994,97 @@ jobs:
           path: web/test-results/
           retention-days: 14
 
+  # The real engine in a browser (#10837): the specs of ci.yml's E2E Engine Smoke Gate, on
+  # the engine that build-wasm has just made. The Rust tests cannot see what is drawn.
+  # build-wasm runs for every change of the engine or the web, so for every deployment.
+  # Three parts, because one took 7 to 13 minutes and would be the longest job here.
+  e2e-engine:
+    name: E2E (engine ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    needs: [build-wasm, check-validated]
+    if: ${{ !cancelled() && needs.check-validated.outputs.validated != 'true' && needs.build-wasm.result == 'success' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # npm can drop the platform-native @next/swc optional dep while exiting 0
+      # (npm/cli#4828 class) -- fail loudly here, not as an opaque next-build
+      # error two steps later (PF-947). Same guard as ci.yml's next-build jobs.
+      - name: Assert native swc binding survived npm ci
+        run: bash scripts/check-native-bindings.sh
+
+      - name: Build @spawnforge/ui
+        run: cd packages/ui && npm run build
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 12
+        working-directory: web
+        run: bash ../scripts/install-playwright-ci.sh browsers
+
+      - name: Install Playwright OS deps (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        timeout-minutes: 12
+        working-directory: web
+        run: bash ../scripts/install-playwright-ci.sh deps
+
+      - name: Download WASM artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: wasm-binaries
+          path: engine/
+
+      - name: Copy WASM into web/public (same-origin)
+        run: |
+          mkdir -p web/public/engine-pkg-webgl2
+          cp engine/pkg-webgl2/* web/public/engine-pkg-webgl2/
+
+      - name: Build for engine-smoke E2E
+        working-directory: web
+        env:
+          SKIP_ENV_VALIDATION: 'true'
+          NEXT_PUBLIC_E2E_HOOKS: 'true'
+        run: npx next build
+
+      - name: Run engine smoke gate (part ${{ matrix.shard }})
+        working-directory: web
+        env:
+          SKIP_ENV_VALIDATION: 'true'
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: npx playwright test --config playwright.engine.config.ts --shard=${{ matrix.shard }}
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: engine-smoke-report-${{ strategy.job-index }}
+          path: web/playwright-report/
+          retention-days: 14
+
   security:
     name: Rust Security Audit
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
@@ -1161,7 +1252,7 @@ jobs:
     timeout-minutes: 15
     # Workflow-only pushes still validate the pipeline, but must not spend a web
     # deployment. Manual production promotions bypass this staging job below.
-    needs: [lint, typecheck, test-web, test-mcp, test-engine, build-wasm, e2e, security, upload-wasm-cdn, check-validated, check-changes]
+    needs: [lint, typecheck, test-web, test-mcp, test-engine, build-wasm, e2e, e2e-engine, security, upload-wasm-cdn, check-validated, check-changes]
     # Each validation job must have SUCCEEDED, or have been skipped *because the
     # tree was proven already validated* (#9524). The second half is the point:
     # tolerating 'skipped' on its own would let a bug in check-validated deploy a
@@ -1184,6 +1275,7 @@ jobs:
       (needs.test-engine.result == 'success' || (needs.test-engine.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.security.result == 'success' || needs.security.result == 'skipped') &&
       (needs.e2e.result == 'success' || (needs.e2e.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
+      (needs.e2e-engine.result == 'success' || (needs.e2e-engine.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
       (needs.upload-wasm-cdn.result == 'success' || needs.upload-wasm-cdn.result == 'skipped')
     permissions:
@@ -1294,7 +1386,7 @@ jobs:
     # check-changes is required: its outputs.web-changed-files is consumed by the
     # schema migration step. Without this in needs, the expression resolves to
     # empty string and the migration is always skipped.
-    needs: [lint, typecheck, test-web, test-mcp, test-engine, build-wasm, e2e, security, upload-wasm-cdn, deploy-staging, check-changes]
+    needs: [lint, typecheck, test-web, test-mcp, test-engine, build-wasm, e2e, e2e-engine, security, upload-wasm-cdn, deploy-staging, check-changes]
     if: |
       always() &&
       vars.VERCEL_DEPLOY_ENABLED == 'true' &&
@@ -1308,6 +1400,7 @@ jobs:
          needs.test-engine.result == 'success' &&
          (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
          (needs.e2e.result == 'success' || needs.e2e.result == 'skipped') &&
+         needs.e2e-engine.result == 'success' &&
          needs.security.result == 'success' &&
          (needs.upload-wasm-cdn.result == 'success' || needs.upload-wasm-cdn.result == 'skipped'))
       )

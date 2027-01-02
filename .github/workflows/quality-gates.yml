@@ -12,6 +12,10 @@ on:
         description: 'Whether web/** or package*.json changed (defaults to true when unset)'
         type: boolean
         default: true
+      editor-boot-changed:
+        description: 'Whether the editor has to be started in a browser: like web-changed, but false when only coverage thresholds changed (defaults to true when unset)'
+        type: boolean
+        default: true
       web-build-inputs-changed:
         description: 'Whether an input of the web production build, or the Lighthouse delta gate itself, changed'
         type: boolean
@@ -633,7 +637,7 @@ jobs:
   editor-boot:
     name: Editor Boot Gate
     # Only run when web files change — this job is irrelevant for pure engine or MCP changes.
-    if: inputs.web-changed || inputs.ci-changed
+    if: inputs.editor-boot-changed || inputs.ci-changed
     runs-on: ubuntu-latest
     # 15-minute budget: npm ci (~60s) + Playwright install (~60s) + dev server start + webpack
     # cold-compile of EditorLayout (~90s on GitHub-hosted runners) + 4 tests (~60s).

@@ -85,15 +85,20 @@ run_resolve() {
 }
 readonly -f run_resolve
 
-# ---- pull_request: passes the event payload straight through ---------------
-run_resolve EVENT_NAME=pull_request PR_BASE_SHA=aaa111 PR_HEAD_SHA=bbb222
-if [ "$RESOLVE_RC" -eq 0 ] &&
-  grep -qx 'base-sha=aaa111' <<<"$RESOLVE_OUT" &&
-  grep -qx 'head-sha=bbb222' <<<"$RESOLVE_OUT"; then
-  pass "pull_request: emits the event's base and head SHAs verbatim"
-else
-  fail "pull_request: expected base-sha=aaa111/head-sha=bbb222, got rc=$RESOLVE_RC [$RESOLVE_OUT]"
-fi
+# ---- pull_request: what the branch changed, not what main did meanwhile ------
+# A commit of main beside the topic branch, and one that shares no history with it.
+AHEAD_SHA="$(git -C "$FIXTURE" commit-tree "${ROOT_SHA}^{tree}" -p "$MAIN_SHA" -m ahead)"
+ALONE_SHA="$(git -C "$FIXTURE" commit-tree "${ROOT_SHA}^{tree}" -m alone)"
+for base in "$MAIN_SHA" "$AHEAD_SHA"; do
+  label="an up to date branch"
+  if [ "$base" = "$AHEAD_SHA" ]; then label="a branch behind main"; fi
+  run_resolve EVENT_NAME=pull_request PR_BASE_SHA="$base" PR_HEAD_SHA="$TOPIC_SHA"
+  if [ "$RESOLVE_RC" -eq 0 ] && [ "$RESOLVE_OUT" = "base-sha=${MAIN_SHA}"$'\n'"head-sha=${TOPIC_SHA}" ]; then
+    pass "pull_request: $label starts where it left main"
+  else
+    fail "pull_request: $label: expected base=$MAIN_SHA head=$TOPIC_SHA, got rc=$RESOLVE_RC [$RESOLVE_OUT]"
+  fi
+done
 
 # ---- push: verify the actual before..after range on main --------------------
 run_resolve EVENT_NAME=push PUSH_BEFORE_SHA="$MAIN_SHA" PUSH_HEAD_SHA="$TOPIC_SHA" GH_CLI="$PASSED_GH" STUB_PASSED="$MAIN_SHA"
@@ -218,6 +223,46 @@ git -C "$PROVEN/repo" checkout --quiet HEAD^
 PUSHED="$(rev main)"
 expect_push "the checkout is not the pushed commit" full "$(rev main^)"
 
+# ---- numbers only: said for a pull request and a branch, never for main ------
+#
+# The real number-changes.mjs on real commits.
+NUMBERS="$TMPROOT/numbers"
+(
+  git init --quiet --initial-branch=main "$NUMBERS" && cd "$NUMBERS" || exit 1
+  git config user.email test@example.com
+  git config user.name test
+  mkdir web
+  lock() { printf '{"packages":{"":{},"web":{"version":"%s"}}}\n' "$1" >package-lock.json; printf '{"version":"%s"}\n' "$1" >web/package.json; }
+  lock 1.0.0 && git add . && git commit --quiet -m one
+  lock 1.0.1 && git commit --quiet -am two
+  git update-ref refs/remotes/origin/main HEAD
+  git checkout --quiet -b release
+  lock 1.1.0 && git commit --quiet -am "version packages"
+  git checkout --quiet -b more
+  echo x >web/a.ts && git add . && git commit --quiet -m more
+) || { echo "numbers fixture setup failed"; exit 1; }
+numbers_of() {
+  local out="$TMPROOT/numbers.out"
+  : >"$out"
+  (cd "$NUMBERS" && env GITHUB_OUTPUT="$out" GH_CLI="$PASSED_GH" STUB_PASSED="$(git -C "$NUMBERS" rev-parse main^)" PASSED_RETRY_SECONDS=0 DEFAULT_BRANCH=main "$@" bash "$SCRIPT") >/dev/null 2>&1
+  sed -n 's/^numbers=//p' "$out"
+}
+readonly -f numbers_of
+at() { git -C "$NUMBERS" rev-parse "$1"; }
+readonly -f at
+expect_numbers() {
+  local label="$1" want="$2" got
+  shift 2
+  got="$(numbers_of "$@")"
+  if [ "$got" = "$want" ]; then pass "numbers: $label -> '${want:-everything runs}'"; else fail "numbers: $label: expected '$want', got '$got'"; fi
+}
+readonly -f expect_numbers
+expect_numbers "a pull request with versions only" versions EVENT_NAME=pull_request PR_BASE_SHA="$(at main)" PR_HEAD_SHA="$(at release)"
+expect_numbers "a manual run on the release branch" versions EVENT_NAME=workflow_dispatch DISPATCH_SHA="$(at release)"
+expect_numbers "one more file" "" EVENT_NAME=pull_request PR_BASE_SHA="$(at main)" PR_HEAD_SHA="$(at more)"
+expect_numbers "the same versions pushed to main" "" EVENT_NAME=push PUSH_BEFORE_SHA="$(at main^)" PUSH_HEAD_SHA="$(at main)"
+expect_numbers "a manual run on main" "" EVENT_NAME=workflow_dispatch DISPATCH_SHA="$(at main)"
+
 # ---- workflow_dispatch: merge-base against the default branch --------------
 run_resolve EVENT_NAME=workflow_dispatch DISPATCH_SHA="$TOPIC_SHA" DEFAULT_BRANCH=main
 if [ "$RESOLVE_RC" -eq 0 ] &&
@@ -336,7 +381,13 @@ readonly -f assert_hard_failure
 assert_hard_failure "pull_request with empty base SHA" \
   EVENT_NAME=pull_request PR_BASE_SHA= PR_HEAD_SHA=bbb222
 assert_hard_failure "pull_request with empty head SHA" \
-  EVENT_NAME=pull_request PR_BASE_SHA=aaa111 PR_HEAD_SHA=
+  EVENT_NAME=pull_request PR_BASE_SHA="$MAIN_SHA" PR_HEAD_SHA=
+assert_hard_failure "pull_request with commits that do not exist" \
+  EVENT_NAME=pull_request PR_BASE_SHA=aaa111 PR_HEAD_SHA=bbb222
+assert_hard_failure "pull_request without a common commit" \
+  EVENT_NAME=pull_request PR_BASE_SHA="$ALONE_SHA" PR_HEAD_SHA="$TOPIC_SHA"
+assert_hard_failure "pull_request whose head is already on the base branch" \
+  EVENT_NAME=pull_request PR_BASE_SHA="$TOPIC_SHA" PR_HEAD_SHA="$MAIN_SHA"
 assert_hard_failure "push with empty before SHA" \
   EVENT_NAME=push PUSH_BEFORE_SHA= PUSH_HEAD_SHA="$TOPIC_SHA"
 assert_hard_failure "push with empty head SHA" \
@@ -359,7 +410,7 @@ assert_hard_failure "unsupported event name" \
 # GITHUB_OUTPUT missing entirely — the one case run_resolve cannot express,
 # since it always sets it.
 rc=0
-(cd "$FIXTURE" && env -u GITHUB_OUTPUT EVENT_NAME=pull_request PR_BASE_SHA=a PR_HEAD_SHA=b \
+(cd "$FIXTURE" && env -u GITHUB_OUTPUT EVENT_NAME=pull_request PR_BASE_SHA="$MAIN_SHA" PR_HEAD_SHA="$TOPIC_SHA" \
   bash "$SCRIPT") >/dev/null 2>&1 || rc=$?
 if [ "$rc" -ne 0 ]; then
   pass "unset GITHUB_OUTPUT: exits non-zero"
@@ -397,6 +448,9 @@ pin "ci.yml passes the push before SHA into the resolver (#9495)" \
   "$CI_YML" 'PUSH_BEFORE_SHA: \$\{\{ github\.event\.before \}\}'
 pin "ci-gate takes the proof from the resolver, not from the pair of commits" \
   "$CI_YML" '^          PROVEN: \$\{\{ steps\.refs\.outputs\.proven \}\}$'
+# shellcheck disable=SC2016  # the pattern is about the text of the workflow
+pin "codeql.yml compares with where the branch left main too (#10834)" \
+  "$REPO_ROOT/.github/workflows/codeql.yml" '^ +CHANGED=\$\(git diff --name-only "\$BASE_SHA\.\.\.\$HEAD_SHA"\)$'
 pin "ci-gate may read the runs that the resolver asks for" \
   "$CI_YML" '^      actions: read$'
 pin "ci.yml gives the resolver a token to ask what CI already proved" \
