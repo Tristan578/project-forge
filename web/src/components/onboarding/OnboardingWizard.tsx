@@ -39,8 +39,6 @@ interface PathCard {
   label: string;
   description: string;
   icon: React.ComponentType<{ className?: string }>;
-  accentClass: string;
-  bgClass: string;
   requiresAI?: boolean;
 }
 
@@ -50,8 +48,6 @@ const PATH_CARDS: PathCard[] = [
     label: 'Build with AI',
     description: 'Describe your game and AI builds it',
     icon: MessageSquare,
-    accentClass: 'border-purple-500',
-    bgClass: 'bg-purple-600 group-hover:bg-purple-700',
     requiresAI: true,
   },
   {
@@ -59,24 +55,18 @@ const PATH_CARDS: PathCard[] = [
     label: 'Start from Template',
     description: 'Pick a starter game and customize it',
     icon: LayoutGrid,
-    accentClass: 'border-blue-500',
-    bgClass: 'bg-blue-600 group-hover:bg-blue-700',
   },
   {
     id: 'blank',
     label: 'Blank Canvas',
     description: 'Start from scratch with an empty scene',
     icon: Plus,
-    accentClass: 'border-green-500',
-    bgClass: 'bg-green-600 group-hover:bg-green-700',
   },
   {
     id: 'tour',
     label: 'Take a Tour',
     description: 'Learn the editor step by step',
     icon: Compass,
-    accentClass: 'border-amber-500',
-    bgClass: 'bg-amber-600 group-hover:bg-amber-700',
   },
 ];
 
@@ -192,27 +182,27 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-wizard-title"
-      className="fixed inset-0 z-[65] flex items-center justify-center bg-black/70 p-4"
+      className="fixed inset-0 z-[65] flex items-center justify-center bg-[color-mix(in_srgb,var(--sf-bg-app)_70%,transparent)] p-4"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-2xl rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl outline-none"
+        className="w-full max-w-2xl rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-bg-surface)] shadow-2xl outline-none"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-zinc-800 px-6 py-5">
+        <div className="flex items-center justify-between border-b border-[var(--sf-border)] px-6 py-5">
           <div>
-            <h2 id="onboarding-wizard-title" className="text-xl font-bold text-zinc-100">
+            <h2 id="onboarding-wizard-title" className="text-xl font-bold text-[var(--sf-text)]">
               Welcome to SpawnForge
             </h2>
-            <p className="mt-0.5 text-sm text-zinc-400">
+            <p className="mt-0.5 text-sm text-[var(--sf-text-secondary)]">
               How would you like to start?
             </p>
           </div>
           <button
             onClick={onComplete}
             disabled={templateLoading}
-            className="flex h-7 w-7 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-wait disabled:opacity-50 disabled:hover:bg-transparent"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-[var(--sf-text-secondary)] transition-colors hover:bg-[var(--sf-bg-elevated)] hover:text-[var(--sf-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-text)] disabled:cursor-wait disabled:hover:bg-transparent"
             aria-label="Dismiss and start with blank canvas"
           >
             <X className="h-4 w-4" />
@@ -236,16 +226,16 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
                     <div
                       key={card.id}
                       data-testid={`path-card-${card.id}`}
-                      className="relative flex flex-col rounded-lg border border-zinc-700 bg-zinc-800/50 p-5 opacity-60"
+                      className="relative flex flex-col rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-app)] p-5"
                       aria-busy="true"
                       aria-disabled="true"
                     >
-                      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-zinc-700">
-                        <Icon className="h-6 w-6 text-zinc-400" />
+                      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-[var(--sf-bg-elevated)]">
+                        <Icon className="h-6 w-6 text-[var(--sf-text-secondary)]" />
                       </div>
-                      <h3 className="mb-1 font-semibold text-zinc-300">{card.label}</h3>
-                      <p className="text-sm text-zinc-500">{card.description}</p>
-                      <p className="mt-3 text-xs text-zinc-500">Checking your plan…</p>
+                      <h3 className="mb-1 font-semibold text-[var(--sf-text)]">{card.label}</h3>
+                      <p className="text-sm text-[var(--sf-text-secondary)]">{card.description}</p>
+                      <p className="mt-3 text-xs text-[var(--sf-text-secondary)]">Checking your plan…</p>
                     </div>
                   );
                 }
@@ -257,23 +247,23 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
                     <div
                       key={card.id}
                       data-testid={`path-card-${card.id}`}
-                      className="relative flex cursor-not-allowed flex-col rounded-lg border border-zinc-700 bg-zinc-800/50 p-5 opacity-60"
+                      className="relative flex cursor-not-allowed flex-col rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-app)] p-5"
                       aria-disabled="true"
                     >
                       {/* Lock badge */}
-                      <div className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-zinc-700 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-300">
+                      <div className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-[var(--sf-bg-elevated)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--sf-text)]">
                         <Lock className="h-2.5 w-2.5" />
                         <span>Upgrade</span>
                       </div>
 
-                      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-zinc-700">
-                        <Icon className="h-6 w-6 text-zinc-400" />
+                      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-[var(--sf-bg-elevated)]">
+                        <Icon className="h-6 w-6 text-[var(--sf-text-secondary)]" />
                       </div>
-                      <h3 className="mb-1 font-semibold text-zinc-300">{card.label}</h3>
-                      <p className="text-sm text-zinc-500">{card.description}</p>
+                      <h3 className="mb-1 font-semibold text-[var(--sf-text)]">{card.label}</h3>
+                      <p className="text-sm text-[var(--sf-text-secondary)]">{card.description}</p>
                       <a
                         href="/pricing"
-                        className="mt-3 text-xs text-purple-400 hover:text-purple-300 hover:underline"
+                        className="mt-3 text-xs text-[var(--sf-accent)] hover:underline"
                         aria-label="Upgrade to unlock AI features"
                         onClick={(e) => e.stopPropagation()}
                       >
@@ -288,15 +278,13 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
                     key={card.id}
                     data-testid={`path-card-${card.id}`}
                     onClick={() => handleSelectPath(card.id)}
-                    className={`group flex flex-col rounded-lg border border-zinc-700 bg-zinc-800 p-5 text-left transition-all duration-150 hover:${card.accentClass} hover:bg-zinc-750 focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                    className="flex flex-col rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-app)] p-5 text-left transition-all duration-150 hover:border-[var(--sf-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--sf-accent)]"
                   >
-                    <div
-                      className={`mb-4 flex h-12 w-12 items-center justify-center rounded-lg transition-colors ${card.bgClass}`}
-                    >
-                      <Icon className="h-6 w-6 text-white" />
+                    <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-[var(--sf-accent-hover)]">
+                      <Icon className="h-6 w-6 text-[var(--sf-on-accent)]" />
                     </div>
-                    <h3 className="mb-1 font-semibold text-zinc-100">{card.label}</h3>
-                    <p className="text-sm text-zinc-400">{card.description}</p>
+                    <h3 className="mb-1 font-semibold text-[var(--sf-text)]">{card.label}</h3>
+                    <p className="text-sm text-[var(--sf-text-secondary)]">{card.description}</p>
                   </button>
                 );
               })}
@@ -391,18 +379,18 @@ function TemplateSelector({ onSelect, onBack, loadingId, error }: TemplateSelect
         <button
           onClick={onBack}
           disabled={loadingId !== null}
-          className="text-sm text-zinc-400 transition-colors hover:text-zinc-200 disabled:cursor-wait disabled:opacity-50"
+          className="text-sm text-[var(--sf-text-secondary)] transition-colors hover:text-[var(--sf-text)] disabled:cursor-wait disabled:hover:text-[var(--sf-text-secondary)]"
           aria-label="Back to path selection"
         >
           Back
         </button>
-        <h3 className="text-sm font-semibold text-zinc-200">Choose a starter template</h3>
+        <h3 className="text-sm font-semibold text-[var(--sf-text)]">Choose a starter template</h3>
       </div>
 
       {error && (
         <div
           role="alert"
-          className="mb-3 rounded-lg border border-red-500/60 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+          className="mb-3 rounded-lg border border-[var(--sf-destructive)] bg-[color-mix(in_srgb,var(--sf-destructive)_12%,transparent)] px-3 py-2 text-xs text-[var(--sf-text)]"
         >
           {error}
         </div>
@@ -417,31 +405,31 @@ function TemplateSelector({ onSelect, onBack, loadingId, error }: TemplateSelect
               data-testid={`template-card-${tpl.id}`}
               onClick={() => onSelect(tpl.id)}
               disabled={loadingId !== null}
-              className="flex flex-col rounded-lg border border-zinc-700 bg-zinc-800 p-4 text-left transition-all duration-150 hover:border-blue-500 hover:bg-zinc-750 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-wait disabled:opacity-60"
+              className="flex flex-col rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-app)] p-4 text-left transition-all duration-150 hover:border-[var(--sf-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--sf-accent)] disabled:cursor-wait disabled:hover:border-[var(--sf-border)]"
             >
               <div className="mb-2 flex items-center justify-between">
-                <span className="font-semibold text-zinc-100">{tpl.label}</span>
+                <span className="font-semibold text-[var(--sf-text)]">{tpl.label}</span>
                 <div className="flex gap-1">
                   {tags.map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-full bg-zinc-700 px-2 py-0.5 text-[10px] font-medium text-zinc-300"
+                      className="rounded-full bg-[var(--sf-bg-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--sf-text)]"
                     >
                       {tag}
                     </span>
                   ))}
                 </div>
               </div>
-              <p className="text-xs text-zinc-400">{tpl.description}</p>
+              <p className="text-xs text-[var(--sf-text-secondary)]">{tpl.description}</p>
               {loadingId === tpl.id && (
-                <span className="mt-2 text-xs text-blue-400">Loading...</span>
+                <span className="mt-2 text-xs text-[var(--sf-accent)]">Loading...</span>
               )}
             </button>
           );
         })}
       </div>
 
-      <p className="mt-4 text-center text-xs text-zinc-500">
+      <p className="mt-4 text-center text-xs text-[var(--sf-text-secondary)]">
         All templates are fully customizable. Your game, your rules.
       </p>
     </div>
