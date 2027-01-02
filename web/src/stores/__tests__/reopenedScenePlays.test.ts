@@ -804,6 +804,89 @@ describe('deleting an object (#10574)', () => {
   });
 });
 
+describe('edits during Play (#10584)', () => {
+  async function playGame() {
+    const engine = attachEngine();
+    state().loadScene(GAME);
+    await engine.tick();
+    state().play();
+    await engine.tick();
+    return engine;
+  }
+  const stopGame = async (engine: ReturnType<typeof attachEngine>) => {
+    state().stop();
+    await engine.tick();
+    engine.sent.length = 0;
+    engine.payloads.length = 0;
+    return engine;
+  };
+
+  it('keeps a changed, a new and a switched off script, here and in the engine', async () => {
+    const engine = await playGame();
+    state().setScript('player', 'onUpdate = 2', true);
+    state().setScript('goal', 'onStart = 3', true, 'goal-script');
+    state().setScript('coin', 'onStart = 1', false);
+    await engine.tick();
+    state().stop();
+    await engine.tick();
+    await engine.tick();
+    expect(state().allScripts).toMatchObject({
+      player: { source: 'onUpdate = 2', enabled: true },
+      goal: { source: 'onStart = 3', enabled: true, template: 'goal-script' },
+      coin: { source: 'onStart = 1', enabled: false },
+    });
+    expect(engine.payloads.filter(({ command }) => command === 'set_script').slice(3)).toMatchObject([
+      { entityId: 'player', source: 'onUpdate = 2' }, { entityId: 'coin', enabled: false }, { entityId: 'goal', source: 'onStart = 3' },
+    ]);
+    expect(engine.engineScripts()).toEqual({ player: true, coin: false, goal: true });
+  });
+
+  it('shows everything else as it was before Play, as the engine has it', async () => {
+    const before = await playGame().then(async (engine) => {
+      const { allGameComponents, tilemaps, physics2d, entityAudio, activeGameCameraId } = state();
+      state().setScript('of the game', 'gone()', true);
+      state().removeScript('player');
+      act(() => useEditorStore.setState({
+        allGameComponents: { player: [] }, tilemaps: { ...tilemaps, map: { ...tilemaps.map, mapSize: [9, 9] } }, physics2d: {},
+        entityAudio: { map: { assetId: null } as never }, activeGameCameraId: null,
+      }));
+      await stopGame(engine);
+      expect(engine.sent).toEqual([]);
+      return { allGameComponents, tilemaps, physics2d, entityAudio, activeGameCameraId };
+    });
+    expect(state()).toMatchObject(before);
+    expect(state().allGameComponents.coin).toHaveLength(1);
+    expect(Object.keys(state().allScripts)).toEqual(['player', 'coin']);
+    expect(state().entityAudio).toEqual({});
+  });
+
+  it('asks the engine again what the selected object has', async () => {
+    const engine = await playGame();
+    state().selectEntity('coin', 'replace');
+    state().selectEntity('player', 'add');
+    state().setPrimaryPhysics({ mass: 5 } as never, true);
+    state().addGameComponent('player', { type: 'health', health: { maxHp: 1 } } as never);
+    engine.sent.length = 0;
+    state().stop();
+    await engine.tick();
+    expect(engine.sent).toEqual(['stop', 'select_entity']);
+    expect(engine.payloads.at(-1)).toMatchObject({ entityId: 'player', mode: 'add' });
+    expect(state()).toMatchObject({ primaryId: 'player', selectedIds: new Set(['coin', 'player']), primaryPhysics: null, physicsEnabled: false });
+    expect(state().primaryGameComponents).toEqual(state().allGameComponents.player);
+  });
+
+  it('leaves the data of a scene that was opened during Play alone', async () => {
+    const engine = await playGame();
+    state().setScript('player', 'onUpdate = 2', true);
+    state().loadScene(scene('Other', [entity('player', script('other()'))]));
+    await engine.tick();
+    await stopGame(engine);
+    expect(engine.sent).toEqual([]);
+    expect(state().allScripts).toMatchObject({ player: { source: 'other()' } });
+    expect(Object.keys(state().allGameComponents)).toEqual([]);
+  });
+});
+
 describe('what the AI reads and edits after a reload (#10574)', () => {
   it('changes one property of an unselected sprite and keeps the rest', async () => {
     const engine = attachEngine();
