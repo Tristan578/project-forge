@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
+import matter from 'gray-matter';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,6 +67,59 @@ describe('generated command ownership', () => {
     expect(files().map(name => [name, fs.readFileSync(path.join(output, name), 'utf8')])).toEqual(before);
   });
 
+  it.each(['public', 'internal'] as const)('preserves handwritten edits to generated %s table cells before any write or prune', visibility => {
+    const edited = { ...cmd('edited', visibility), parameters: { type: 'object', properties: { arg: { type: 'string', description: 'Original instructions' } } } };
+    vi.stubEnv('INCLUDE_INTERNAL', 'true');
+    write([edited, cmd('untouched', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const file = path.join(output, 'edited.mdx');
+    const manual = fs.readFileSync(file, 'utf8').replace('Original instructions', 'Handwritten operator notes');
+    fs.writeFileSync(file, manual);
+    const before = files().map(name => [name, fs.readFileSync(path.join(output, name), 'utf8')]);
+    vi.stubEnv('INCLUDE_INTERNAL', 'false');
+    write([edited, cmd('new', 'public')]);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(files().map(name => [name, fs.readFileSync(path.join(output, name), 'utf8')])).toEqual(before);
+  });
+
+  it('migrates a matching unsigned historical marker, but preserves an altered one', () => {
+    const command = { ...cmd('old', 'internal'), parameters: { type: 'object', properties: { arg: { type: 'string', description: 'Original' } } } };
+    write([command, cmd('current', 'public')]);
+    vi.stubEnv('INCLUDE_INTERNAL', 'true');
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const file = path.join(output, 'old.mdx');
+    const unsigned = fs.readFileSync(file, 'utf8').replace(/^generatedDigest:.*\n/m, '');
+    fs.writeFileSync(file, unsigned.replace('Original', 'Operator note'));
+    vi.stubEnv('INCLUDE_INTERNAL', 'false');
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(fs.readFileSync(file, 'utf8')).toContain('Operator note');
+    fs.writeFileSync(file, unsigned);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    expect(files()).toEqual(['current.mdx']);
+  });
+
+  it('refuses a modified fingerprint rather than overwriting the page', () => {
+    write([cmd('old', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const file = path.join(output, 'old.mdx');
+    const changed = fs.readFileSync(file, 'utf8').replace(/^generatedDigest:.*$/m, 'generatedDigest: "not-a-digest"');
+    fs.writeFileSync(file, changed);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(fs.readFileSync(file, 'utf8')).toEqual(changed);
+  });
+
+  it('round-trips literal backslashes through the actual YAML parser before pruning', () => {
+    vi.stubEnv('INCLUDE_INTERNAL', 'true');
+    write([cmd('old_internal', 'internal'), cmd('old_public', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    vi.stubEnv('INCLUDE_INTERNAL', 'false');
+    const description = 'Matches \\d digits and \\n literally.';
+    write([{ ...cmd('new_public', 'public'), description }]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    expect(files()).toEqual(['new_public.mdx']);
+    expect(matter(fs.readFileSync(path.join(output, 'new_public.mdx'), 'utf8')).data.description).toBe(description);
+  });
+
   it('refuses a hand-authored collision without replacing the page or pruning old generated content', () => {
     write([cmd('retired', 'public')]);
     expect(generateMcpDocs(manifest, output).errors).toEqual([]);
@@ -80,7 +134,7 @@ describe('generated command ownership', () => {
     vi.stubEnv('INCLUDE_INTERNAL', 'true');
     expect(generateMcpDocs(manifest, output).errors).toEqual([]);
     const legacy = path.join(output, 'internal_one.mdx');
-    fs.writeFileSync(legacy, fs.readFileSync(legacy, 'utf8').replace(/^generatedBy:.*\n/m, ''));
+    fs.writeFileSync(legacy, fs.readFileSync(legacy, 'utf8').replace(/^generated(?:By|Digest):.*\n/gm, ''));
     vi.stubEnv('INCLUDE_INTERNAL', 'false');
     expect(generateMcpDocs(manifest, output).errors).toEqual([]);
     expect(files()).toEqual(['public_one.mdx']);
@@ -156,7 +210,7 @@ describe('generated command ownership', () => {
     expect(generateMcpDocs(actual, output)).toMatchObject({ generatedCount: internal.length, errors: [] });
     for (const name of internal) {
       const file = path.join(output, `${name}.mdx`);
-      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^generatedBy:.*\n/m, ''));
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^generated(?:By|Digest):.*\n/gm, ''));
     }
     expect(() => verifyOwnedPaths(internal, owned())).not.toThrow();
     expect(() => verifyOwnedPaths(publicNames, owned())).toThrow(/unexpected/);
@@ -186,7 +240,7 @@ describe('generated command ownership', () => {
     expect(generateMcpDocs(manifest, output).errors).toEqual([]);
     const file = path.join(output,'keep.mdx');
     const original = fs.readFileSync(file,'utf8');
-    const notes = (legacy ? original.replace(/^generatedBy:.*\n/m, '') : original) +
+    const notes = (legacy ? original.replace(/^generated(?:By|Digest):.*\n/gm, '') : original) +
       '\n## Handwritten operator notes\nNever remove this original guidance.\n\nPart of the [scene](/mcp/scene) command group.\n';
     fs.writeFileSync(file, notes);
     write([cmd('other','public')]);
@@ -198,7 +252,7 @@ describe('generated command ownership', () => {
     write([cmd('keep', 'public'), cmd('other','public')]);
     expect(generateMcpDocs(manifest, output).errors).toEqual([]);
     const file = path.join(output,'keep.mdx');
-    const legacy = fs.readFileSync(file,'utf8').replace(/^generatedBy:.*\n/m,'');
+    const legacy = fs.readFileSync(file,'utf8').replace(/^generated(?:By|Digest):.*\n/gm,'');
     fs.writeFileSync(file,legacy);
     write([cmd('other','public')]);
     expect(generateMcpDocs(manifest, output).fatal).toBe(true);
@@ -209,7 +263,7 @@ describe('generated command ownership', () => {
     write([cmd('keep', 'public'), cmd('other','public')]);
     expect(generateMcpDocs(manifest, output).errors).toEqual([]);
     const file = path.join(output,'keep.mdx');
-    const legacy = fs.readFileSync(file,'utf8').replace(/^generatedBy:.*\n/m,'')
+    const legacy = fs.readFileSync(file,'utf8').replace(/^generated(?:By|Digest):.*\n/gm,'')
       .replaceAll('A command','Manual prose');
     fs.writeFileSync(file,legacy);
     expect(generateMcpDocs(manifest,output).fatal).toBe(true);

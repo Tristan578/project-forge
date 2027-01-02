@@ -16,7 +16,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { execFileSync } from 'child_process';
 import { randomUUID } from 'node:crypto';
-import { GENERATED_BY, expectedCommandNames, legacyMatchesCurrentTemplate, scanCommandPages, verifyOwnedPaths } from './mcp-doc-ownership.mjs';
+import { GENERATED_BY, sealGeneratedPage, classifyCommandPage, expectedCommandNames, legacyMatchesCurrentTemplate, scanCommandPages, verifyOwnedPaths } from './mcp-doc-ownership.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -202,10 +202,10 @@ function generateCommandMdx(cmd: Command, metadata: { date: string; author: stri
     `commandName: "${escapedName}"`,
     `category: "${escapedCategory}"`,
     `visibility: "${isValidVisibility(cmd.visibility) ? cmd.visibility : 'internal'}"`,
-    `description: "${escapedDesc}"`,
+    `description: ${JSON.stringify(escapedDesc)}`,
     `generatedBy: "${GENERATED_BY}"`,
-    ...(metadata ? [`lastUpdated: "${metadata.date}"`] : []),
-    ...(metadata?.author ? [`lastUpdatedBy: "${metadata.author}"`] : []),
+    ...(metadata ? [`lastUpdated: ${JSON.stringify(metadata.date)}`] : []),
+    ...(metadata?.author ? [`lastUpdatedBy: ${JSON.stringify(metadata.author)}`] : []),
     '---',
   ].join('\n');
 
@@ -223,7 +223,7 @@ function generateCommandMdx(cmd: Command, metadata: { date: string; author: stri
     '',
   ].join('\n');
 
-  return frontmatter + '\n' + body;
+  return sealGeneratedPage(frontmatter + '\n' + body);
 }
 
 /**
@@ -257,6 +257,11 @@ export function generateMcpDocs(manifestPath: string, outputDir: string): Genera
     const metadata = getGitMetadata(manifestPath);
     const rendered = new Map(manifest.commands.filter(cmd => allowed.has(cmd.name))
       .map(cmd => [cmd.name, generateCommandMdx(cmd, metadata)]));
+    for (const [name, mdx] of rendered) {
+      if (classifyCommandPage(`${name}.mdx`, mdx) !== 'owned') {
+        throw new Error(`Generated command frontmatter or ownership is invalid: ${name}.mdx`);
+      }
+    }
     fs.mkdirSync(outputDir, { recursive: true });
     const previous = scanCommandPages(outputDir);
     for (const [name, page] of previous) {
