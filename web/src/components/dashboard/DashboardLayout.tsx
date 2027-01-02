@@ -6,6 +6,7 @@ import { UserButton } from '@clerk/nextjs';
 import { BarChart3, Settings, Plus } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { ProjectCard } from './ProjectCard';
+import { useDashboardScrollLock } from './useDashboardScrollLock';
 import { NewProjectDialog } from './NewProjectDialog';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { FRESH_ENGINE_PROJECT_TYPE } from '@/lib/scenes/sceneProjectType';
@@ -29,6 +30,8 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
   const [loading, setLoading] = useState(initialProjects === undefined);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [showNewDialog, setShowNewDialog] = useState(false);
+  const scrollRegion = useRef<HTMLElement>(null);
+  useDashboardScrollLock(showNewDialog, scrollRegion);
   const newProjectRef = useRef<HTMLButtonElement>(null);
   const pendingDeleteFocus = useRef<{ id: string; origin: HTMLButtonElement; region: HTMLElement; candidates: string[] } | null>(null);
 
@@ -183,7 +186,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
         </header>
 
         {/* Main content */}
-        <main className="flex-1 overflow-y-auto p-8">
+        <main ref={scrollRegion} className="flex-1 overflow-y-auto p-8">
           {/* New Project Button */}
           <div className="mb-8 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-zinc-200">
@@ -243,6 +246,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
                 <ProjectCard
                   key={project.id}
                   project={project}
+                  scrollRegion={scrollRegion}
                   onOpen={handleOpen}
                   onDelete={handleDelete}
                   onRename={handleRename}
