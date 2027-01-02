@@ -117,6 +117,9 @@ export function AutoRiggingPanel() {
     const node = s.sceneGraph.nodes[s.primaryId];
     return node?.name ?? null;
   });
+  const is3d = useEditorStore((s) =>
+    s.projectType === '3d' || (!!s.primaryId && !!s.sceneGraph.nodes[s.primaryId]?.components.includes('Mesh3d'))
+  );
 
   const [description, setDescription] = useState('');
   const [selectedType, setSelectedType] = useState<RigType | 'auto'>('auto');
@@ -189,6 +192,14 @@ export function AutoRiggingPanel() {
       setStatus({ kind: 'error', message: 'Select an entity in the scene to apply the rig to.' });
       return;
     }
+    // The engine has no bones for a 3D mesh. It would keep the 2D skeleton and draw nothing.
+    if (is3d) {
+      setStatus({
+        kind: 'error',
+        message: 'Not applied: these are 2D bones, for a sprite in a 2D project. For a 3D character, import a model that has its own bones.',
+      });
+      return;
+    }
 
     // Go through the store (not direct dispatch) so Zustand state stays
     // in sync with the engine — required for save, inspector, and scripts.
@@ -234,7 +245,7 @@ export function AutoRiggingPanel() {
         ? { kind: 'warn', message: `${applied} ${rigWarnings.join(' ')}` }
         : { kind: 'ok', message: applied },
     );
-  }, [currentRig, primaryId, setSkeleton2d]);
+  }, [currentRig, primaryId, is3d, setSkeleton2d]);
 
   const rootBones = useMemo(
     () => currentRig?.bones.filter((b) => !b.parent) ?? [],
