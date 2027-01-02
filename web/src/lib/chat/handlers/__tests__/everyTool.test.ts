@@ -14,6 +14,7 @@ import manifest from '@/data/commands.json';
 import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
 import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { executeToolCall } from '../../executor';
+import { answerPerformanceRequest } from './handlerTestUtils';
 
 // It throws outside a browser, and with it every command.
 vi.mock('@vercel/analytics', () => ({ track: vi.fn() }));
@@ -96,6 +97,7 @@ function start(): void {
       });
       return { success: true };
     }
+    if (command === 'get_performance_stats') answerPerformanceRequest(payload);
     sent.push([command, payload]);
     return { success: true };
   });

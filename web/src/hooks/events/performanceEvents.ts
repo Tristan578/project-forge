@@ -13,6 +13,10 @@ export function handlePerformanceEvent(
 ): boolean {
   switch (type) {
     case 'PERFORMANCE_STATS': {
+      // Correlated replies are consumed by the requesting profiler/tool and
+      // checked against its scene context before any store update. Legacy
+      // untagged events remain accepted, but missing data is not a measurement.
+      if (typeof data.requestId === 'string' || data.metricsAvailable === false) return true;
       const payload = data as {
         fps: number;
         frameTimeMs: number;
@@ -22,9 +26,9 @@ export function handlePerformanceEvent(
         wasmHeapBytes: number;
         meshMemoryBytes: number;
       };
+      // Without `fps` and `frameTimeMs`, which are those of one single frame. The profiler
+      // measures both over a whole second (`PerformanceProfiler.tsx`).
       usePerformanceStore.getState().updateStats({
-        fps: payload.fps,
-        frameTime: payload.frameTimeMs,
         entityCount: payload.entityCount,
         triangleCount: payload.triangleCount,
         drawCalls: payload.drawCallEstimate,

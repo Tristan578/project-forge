@@ -9,6 +9,8 @@ import { type EngineDispatchThrewError, engineThrewMessage } from '@/lib/scenes/
 
 export interface ToolCallContext {
   store: EditorState;
+  /** Live context at an async answer boundary; test doubles may supply a static store. */
+  getCurrentStore?: () => EditorState;
   /** Answers with the engine's refusal, if it has one. A test double may answer nothing. */
   dispatchCommand: (command: string, payload: unknown) => CommandResponse | void;
   dispatchCommandBatch?: ((commands: Array<{ command: string; payload?: unknown }>) => import('@/hooks/useEngine').BatchResult) | undefined;

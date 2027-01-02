@@ -7,7 +7,7 @@ import { save } from '../lib/saveScene';
 
 type Store = typeof useEditorStore;
 interface SavedScene {
-  entities: { entityId: string; name: string; transform: { position: number[] } }[];
+  entities: { entityId: string; name: string; transform: { position: number[]; rotation: number[]; scale: number[] } }[];
   audioBuses: { buses: { name: string; volume: number; effects: { effectType: string }[] }[] };
 }
 
@@ -169,7 +169,7 @@ test('assistant replacement survives automatic Stop and save [substituted: AI ge
           name: 'create_scene_from_description',
           status: 'preview',
           undoable: true,
-          input: { clearExisting: true, entities: [{ type: 'cube', name: 'Replacement Table', position: [2, 3, 4] }] },
+          input: { clearExisting: true, entities: [{ type: 'cube', name: 'Replacement Table', position: [2, 3, 4], rotation: [0, 45, 0], scale: [1.5, 2, 0.75] }] },
         }],
       }],
     }));
@@ -182,6 +182,11 @@ test('assistant replacement survives automatic Stop and save [substituted: AI ge
   await expect.poll(() => names(page), soon).toContain('Replacement Table');
   expect(await names(page)).not.toContain('Outgoing');
   await expect.poll(async () => (await stored(page)).entities.find(({ name }) => name === 'Replacement Table')?.transform.position, soon).toEqual([2, 3, 4]);
+  await expect.poll(async () => (await stored(page)).entities.find(({ name }) => name === 'Replacement Table')?.transform.scale, soon).toEqual([1.5, 2, 0.75]);
+  await expect.poll(async () => {
+    const rotation = (await stored(page)).entities.find(({ name }) => name === 'Replacement Table')?.transform.rotation;
+    return !!rotation && Math.abs(rotation[0]!) < 0.001 && Math.abs(rotation[1]! - Math.PI / 4) < 0.001 && Math.abs(rotation[2]!) < 0.001;
+  }, soon).toBe(true);
   expect((await stored(page)).entities.some(({ name }) => name === 'Outgoing')).toBe(false);
 });
 

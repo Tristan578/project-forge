@@ -1,3 +1,4 @@
+import { retirePerformanceContext } from '@/lib/engine/performanceContextEpoch';
 import { notifyCaptureWorkloadChange } from '@/lib/perf/captureStability';
 import { useEffect, useRef, useCallback, useState, useSyncExternalStore } from 'react';
 import { logInitEvent, type InitPhase } from '@/lib/initLog';
@@ -178,6 +179,7 @@ function setEngineCrashed(message: string): void {
   _engineCrashMessage = message;
   wasmModule = null;
   engineWasmMemory = null;
+  retirePerformanceContext();
   for (const listener of _crashListeners) {
     try { listener(message); } catch { /* prevent listener errors from breaking the loop */ }
   }
@@ -623,6 +625,7 @@ export function resetEngine(): void {
   wasmModule = null;
   initPromise = null;
   engineWasmMemory = null;
+  retirePerformanceContext();
   // No engine, no frame. `recoverEngine` reaches here first: the engine it
   // then re-initialises starts from an empty delta cache and emits NO mode
   // event, so the hub's reconstituted Play frame would otherwise survive the

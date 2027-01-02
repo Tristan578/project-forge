@@ -9,15 +9,11 @@ use crate::core::{
     pending::PendingCommands,
 };
 // Split out of the `lod::{..}` group above rather than gating it whole: its
-// other members feed the always-active `update_lod_levels` and
-// `collect_performance_metrics`. `PerformanceBudget`'s only consumer is
+// other members feed the always-active LOD systems. `PerformanceBudget`'s only consumer is
 // `apply_performance_budget_commands`, which is already runtime-gated.
 #[cfg(not(feature = "runtime"))]
-use crate::core::lod::PerformanceBudget;
+use crate::core::lod::{PerformanceBudget, current_scene_sample_available, scene_replacement_pending};
 use crate::bridge::events;
-
-/// Number of frames between expensive metrics collection passes.
-const METRICS_COLLECTION_INTERVAL: u32 = 10;
 
 /// System that processes pending LOD commands including mesh generation.
 #[cfg(not(feature = "runtime"))]
@@ -157,10 +153,15 @@ pub fn apply_performance_budget_commands(
         }
     }
 
-    // Process get_performance_stats requests — emit cached metrics
-    for _request in pending.get_performance_stats_requests.drain(..) {
-        if let Some(ref m) = metrics {
+    // A replacement queued in this frame may not have reached its drain yet.
+    // Do not associate the outgoing sample with a query for the new scene.
+    let replacement_pending = scene_replacement_pending(&pending);
+    // Process get_performance_stats requests — emit only current-scene metrics.
+    for request in pending.get_performance_stats_requests.drain(..) {
+        if let Some(m) = metrics.as_ref().filter(|m| current_scene_sample_available(m, replacement_pending)) {
             events::emit_performance_stats(
+                request.request_id,
+                true,
                 m.fps,
                 m.frame_time_ms,
                 m.entity_count,
@@ -170,7 +171,7 @@ pub fn apply_performance_budget_commands(
                 m.mesh_memory_bytes,
             );
         } else {
-            events::emit_performance_stats(0.0, 0.0, 0, 0, 0, 0, 0);
+            events::emit_performance_stats(request.request_id, false, 0.0, 0.0, 0, 0, 0, 0, 0);
         }
     }
 }
@@ -256,75 +257,18 @@ pub(super) fn update_lod_levels(
     }
 }
 
-/// System that collects real performance metrics every N frames.
-/// Runs every frame but only collects expensive stats every 10 frames.
-pub(super) fn collect_performance_metrics(
-    time: Res<Time>,
-    mut metrics: ResMut<PerformanceMetrics>,
-    entity_query: Query<&EntityId>,
-    visible_mesh_query: Query<(&Mesh3d, &ViewVisibility)>,
-    mesh_assets: Res<Assets<Mesh>>,
-) {
-    // Always update FPS (cheap)
-    let dt = time.delta_secs();
-    metrics.fps = if dt > 0.0 { 1.0 / dt } else { 0.0 };
-    metrics.frame_time_ms = dt * 1000.0;
 
-    metrics.frame_counter += 1;
-
-    // Expensive stats every N frames
-    if metrics.frame_counter % METRICS_COLLECTION_INTERVAL != 0 {
+// Read platform heap size at exactly the same cadence as the shared core
+// collector. Keep all JavaScript interop in the bridge, and leave the measured
+// field unavailable (zero) if memory inspection fails.
+pub(super) fn collect_platform_heap(mut metrics: ResMut<PerformanceMetrics>) {
+    if !metrics.platform_sample_due() {
         return;
     }
-
-    metrics.entity_count = entity_query.iter().count() as u32;
-
-    // Count triangles and draw calls from visible mesh entities
-    let mut total_triangles: u32 = 0;
-    let mut draw_calls: u32 = 0;
-
-    for (mesh3d, view_visibility) in visible_mesh_query.iter() {
-        if !view_visibility.get() {
-            continue;
-        }
-        draw_calls += 1;
-        if let Some(mesh) = mesh_assets.get(&mesh3d.0) {
-            let tri_count = match mesh.indices() {
-                Some(indices) => indices.len() as u32 / 3,
-                None => {
-                    let vert_count = mesh.count_vertices() as u32;
-                    vert_count / 3
-                }
-            };
-            total_triangles += tri_count;
-        }
-    }
-
-    metrics.triangle_count = total_triangles;
-    metrics.draw_call_estimate = draw_calls;
-
-    // Read WASM heap size
-    #[cfg(target_arch = "wasm32")]
-    {
-        let memory = wasm_bindgen::memory();
-        if let Ok(buffer) = js_sys::Reflect::get(&memory, &wasm_bindgen::JsValue::from_str("buffer")) {
-            if let Ok(byte_length) = js_sys::Reflect::get(&buffer, &wasm_bindgen::JsValue::from_str("byteLength")) {
-                if let Some(len) = byte_length.as_f64() {
-                    metrics.wasm_heap_bytes = len as u64;
-                }
-            }
-        }
-    }
-
-    // Estimate mesh memory from all mesh assets
-    let mut mesh_mem: u64 = 0;
-    for (_id, mesh) in mesh_assets.iter() {
-        let vert_count = mesh.count_vertices() as u64;
-        // Approximate: position (12) + normal (12) + uv (8) + indices (4 per tri vertex)
-        mesh_mem += vert_count * 32;
-        if let Some(indices) = mesh.indices() {
-            mesh_mem += indices.len() as u64 * 4;
-        }
-    }
-    metrics.mesh_memory_bytes = mesh_mem;
+    let memory = wasm_bindgen::memory();
+    metrics.wasm_heap_bytes = js_sys::Reflect::get(&memory, &wasm_bindgen::JsValue::from_str("buffer"))
+        .ok()
+        .and_then(|buffer| js_sys::Reflect::get(&buffer, &wasm_bindgen::JsValue::from_str("byteLength")).ok())
+        .and_then(|byte_length| byte_length.as_f64())
+        .map_or(0, |len| len as u64);
 }

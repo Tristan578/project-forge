@@ -17,8 +17,12 @@ import {
 } from '@/test/utils/designSystemAudit';
 import { PerformanceProfiler } from '../PerformanceProfiler';
 import { usePerformanceStore } from '@/stores/performanceStore';
+import { useEditorStore, setCommandDispatcher, getCommandDispatcher } from '@/stores/editorStore';
+import { performanceContextKey } from '@/lib/engine/performanceQuery';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
+import * as measurementManifest from '@/lib/config/measurementManifest';
 import type { MeasurementManifest } from '@/lib/config/measurementManifest';
-import { getActiveEngineBackend } from '@/hooks/useEngine';
+import { getActiveEngineBackend, getWasmModule } from '@/hooks/useEngine';
 
 vi.mock('@/hooks/useEngine', () => ({
   getActiveEngineBackend: vi.fn(() => 'webgl2'),
@@ -81,6 +85,8 @@ const unknownSystemCosts = [
 describe('PerformanceProfiler', () => {
   const mockSetProfilerOpen = vi.fn();
   const mockUpdateStats = vi.fn();
+  const mockSetEngineStatsContext = vi.fn();
+  const mockSetBrowserFrameSampleAvailable = vi.fn();
   const mockCaptureReport = vi.fn();
   const mockStartSystemCapture = vi.fn();
   const mockStopSystemCapture = vi.fn();
@@ -90,6 +96,8 @@ describe('PerformanceProfiler', () => {
   function setupStore({
     isProfilerVisible = true,
     isProfilerOpen = false,
+    engineStatsContext = performanceContextKey(useEditorStore.getState()) as string | null,
+    hasBrowserFrameSample = true,
     stats = defaultStats,
     budget = defaultBudget,
     history = [] as { fps: number }[],
@@ -104,6 +112,10 @@ describe('PerformanceProfiler', () => {
   } = {}) {
     vi.mocked(usePerformanceStore).mockReturnValue({
       stats,
+      engineStatsContext,
+      hasBrowserFrameSample,
+      setEngineStatsContext: mockSetEngineStatsContext,
+      setBrowserFrameSampleAvailable: mockSetBrowserFrameSampleAvailable,
       isProfilerVisible,
       setProfilerVisible: mockSetProfilerVisible,
       isProfilerOpen,
@@ -121,7 +133,7 @@ describe('PerformanceProfiler', () => {
     });
     // getState is used nowhere in the component's render path, but guard it so
     // any future use in this suite does not throw against the mocked module.
-    (usePerformanceStore as unknown as { getState: () => unknown }).getState = () => ({ stats });
+    (usePerformanceStore as unknown as { getState: () => unknown }).getState = () => ({ stats, engineStatsContext, hasBrowserFrameSample, isProfilerVisible });
   }
 
   beforeEach(() => {
@@ -184,6 +196,91 @@ describe('PerformanceProfiler', () => {
     const { container } = render(<PerformanceProfiler />);
     expect(container).toBeEmptyDOMElement();
     expect(vi.getTimerCount()).toBeGreaterThan(0);
+  });
+
+  it('asks for correlated engine numbers each visible second, and not while closed', async () => {
+    const handleCommand = vi.fn((_command: string, payload: unknown) => {
+      offerEngineAnswer('PERFORMANCE_STATS', { ...(payload as object), metricsAvailable: true,
+        fps: 60, frameTimeMs: 16.67, entityCount: 4, triangleCount: 36, drawCallEstimate: 3, wasmHeapBytes: 1024, meshMemoryBytes: 1024 });
+      return { success: true };
+    });
+    vi.mocked(getWasmModule).mockReturnValue({ handle_command: handleCommand } as never);
+    try {
+      setupStore({ isProfilerVisible: false });
+      const { rerender } = render(<PerformanceProfiler />);
+      vi.advanceTimersByTime(3000);
+      expect(handleCommand).not.toHaveBeenCalled();
+
+      setupStore();
+      rerender(<PerformanceProfiler />);
+      expect(handleCommand).toHaveBeenCalledExactlyOnceWith('get_performance_stats', { requestId: expect.any(String) });
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(handleCommand).toHaveBeenCalledTimes(3);
+      expect(mockUpdateStats).toHaveBeenCalledWith(expect.objectContaining({ triangleCount: 36, entityCount: 4 }));
+
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      await vi.advanceTimersByTimeAsync(3000);
+      hidden.mockRestore();
+      expect(handleCommand).toHaveBeenCalledTimes(3);
+
+      cleanup();
+      vi.advanceTimersByTime(3000);
+      expect(handleCommand).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.mocked(getWasmModule).mockReturnValue(null);
+    }
+  });
+
+  it('does not pile up unanswered polls or adopt a late answer after closing', async () => {
+    const handleCommand = vi.fn((_command: string, _payload: unknown) => ({ success: true }));
+    vi.mocked(getWasmModule).mockReturnValue({ handle_command: handleCommand } as never);
+    try {
+      setupStore();
+      const { unmount } = render(<PerformanceProfiler />);
+      expect(handleCommand).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(handleCommand).toHaveBeenCalledTimes(1);
+      const payload = handleCommand.mock.calls[0][1] as { requestId: string };
+      unmount();
+      offerEngineAnswer('PERFORMANCE_STATS', { ...payload, metricsAvailable: true, fps: 60,
+        frameTimeMs: 16, entityCount: 20, triangleCount: 999, drawCallEstimate: 2, wasmHeapBytes: 0, meshMemoryBytes: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockUpdateStats).not.toHaveBeenCalledWith(expect.objectContaining({ triangleCount: 999 }));
+      expect(mockSetEngineStatsContext).not.toHaveBeenCalledWith(performanceContextKey(useEditorStore.getState()));
+    } finally {
+      vi.mocked(getWasmModule).mockReturnValue(null);
+    }
+  });
+
+  it('retires visible outgoing counts immediately on accepted raw replacement and rejects its old reply', async () => {
+    const handleCommand = vi.fn((_command: string, _payload: unknown) => ({ success: true }));
+    vi.mocked(getWasmModule).mockReturnValue({ handle_command: handleCommand } as never);
+    setCommandDispatcher(() => ({ success: true }));
+    try {
+      setupStore({ isProfilerOpen: true, stats: { ...defaultStats, entityCount: 42 } });
+      render(<PerformanceProfiler />);
+      expect(screen.getByTestId('performance-entity-count')).toHaveTextContent('42');
+      const old = handleCommand.mock.calls[0][1] as { requestId: string };
+      getCommandDispatcher()?.('new_scene', {});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(screen.getByTestId('performance-entity-count')).toHaveTextContent('unknown');
+      offerEngineAnswer('PERFORMANCE_STATS', { ...old, metricsAvailable: true, fps: 60,
+        frameTimeMs: 16, entityCount: 42, triangleCount: 999, drawCallEstimate: 2, wasmHeapBytes: 0, meshMemoryBytes: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockUpdateStats).not.toHaveBeenCalledWith(expect.objectContaining({ triangleCount: 999 }));
+    } finally {
+      vi.mocked(getWasmModule).mockReturnValue(null);
+    }
+  });
+
+  it('does not claim healthy budget before a current measured sample', () => {
+    setupStore({ isProfilerOpen: true, engineStatsContext: null, hasBrowserFrameSample: false });
+    render(<PerformanceProfiler />);
+    expect(screen.queryByRole('progressbar', { name: 'Triangle budget usage' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: 'Draw call budget usage' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Capture report' })).toBeDisabled();
+    expect(screen.getByText('Entities').nextElementSibling).toHaveTextContent('unknown');
   });
 
   it('shows expanded stats when isProfilerOpen is true', () => {
@@ -311,6 +408,27 @@ describe('PerformanceProfiler', () => {
       expect(report.manifest.sampleCount).toBe(2); // history length
       expect(report.manifest.backend).toBe('webgl2');
       expect(typeof report.capturedAt).toBe('number');
+    });
+
+    it.each(['context', 'readiness'] as const)('does not publish a capture if %s changes during the manifest await', async (kind) => {
+      let complete!: (manifest: MeasurementManifest) => void;
+      const builder = vi.spyOn(measurementManifest, 'buildMeasurementManifestAsync').mockReturnValue(
+        new Promise((resolve) => { complete = resolve; }),
+      );
+      try {
+        setupStore({ isProfilerOpen: true });
+        const readyContext = performanceContextKey(useEditorStore.getState());
+        render(<PerformanceProfiler />);
+        fireEvent.click(screen.getByRole('button', { name: 'Capture report' }));
+        expect(builder).toHaveBeenCalledOnce();
+        if (kind === 'context') useEditorStore.setState((s) => ({ sceneLoadCount: s.sceneLoadCount + 1 }));
+        else setupStore({ isProfilerOpen: true, engineStatsContext: readyContext, hasBrowserFrameSample: false });
+        complete(sampleManifest);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mockCaptureReport).not.toHaveBeenCalled();
+      } finally {
+        builder.mockRestore();
+      }
     });
 
     it('reports the active WebGL2 fallback even when WebGPU is available', async () => {

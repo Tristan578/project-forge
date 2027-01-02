@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { ExecutionResult, ToolHandler } from './types';
 import { zEntityId, parseArgs } from './types';
 import { usePerformanceStore } from '@/stores/performanceStore';
+import { requestPerformanceStats } from '@/lib/engine/performanceQuery';
 import {
   cancelPerformanceCapture,
   comparePerformanceReports,
@@ -89,14 +90,26 @@ export const performanceHandlers: Record<string, ToolHandler> = {
   },
 
   get_performance_stats: async (_args, ctx) => {
-    ctx.dispatchCommand('get_performance_stats', {});
-    const stats = usePerformanceStore.getState().stats;
+    const answer = await requestPerformanceStats(ctx.dispatchCommand, ctx.getCurrentStore ?? (() => ctx.store));
+    if (!answer.ok) return { success: false, error: answer.error };
+    const frame = answer.snapshot;
 
     return {
       success: true,
       result: {
-        message: 'Performance stats retrieved',
-        stats,
+        message: 'Engine performance snapshot; scene counts refresh every ten frames. FPS is the instantaneous engine frame, not the browser’s one-second average.',
+        fpsSource: 'engine-frame',
+        stats: {
+          fps: frame.fps,
+          frameTime: frame.frameTimeMs,
+          triangleCount: frame.triangleCount,
+          drawCalls: frame.drawCallEstimate,
+          entityCount: frame.entityCount,
+          memoryUsage: frame.meshMemoryBytes / (1024 * 1024),
+          wasmHeapSize: frame.wasmHeapBytes,
+          jsHeapMb: 'unknown',
+          gpuMemory: 'unknown',
+        },
       },
     };
   },

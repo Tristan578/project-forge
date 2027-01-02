@@ -39,7 +39,7 @@ describe('handlePerformanceEvent', () => {
     expect(handlePerformanceEvent('UNKNOWN', {}, mockSetGet.set, mockSetGet.get)).toBe(false);
   });
 
-  it('PERFORMANCE_STATS: updates performance store with mapped fields', () => {
+  it('PERFORMANCE_STATS: updates performance store with mapped fields, but not with the rate of one frame', () => {
     const payload = {
       fps: 59.5,
       frameTimeMs: 16.8,
@@ -54,8 +54,6 @@ describe('handlePerformanceEvent', () => {
 
     expect(result).toBe(true);
     expect(mockUpdateStats).toHaveBeenCalledWith({
-      fps: 59.5,
-      frameTime: 16.8,
       entityCount: 42,
       triangleCount: 125000,
       drawCalls: 85,
@@ -92,8 +90,6 @@ describe('handlePerformanceEvent', () => {
 
     expect(result).toBe(true);
     expect(mockUpdateStats).toHaveBeenCalledWith({
-      fps: 0,
-      frameTime: 0,
       entityCount: 0,
       triangleCount: 0,
       drawCalls: 0,

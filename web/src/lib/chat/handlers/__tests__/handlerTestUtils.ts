@@ -247,8 +247,18 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
   } as unknown as ToolCallContext['store'];
 }
 
+/** Real wire shape for a synthetic performance response. Request correlation is mandatory. */
+export function answerPerformanceRequest(payload: unknown): void {
+  offerEngineAnswer('PERFORMANCE_STATS', {
+    ...(payload as { requestId: string }),
+    metricsAvailable: true,
+    fps: 60, frameTimeMs: 16.67, entityCount: 20, triangleCount: 50_000,
+    drawCallEstimate: 100, wasmHeapBytes: 1024, meshMemoryBytes: 1024 * 1024,
+  });
+}
+
 /**
- * A dispatcher that answers `get_object_state` as the engine does.
+ * A dispatcher that answers `get_object_state` and `get_performance_stats` as the engine does.
  *
  * An object that `objects` does not name has what the store says of the selected one, and a
  * material, a light and physics, so that a test of another matter need not list them.
@@ -259,6 +269,7 @@ export function fakeEngine(
   response?: { success: boolean; error?: string } | undefined,
 ) {
   return vi.fn((command: string, payload: unknown) => {
+    if (command === 'get_performance_stats') answerPerformanceRequest(payload);
     if (command !== 'get_object_state') return response;
     const { entityId, requestId } = payload as { entityId: string; requestId: string };
     const known = Object.hasOwn(objects, entityId) ? objects[entityId] : {

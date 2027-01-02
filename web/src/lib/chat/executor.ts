@@ -4,7 +4,7 @@
  */
 
 import type { EditorState } from '@/stores/editorStore';
-import { getCommandDispatcher, getCommandBatchDispatcher } from '@/stores/editorStore';
+import { getCommandDispatcher, getCommandBatchDispatcher, useEditorStore } from '@/stores/editorStore';
 import type { ToolCallContext, ExecutionResult } from './handlers/types';
 
 // Import all handler registries
@@ -164,6 +164,7 @@ export async function executeToolCall(
     const batchDispatch = getCommandBatchDispatcher();
     const ctx: ToolCallContext = {
       store,
+      getCurrentStore: () => useEditorStore.getState(),
       dispatchCommand: dispatch ?? (() => ({ success: false, error: 'The engine is not ready yet.' })),
       dispatchCommandBatch: batchDispatch ?? undefined,
     };

@@ -124,6 +124,17 @@ describe('performanceStore', () => {
       expect(state.history[0].fps).toBe(55);
     });
 
+    it('adds no second entry to history when the engine reports its counts', () => {
+      const { updateStats } = usePerformanceStore.getState();
+
+      updateStats({ fps: 55 });
+      updateStats({ triangleCount: 1200, drawCalls: 7, entityCount: 9 });
+
+      const state = usePerformanceStore.getState();
+      expect(state.stats).toMatchObject({ fps: 55, triangleCount: 1200, drawCalls: 7, entityCount: 9 });
+      expect(state.history).toHaveLength(1);
+    });
+
     it('should limit history to 60 entries', () => {
       const { updateStats } = usePerformanceStore.getState();
 
@@ -184,6 +195,16 @@ describe('performanceStore', () => {
       expect(state.warnings).toContain('Triangle count approaching budget limit');
       expect(state.warnings).toContain('Draw calls approaching budget limit');
       expect(state.warnings).toContain('FPS below target');
+    });
+
+    it('takes a budget warning away when the scene is within the budget again', () => {
+      const { updateStats } = usePerformanceStore.getState();
+
+      updateStats({ triangleCount: 450_000 });
+      expect(usePerformanceStore.getState().warnings).toEqual(['Triangle count approaching budget limit']);
+
+      updateStats({ triangleCount: 100 });
+      expect(usePerformanceStore.getState().warnings).toEqual([]);
     });
 
     it('should not clear warnings if new warnings are empty', () => {
