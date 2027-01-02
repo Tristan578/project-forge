@@ -50,7 +50,7 @@ import { z } from 'zod';
 import { zSystemCategory, zEntityRole } from './types';
 import type { SystemCategory } from './types';
 import { zBehavior } from './behaviorVocabulary';
-import { COMPLETION_MODES } from '@/lib/playMode/completionMode';
+import { COMPLETION_MODES, rulesOutWinCondition } from '@/lib/playMode/completionMode';
 import type { CompletionMode } from '@/lib/playMode/completionMode';
 import { findSystemDependencyCycle, formatDependencyCycle } from './systemDependencies';
 import { progressionPlansWinCondition } from './systems/progressionPrecondition';
@@ -332,9 +332,9 @@ export const BRIEF_ISSUE_CODES = [
   /** The systems' `dependsOn` graph has a cycle, so they cannot be ordered. */
   'DEPENDENCY_CYCLE',
   /**
-   * The completion mode rules out a goal and a declared progression system
-   * plans one anyway. Advisory: the plan builder honours the declaration in
-   * every mode, so this is the editor's to resolve.
+   * The completion mode rules out a goal and the brief declares a progression
+   * system, whose job is to plan one. Advisory: the system is built without
+   * its win condition, so this is the editor's to resolve.
    */
   'COMPLETION_MODE_CONFLICT',
   /**
@@ -415,25 +415,6 @@ export interface BriefInvariantInput {
   readonly assetManifest: ReadonlyArray<{ readonly entityRef?: string | undefined }>;
   readonly completionMode?: CompletionMode | undefined;
 }
-
-/**
- * Modes that rule out a final goal. The progression system is the only
- * definition that plans a win condition (`systems/progression.ts`), and it
- * does so exactly when `progressionPlansWinCondition` says so — when the
- * world has anything in it. So a brief in one of these modes that also
- * declares progression gets exactly the artificial win the mode exists to
- * refuse, and the conflict is reported only under that same predicate: an
- * empty sandbox with a progression system builds without a goal, and is not
- * a contradiction. `narrative` is not here: it ends through authored
- * progression, which is that system's job.
- *
- * The plan builder does NOT refuse the pairing: a progression system the
- * brief declares is planned in every mode (`planBuilder.ts`, Phase 3b — the
- * builder honours a declaration rather than second-guessing it), which is
- * why the conflict is reported to the editor as the author's call and is
- * not in `BUILD_BLOCKING_BRIEF_ISSUE_CODES`; the decomposer accepts it.
- */
-const GOAL_FREE_MODES: ReadonlySet<CompletionMode> = new Set<CompletionMode>(['sandbox', 'endless']);
 
 function error(path: BriefIssuePath, code: BriefIssueCode, message: string): BriefIssue {
   return { path, code, message, severity: 'error' };
@@ -552,19 +533,20 @@ export function checkBriefInvariants(brief: BriefInvariantInput): BriefIssue[] {
     ));
   }
 
-  // Only where progression would actually plan the goal (`systems/progression.ts`
-  // drops every step for an empty world — the SAME predicate, so the two
-  // cannot drift): a goal-free brief with no entities builds without a win
-  // condition however many progression systems it declares.
+  // A mode without a final goal next to the one system that plans a goal. The
+  // build leaves the win condition out (`systems/progression.ts`), so this is
+  // for the author and not in `BUILD_BLOCKING_BRIEF_ISSUE_CODES`. Only where
+  // progression would otherwise have planned one: it drops every step for an
+  // empty world — the SAME predicate, so the two cannot drift.
   const mode = brief.completionMode;
-  if (mode !== undefined && GOAL_FREE_MODES.has(mode) && progressionPlansWinCondition(worldEntities)) {
+  if (rulesOutWinCondition(mode) && progressionPlansWinCondition(worldEntities)) {
     for (let i = 0; i < systems.length; i += 1) {
       const system = systems[i];
       if (!system || system.category !== 'progression') continue;
       issues.push(error(
         ['systems', i],
         'COMPLETION_MODE_CONFLICT',
-        `completionMode "${mode}" means the game has no final goal, but this progression system ("${system.type}") plans a win condition — remove the system or choose a mode with a goal`,
+        `completionMode "${mode}" means the game has no final goal, but a progression system ("${system.type}") is there to plan one. Its win condition will be left out — remove the system or choose a mode with a goal`,
       ));
     }
   }

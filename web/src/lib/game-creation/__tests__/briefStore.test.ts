@@ -149,6 +149,103 @@ describe('a refused change leaves the brief and the history alone', () => {
   });
 });
 
+describe('open decisions stay with their original target (idea.FR-1.OP-01)', () => {
+  const decision = (path: string, option: string) => ({ id: 'pending', path, question: 'Choose?', options: [option] });
+
+  it('follows the same system through a reorder and undo/redo', () => {
+    s().replaceBrief({ ...FIXTURE, openDecisions: [decision('systems.0.type', 'run')] });
+    s().moveItem('systems', 'sys-camera', 0);
+    const moved = brief();
+    expect(moved.openDecisions?.[0]?.path).toBe('systems.1.type');
+    expect(s().resolveDecision('pending', 'run').ok).toBe(true);
+    expect(brief().systems.find(item => item.id === 'sys-movement')?.type).toBe('run');
+    expect(brief().systems.find(item => item.id === 'sys-camera')?.type).toBe('follow');
+    const resolved = brief();
+    s().undo(); expect(brief()).toEqual(moved);
+    s().redo(); expect(brief()).toEqual(resolved);
+  });
+
+  it('refuses a removed target rather than overwriting the item now at that index', () => {
+    s().replaceBrief({ ...FIXTURE, openDecisions: [decision('systems.0.type', 'run')] });
+    s().removeItem('systems', 'sys-movement');
+    const before = s();
+    expect(s().resolveDecision('pending', 'run')).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s()).toBe(before);
+    expect(s().dismissDecision('pending').ok).toBe(true);
+  });
+
+  it('follows a nested entity through both scene and entity reorder', () => {
+    s().replaceBrief({ ...FIXTURE, scenes: [...FIXTURE.scenes, { ...NEW_SCENE, id: 'scene-gate' }],
+      openDecisions: [decision('scenes.0.entities.1.name', 'NewLamp')] });
+    s().moveItem('scenes', 'scene-yard', 1);
+    s().moveItem(YARD, 'ent-lantern', 0);
+    expect(brief().openDecisions?.[0]?.path).toBe('scenes.1.entities.0.name');
+    expect(s().resolveDecision('pending', 'NewLamp').ok).toBe(true);
+    expect(brief().scenes[1]?.entities[0]).toMatchObject({ id: 'ent-lantern', name: 'NewLamp' });
+    expect(brief().scenes[1]?.entities[1]?.name).toBe('Keeper');
+  });
+
+  it('also follows an entity when a whole scene patch reorders its entities', () => {
+    s().replaceBrief({ ...FIXTURE, openDecisions: [decision('scenes.0.entities.1.name', 'NewLamp')] });
+    const entities = brief().scenes[0]!.entities;
+    s().updateItem('scenes', 'scene-yard', { entities: [entities[1], entities[0], entities[2]] });
+    expect(brief().openDecisions?.[0]?.path).toBe('scenes.0.entities.0.name');
+    expect(s().resolveDecision('pending', 'NewLamp').ok).toBe(true);
+    expect(brief().scenes[0]?.entities[0]).toMatchObject({ id: 'ent-lantern', name: 'NewLamp' });
+    expect(brief().scenes[0]?.entities[1]?.name).toBe('Keeper');
+  });
+
+  it.each(['id', 'systems.0.id', 'scenes.0.id', 'scenes.0.entities.0.id', 'assetManifest.0.id'])('refuses a decision that renames an existing identity at %s', path => {
+    s().replaceBrief({ ...FIXTURE, openDecisions: [decision(path, 'other-id')] });
+    const before = s();
+    expect(s().resolveDecision('pending', 'other-id')).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s()).toBe(before);
+  });
+
+  it('keeps an absent or removed decision target stale even after a new item is added', () => {
+    s().replaceBrief({ ...FIXTURE, openDecisions: [decision('systems.4.type', 'run')] });
+    s().addItem('systems', NEW_SYSTEM);
+    const before = s();
+    expect(s().resolveDecision('pending', 'run')).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s()).toBe(before);
+    s().replaceBrief({ ...FIXTURE, openDecisions: [decision('systems.0.type', 'run')] });
+    s().removeItem('systems', 'sys-movement');
+    s().addItem('systems', NEW_SYSTEM);
+    const removed = s();
+    expect(s().resolveDecision('pending', 'run')).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s()).toBe(removed);
+  });
+
+  it('refuses an ambiguous scene or decision id without touching the brief', () => {
+    s().replaceBrief({ ...FIXTURE, scenes: [...FIXTURE.scenes, { ...NEW_SCENE, id: 'scene-yard' }] });
+    const ambiguousScene = s();
+    expect(s().addItem(YARD, NEW_ENTITY)).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s()).toBe(ambiguousScene);
+    s().replaceBrief({ ...FIXTURE, openDecisions: [decision('title', 'A'), decision('description', 'A')] });
+    const ambiguousDecision = s();
+    expect(s().resolveDecision('pending', 'A')).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s()).toBe(ambiguousDecision);
+  });
+
+  it('does not allow a decision to edit another decision but permits an ordinary config id field', () => {
+    s().replaceBrief({ ...FIXTURE, openDecisions: [decision('openDecisions.0.id', 'other'),
+      { ...decision('systems.0.config.id', 'preset'), id: 'custom-config' }] });
+    const before = s();
+    expect(s().resolveDecision('pending', 'other')).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s()).toBe(before);
+    expect(s().resolveDecision('custom-config', 'preset').ok).toBe(true);
+    expect(brief().systems[0]).toMatchObject({ id: 'sys-movement', config: { id: 'preset' } });
+  });
+
+  it('keeps a decision on the same constraint when an earlier constraint is removed', () => {
+    s().replaceBrief({ ...FIXTURE, openDecisions: [decision('constraints.1', 'Two scenes')] });
+    s().setConstraint(0, 'No enemies', undefined);
+    expect(brief().openDecisions?.[0]?.path).toBe('constraints.0');
+    expect(s().resolveDecision('pending', 'Two scenes').ok).toBe(true);
+    expect(brief().constraints).toEqual(['Two scenes']);
+  });
+});
+
 describe('the history and the problems', () => {
   it('keeps a change that breaks a rule between fields, and says so until it is put right', () => {
     s().dismissDecision('dec-pace');

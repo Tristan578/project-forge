@@ -24,6 +24,9 @@ import { getPresetById } from '@/lib/materialPresets';
 import { getCapabilityUnavailability } from '@/lib/config/providers';
 import { EngineDispatchThrewError } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
+import { useEditorStore } from '@/stores/editorStore';
+import { isTabHidden } from '@/lib/engine/engineAnswers';
+import { PLAY_SCENE_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { buildEntityIndex, findEntityByName } from '@/lib/engine/entityIndex';
 import { buildStoreComponent, buildStoreComponentWithReport } from '@/lib/engine/gameComponentWire';
 import { withCorrectionSummary, type GameComponentFieldCorrection } from '@/lib/engine/gameComponentCorrections';
@@ -38,6 +41,52 @@ import {
   mulberry32,
   wallFromStartEnd,
 } from './helpers';
+
+/** An accepted new scene during Play queues Stop, which restores its blank
+ * snapshot. Do not enqueue authored edits until both engine events confirm
+ * that the replacement is loaded and the engine is in Edit (#10642). */
+async function waitForReplacementInEdit(before: ToolCallContext['store']): Promise<boolean> {
+  const isCurrent = (state: ToolCallContext['store']) =>
+    state.projectId === before.projectId
+    && state.projectRevision === before.projectRevision
+    && state.activeSceneId === before.activeSceneId
+    && state.sceneOperationRevision === before.sceneOperationRevision + 1
+    && state.openedSceneCount === before.openedSceneCount + 1;
+  const isReady = (state: ToolCallContext['store']) =>
+    isCurrent(state) && state.sceneLoadCount > before.sceneLoadCount && state.engineMode === 'edit';
+
+  const applied = await new Promise<boolean>((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (value: boolean) => {
+      clearTimeout(timer);
+      unsubscribe();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', waitWhileVisible);
+      resolve(value);
+    };
+    const check = (state: ToolCallContext['store']) => {
+      if (!isCurrent(state)) finish(false);
+      else if (isReady(state)) finish(true);
+    };
+    // A queued clear cannot be cancelled just because the tab stopped rendering.
+    // Give the engine its confirmation window on return to the visible tab.
+    const waitWhileVisible = () => {
+      clearTimeout(timer);
+      if (!isTabHidden()) {
+        timer = setTimeout(() => {
+          if (!isTabHidden()) finish(false);
+        }, PLAY_SCENE_LOAD_TIMEOUT_MS);
+      }
+    };
+    const unsubscribe = useEditorStore.subscribe(check);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', waitWhileVisible);
+    waitWhileVisible();
+    // Also handles a synchronous engine response received inside newScene().
+    check(useEditorStore.getState());
+  });
+  // A different scene/mode can supersede a completed wait before this
+  // continuation runs; do not send the author's objects to that scene.
+  return applied && isReady(useEditorStore.getState());
+}
 
 /**
  * Attach a game component built from a MODEL-AUTHORED properties bag, and keep
@@ -492,6 +541,13 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     // asked to replace, then report success — the same false-success class
     // `newScene` was made boolean to close (#10056). Stop before spawning.
     if (clearExisting) {
+      const beforeReplacement = useEditorStore.getState();
+      if (beforeReplacement.engineMode !== 'edit' && isTabHidden()) {
+        return {
+          success: false,
+          error: 'The existing scene was not cleared. Make the editor tab visible before replacing a running or paused scene, then try again.',
+        };
+      }
       let cleared: boolean;
       try {
         cleared = ctx.store.newScene();
@@ -514,6 +570,12 @@ export const compoundHandlers: Record<string, ToolHandler> = {
         return {
           success: false,
           error: `${describeNewSceneRefusal(ctx.store.newSceneRefusal())} The existing scene was not cleared, so nothing was created.`,
+        };
+      }
+      if (beforeReplacement.engineMode !== 'edit' && !(await waitForReplacementInEdit(beforeReplacement))) {
+        return {
+          success: false,
+          error: 'The engine accepted the new scene, but its return to Edit was not confirmed or the scene changed. Nothing was created. Check the scene before trying again.',
         };
       }
     }

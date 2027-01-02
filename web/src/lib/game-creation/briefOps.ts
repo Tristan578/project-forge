@@ -61,33 +61,75 @@ export function withItemIds(brief: GameBrief): GameBrief {
   };
 }
 
+/** Remap positional decisions whenever a list's indices change. A removed or
+ * previously absent target becomes a permanently invalid array index (-1),
+ * rather than acquiring a different item when the list grows. The decision
+ * remains visible and dismissible; undo restores its original path. */
+function remapDecisionPaths(
+  decisions: GameBrief['openDecisions'], prefix: string[], position: (oldIndex: number) => number,
+): GameBrief['openDecisions'] {
+  return decisions?.map((decision) => {
+    const path = decision.path.split('.');
+    const index = path[prefix.length];
+    if (!prefix.every((key, offset) => key === path[offset]) || index === undefined || !/^(0|[1-9]\d*)$/.test(index)) {
+      return decision;
+    }
+    const next = position(Number(index));
+    if (String(next) === index) return decision;
+    path[prefix.length] = String(next);
+    return { ...decision, path: path.join('.') };
+  });
+}
+
 /** Changes the items of one list, unless the list or the item `id` is gone. */
 function editList(
   brief: GameBrief,
   list: BriefList,
   id: string | null,
   change: (items: readonly Item[]) => unknown[],
+  indicesChange = false,
 ): BriefOpResult {
-  const scene = typeof list === 'string' ? null : brief.scenes.find((s) => s.id === list.sceneId);
+  const scenes = typeof list === 'string' ? [] : brief.scenes.filter((s) => s.id === list.sceneId);
+  const scene = scenes.length === 1 ? scenes[0] : undefined;
   const items: Item[] | undefined = typeof list === 'string' ? brief[list] : scene?.entities;
-  if (!items || (id !== null && !items.some((item) => item.id === id))) {
+  if (!items || (id !== null && items.filter((item) => item.id === id).length !== 1)) {
     return staleEdit([typeof list === 'string' ? list : 'scenes'], 'this part is no longer in the brief');
   }
   const changed = change(items);
-  if (typeof list === 'string') return { draft: { ...brief, [list]: changed } };
-  return { draft: { ...brief, scenes: brief.scenes.map((s) => (s === scene ? { ...s, entities: changed } : s)) } };
+  const prefix = typeof list === 'string' ? [list] : ['scenes', String(brief.scenes.findIndex((s) => s === scene)), 'entities'];
+  const decisions = indicesChange
+    ? remapDecisionPaths(brief.openDecisions, prefix, (index) => index < items.length ? changed.indexOf(items[index]) : -1)
+    : brief.openDecisions;
+  const root = decisions === undefined ? brief : { ...brief, openDecisions: decisions };
+  if (typeof list === 'string') return { draft: { ...root, [list]: changed } };
+  return { draft: { ...root, scenes: brief.scenes.map((s) => (s === scene ? { ...s, entities: changed } : s)) } };
 }
 
 export function addItem(brief: GameBrief, list: BriefList, item: object): BriefOpResult {
-  return editList(brief, list, null, (items) => [...items, item]);
+  return editList(brief, list, null, (items) => [...items, item], true);
 }
 
 export function updateItem(brief: GameBrief, list: BriefList, id: string, patch: object): BriefOpResult {
-  return editList(brief, list, id, (items) => items.map((item) => (item.id === id ? { ...item, ...patch, id } : item)));
+  const result = editList(brief, list, id, (items) => items.map((item) => (item.id === id ? { ...item, ...patch, id } : item)));
+  // A whole-scene update can carry a new entity order as well as scalar fields.
+  // Resolve by stable entity id before validating the draft, never by the new index.
+  if (list !== 'scenes' || !Object.hasOwn(patch, 'entities') || !('draft' in result)) return result;
+  const sceneIndex = brief.scenes.findIndex((scene) => scene.id === id);
+  const previous = brief.scenes[sceneIndex]?.entities;
+  const draft = result.draft as GameBrief;
+  const changed = draft.scenes[sceneIndex]?.entities;
+  if (!previous || !Array.isArray(changed)) return result; // schema reports malformed input
+  const decisions = remapDecisionPaths(brief.openDecisions, ['scenes', String(sceneIndex), 'entities'], (index) => {
+    const entityId = previous[index]?.id;
+    if (!entityId || previous.filter((entity) => entity.id === entityId).length !== 1 ||
+        changed.filter((entity) => entity?.id === entityId).length !== 1) return -1;
+    return changed.findIndex((entity) => entity?.id === entityId);
+  });
+  return decisions === undefined ? result : { draft: { ...draft, openDecisions: decisions } };
 }
 
 export function removeItem(brief: GameBrief, list: BriefList, id: string): BriefOpResult {
-  return editList(brief, list, id, (items) => items.filter((item) => item.id !== id));
+  return editList(brief, list, id, (items) => items.filter((item) => item.id !== id), true);
 }
 
 export function moveItem(brief: GameBrief, list: BriefList, id: string, toIndex: number): BriefOpResult {
@@ -95,7 +137,7 @@ export function moveItem(brief: GameBrief, list: BriefList, id: string, toIndex:
     const rest = items.filter((item) => item.id !== id);
     rest.splice(Math.max(0, toIndex), 0, ...items.filter((item) => item.id === id));
     return rest;
-  });
+  }, true);
 }
 
 /**
@@ -110,11 +152,16 @@ export function setConstraint(
   next: string | undefined,
 ): BriefOpResult {
   const { constraints } = brief;
-  if (index < 0 || index > constraints.length || constraints[index] !== expected) {
+  if (!Number.isSafeInteger(index) || index < 0 || index > constraints.length || constraints[index] !== expected) {
     return staleEdit(['constraints', index], 'this constraint has changed since it was read');
   }
   const kept = next === undefined ? [] : [next];
-  return { draft: { ...brief, constraints: [...constraints.slice(0, index), ...kept, ...constraints.slice(index + 1)] } };
+  const decisions = remapDecisionPaths(brief.openDecisions, ['constraints'], (oldIndex) => {
+    if (oldIndex >= constraints.length || (oldIndex === index && next === undefined)) return -1;
+    return next === undefined && oldIndex > index ? oldIndex - 1 : oldIndex;
+  });
+  const root = decisions === undefined ? brief : { ...brief, openDecisions: decisions };
+  return { draft: { ...root, constraints: [...constraints.slice(0, index), ...kept, ...constraints.slice(index + 1)] } };
 }
 
 function setAt(node: unknown, [key, ...rest]: string[], value: string): unknown {
@@ -128,13 +175,18 @@ function setAt(node: unknown, [key, ...rest]: string[], value: string): unknown 
  * place that the decision is about; without one, the brief stays as it is.
  */
 export function closeDecision(brief: GameBrief, id: string, option?: string): BriefOpResult {
-  const decision = brief.openDecisions?.find((d) => d.id === id);
+  const matches = brief.openDecisions?.filter((d) => d.id === id) ?? [];
+  const decision = matches.length === 1 ? matches[0] : undefined;
   if (!decision || (option !== undefined && !decision.options.includes(option))) {
     return staleEdit(['openDecisions'], 'this decision or option is no longer in the brief');
   }
   const rest = { ...brief, openDecisions: brief.openDecisions?.filter((d) => d !== decision) };
   if (option === undefined) return { draft: rest };
   const path = decision.path.split('.');
+  const identityPath = /^(?:id|(?:systems|scenes|assetManifest)\.\d+\.id|scenes\.\d+\.entities\.\d+\.id)$/.test(decision.path);
+  if (identityPath || path[0] === 'briefVersion' || path[0] === 'openDecisions' || path.some((key) => ['__proto__', 'constructor', 'prototype'].includes(key))) {
+    return staleEdit(path, 'this decision cannot change the identity or structure of the brief');
+  }
   const draft = setAt(rest, path, option);
   const written = path.reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], draft);
   return written === option ? { draft } : staleEdit(path, 'the part of the brief that this decision is about is gone');
