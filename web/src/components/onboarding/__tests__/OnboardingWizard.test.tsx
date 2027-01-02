@@ -509,5 +509,30 @@ describe('OnboardingWizard', () => {
         expect(hasAdequateContrast(colourOf(el, 'text'), colourOf(el, 'bg')), `${el.textContent}: ${el.className}`).toBe(true);
       }
     });
+
+    it('keeps the loading information readable while actual template selection is disabled', async () => {
+      let settle!: (result: TemplateLoadResult) => void;
+      loadTemplate.mockReturnValueOnce(new Promise<TemplateLoadResult>((resolve) => { settle = resolve; }));
+      render(<OnboardingWizard onComplete={onComplete} />);
+      fireEvent.click(screen.getByTestId('path-card-template'));
+      const card = screen.getByTestId('template-card-platformer') as HTMLButtonElement;
+      fireEvent.click(card);
+      try {
+        const loading = screen.getByText('Loading...');
+        expect(card.disabled).toBe(true);
+        expect(screen.getByTestId('template-card-runner')).toHaveProperty('disabled', true);
+        expect(onComplete).not.toHaveBeenCalled();
+        // Actual disabled card's class controls the entire composited layer,
+        // not just its visual lockout. The visible loading text is information.
+        const dim = card.className.match(/(?:^|\s)disabled:opacity-(\d+)(?:\s|$)/);
+        const opacity = dim ? Number(dim[1]) / 100 : 1;
+        const underlay = colourOf(card.parentElement!, 'bg');
+        const composite = (rgb: [number, number, number]) => rgb.map((v, i) => v * opacity + underlay[i] * (1 - opacity)) as [number, number, number];
+        expect(hasAdequateContrast(composite(colourOf(loading, 'text')), composite(colourOf(loading, 'bg'))), 'Loading status contrast on disabled card').toBe(true);
+        expect(dim).toBeNull();
+      } finally {
+        await act(async () => { settle({ success: false, error: 'Test finished' }); });
+      }
+    });
   });
 });

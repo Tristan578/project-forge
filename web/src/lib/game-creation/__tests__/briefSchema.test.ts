@@ -288,7 +288,7 @@ describe('invalid idea-score3-v1 fixtures (idea.FR-1 failure case)', () => {
     );
   });
 
-  it('reports a sandbox brief whose progression system would plan a goal', () => {
+  it('reports a sandbox brief with a progression system, and builds it without a goal', () => {
     const input = readJson(INVALID_DIR, 'idea-score3-v1-contradictory.json');
     const result = validateBrief(input);
 
@@ -297,12 +297,11 @@ describe('invalid idea-score3-v1 fixtures (idea.FR-1 failure case)', () => {
     ]);
     expect(result.issues[0].message).toMatch(/sandbox/);
 
-    // Why it is a contradiction and not a matter of taste: built as is, the
-    // sandbox gets exactly the artificial win condition the mode rules out.
+    // The mode wins over the system that contradicts it (#10366).
     const plan = buildPlan(input as OrchestratorGDD, 'proj', 'pro', 1_000_000);
     expect(
       plan.steps.some(step => step.executor === 'game_component' && step.input.type === 'winCondition'),
-    ).toBe(true);
+    ).toBe(false);
   });
 });
 
@@ -817,10 +816,9 @@ describe('cross-field checks', () => {
     // `systems/progression.ts` plans no win condition for an empty world — it
     // drops every step and warns — so a sandbox brief that declares progression
     // and places nothing is built exactly as the mode asks, and flagging it
-    // would send the author to fix a contradiction the build never produces
+    // would send the author to fix a contradiction the build never meets
     // (Devin review of 14f543b6). The invariant asks the SAME predicate the
-    // planner does, `progressionPlansWinCondition`, and the plan built from
-    // each brief below is the evidence that the two agree.
+    // planner does, `progressionPlansWinCondition`.
     const brief = validBrief();
     brief.completionMode = 'sandbox';
     // No movement system (it would need a player) and no asset entityRef (it
@@ -846,8 +844,8 @@ describe('cross-field checks', () => {
       emptyPlan.steps.some(step => step.executor === 'game_component' && step.input.type === 'winCondition'),
     ).toBe(false);
 
-    // One entity anywhere is enough for progression to plan the goal the
-    // mode refuses — and so enough for the conflict.
+    // One entity anywhere is enough for a goal to ride on, and so enough for
+    // the conflict. The goal itself is left out all the same (#10366).
     brief.scenes[0].entities = [
       { id: 'ent-crate', name: 'Crate', role: 'decoration', systems: [], appearance: 'primitive:cube' },
     ];
@@ -859,7 +857,7 @@ describe('cross-field checks', () => {
     const onePlan = buildPlan(brief, 'proj', 'pro', 1_000_000);
     expect(
       onePlan.steps.some(step => step.executor === 'game_component' && step.input.type === 'winCondition'),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('reports a later item that reuses an id, on its id field, across every item kind', () => {

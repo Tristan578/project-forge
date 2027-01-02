@@ -1,4 +1,6 @@
 import { test, expect } from '../fixtures/editor.fixture';
+import AxeBuilder from '@axe-core/playwright';
+import { hasAdequateContrast } from '../../src/lib/ai/accessibilityGenerator';
 import { E2E_TIMEOUT_SHORT_MS, E2E_TIMEOUT_ELEMENT_MS, E2E_TIMEOUT_AUTH_MS } from '../constants';
 
 /**
@@ -68,6 +70,52 @@ test.describe('Help & Onboarding @ui @dev', () => {
   });
 
   test.describe('Onboarding Flow', () => {
+    test('actual first-run wizard uses accessible light-theme card colors and axe contrast', async ({ page }) => {
+      await page.addInitScript(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (window as any).__SKIP_ENGINE = true;
+        localStorage.setItem('forge-checklist-dismissed', '1');
+        localStorage.setItem('forge-mobile-dismissed', '1');
+      });
+      await page.goto('/dev');
+      await page.waitForLoadState('domcontentloaded');
+      await page.waitForFunction(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        () => (window as any).__REACT_HYDRATED === true,
+        undefined, { timeout: E2E_TIMEOUT_AUTH_MS },
+      );
+      // Same real CSS theme selector used by the theme-effects browser suite.
+      await page.evaluate(() => document.documentElement.setAttribute('data-sf-theme', 'light'));
+      await expect(page.locator('html')).toHaveAttribute('data-sf-theme', 'light');
+      const wizard = page.getByRole('dialog', { name: 'Welcome to SpawnForge' });
+      await expect(wizard).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
+      const card = wizard.getByTestId('path-card-template');
+      await expect(card).toBeVisible();
+      const cardColors = await card.evaluate((el) => {
+        const copy = el.querySelector('p');
+        if (!copy) throw new Error('Expected actual template card copy');
+        return { text: getComputedStyle(copy).color, bg: getComputedStyle(el).backgroundColor };
+      });
+      // Ensure the actual painted light-card surface is in the light palette.
+      // Do not let an absent CSS build or the old fixed dark wizard pass.
+      expect(cardColors.bg).toBe('rgb(250, 250, 250)');
+      const rgb = (value: string): [number, number, number] => {
+        const numbers = value.match(/\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+        if (numbers.length !== 3) throw new Error(`Expected a computed opaque RGB color: ${value}`);
+        return numbers.map(v => v / 255) as [number, number, number];
+      };
+      expect(hasAdequateContrast(rgb(cardColors.text), rgb(cardColors.bg))).toBe(true);
+      const close = await wizard.getByRole('button', { name: 'Dismiss and start with blank canvas' }).boundingBox();
+      expect(close?.width ?? 0).toBeGreaterThanOrEqual(44);
+      expect(close?.height ?? 0).toBeGreaterThanOrEqual(44);
+      // The shared editor audit disables color-contrast for unrelated historical
+      // issues. Run that rule explicitly on this exact first-party wizard.
+      const result = await new AxeBuilder({ page }).include('[role="dialog"][aria-labelledby="onboarding-wizard-title"]')
+        .withRules(['color-contrast']).analyze();
+      expect(result.violations, JSON.stringify(result.violations.map(v => v.nodes.map(n => n.target)))).toHaveLength(0);
+      expect(result.passes.some(rule => rule.id === 'color-contrast' && rule.nodes.length > 0)).toBe(true);
+    });
+
     test('onboarding appears on first visit', async ({ page }) => {
       // Skip engine loading, do NOT set forge-quickstart-completed or forge-welcomed
       await page.addInitScript(() => {

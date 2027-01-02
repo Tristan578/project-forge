@@ -50,25 +50,18 @@
  *
  * ## Browser support — do NOT enable for production users yet
  *
- * Measured, not assumed (CI run 35997735154, head a17c010f,
- * `e2e/tests/script-sandbox-isolation.spec.ts`; the WebKit result re-measured
- * in run 36007182328, job 107658645036, head 8b7869d8, after the spec stopped
- * answering the frame's `blob:` worker load with a fake body: WebKit still
- * reported a boot `worker-error`, so the harness was not the cause):
+ * Measured, not assumed (`e2e/tests/script-sandbox-isolation.spec.ts`):
  *
- * - Chromium and Firefox: scripts RUN through this transport — a normal script
- *   runs end to end, `terminate()` ends a spinning worker, and an escaped
+ * - Chromium, Firefox and WebKit: scripts RUN through this transport — a normal
+ *   script runs end to end, `terminate()` ends a spinning worker, and an escaped
  *   script gets no request out.
- * - WebKit (Safari): scripts do NOT run. Every sandbox test failed there; the
- *   host reported `Script sandbox worker-error: Error: Script error.` (the
- *   sanitised text a browser gives a cross-origin error) and the tests waiting
- *   on the worker never got an answer. A `worker-error` that arrives before
- *   the worker's first message is a `boot` failure below, reason
- *   `worker-error`, so the host FAILS CLOSED: it reports once, removes the
+ * - WebKit does so only since the build of Playwright 1.66 (#10550). Earlier
+ *   builds refused the worker (CI runs 35997735154 and 36007182328), and the
+ *   released versions of Safari have not been measured. There the host FAILS
+ *   CLOSED: a `worker-error` that arrives before the worker's first message is
+ *   a `boot` failure below, reason `worker-error`, so it reports once, removes the
  *   frame and relays nothing, and the runner stops Play and never falls back
- *   to the same-origin transport. The spec's WebKit branch asserts that — one
- *   `boot` failure with reason `worker-error`, nothing relayed, nothing on the
- *   network. Why WebKit refuses the worker has not been diagnosed.
+ *   to the same-origin transport (sandboxOrigin.test.ts, useScriptRunner.test.ts).
  *
  * The runner shows the creator one of three boot messages, chosen by
  * {@link SandboxBootFailureReason}:
@@ -82,8 +75,9 @@
  * - `timeout` or `source-load` (possibly transient):
  *   {@link SCRIPT_SANDBOX_START_FAILED_MESSAGE} — press Play again or reload.
  *
- * So a creator on Safari cannot run their game's scripts at all with the flag
- * on. It must stay off for production users until WebKit support exists.
+ * So a creator whose Safari refuses the worker cannot run their game's scripts at
+ * all with the flag on. It must stay off for production users until a released
+ * Safari has been seen to run them.
  *
  * ## What is unchanged
  *
@@ -249,7 +243,8 @@ export type SandboxFailurePhase = 'boot' | 'runtime';
  *   not be constructed (`boot-error`) or failed before its first message
  *   (`worker-error`). The browser refused to run the sandboxed worker, and it
  *   will refuse again: pressing Play again or reloading re-runs the same
- *   frame, the same policy and the same bytes. This is what WebKit does today.
+ *   frame, the same policy and the same bytes. WebKit did this until the build
+ *   of Playwright 1.66 (#10550).
  * - `timeout`: the worker source had loaded, but nothing was heard from the
  *   frame within the boot timeout. Possibly transient (a busy tab, a slow
  *   machine), so retrying is honest advice.

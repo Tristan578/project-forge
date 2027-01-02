@@ -81,6 +81,7 @@ function setupStore() {
     const state: EditorState = {
       ...actualEditorStore.getInitialState(),
       primaryId: 'ent-1',
+      describedId: 'ent-1',
       primaryName: 'MyCube',
       primaryTransform: {
         entityId: 'ent-1',

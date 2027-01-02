@@ -22,7 +22,6 @@ const NOT_MODAL: Record<string, string> = {
   'components/editor/TutorialOverlay.tsx': 'the tutorial points at controls of the editor, and has its own Tab order',
   'components/onboarding/TutorialOverlay.tsx': 'the tutorial points at controls of the editor',
   'components/settings/UpgradePrompt.tsx': 'not used anywhere',
-  'components/ui/Celebration.tsx': 'blocks nothing, and goes by itself',
 };
 
 /** Escape does nothing here. Each has a button to leave it. */

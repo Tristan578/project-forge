@@ -202,7 +202,7 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
           <button
             onClick={onComplete}
             disabled={templateLoading}
-            className="flex h-7 w-7 items-center justify-center rounded text-[var(--sf-text-secondary)] transition-colors hover:bg-[var(--sf-bg-elevated)] hover:text-[var(--sf-text)] disabled:cursor-wait disabled:opacity-50 disabled:hover:bg-transparent"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-[var(--sf-text-secondary)] transition-colors hover:bg-[var(--sf-bg-elevated)] hover:text-[var(--sf-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-text)] disabled:cursor-wait disabled:hover:bg-transparent"
             aria-label="Dismiss and start with blank canvas"
           >
             <X className="h-4 w-4" />
@@ -379,7 +379,7 @@ function TemplateSelector({ onSelect, onBack, loadingId, error }: TemplateSelect
         <button
           onClick={onBack}
           disabled={loadingId !== null}
-          className="text-sm text-[var(--sf-text-secondary)] transition-colors hover:text-[var(--sf-text)] disabled:cursor-wait disabled:opacity-50"
+          className="text-sm text-[var(--sf-text-secondary)] transition-colors hover:text-[var(--sf-text)] disabled:cursor-wait disabled:hover:text-[var(--sf-text-secondary)]"
           aria-label="Back to path selection"
         >
           Back
@@ -405,7 +405,7 @@ function TemplateSelector({ onSelect, onBack, loadingId, error }: TemplateSelect
               data-testid={`template-card-${tpl.id}`}
               onClick={() => onSelect(tpl.id)}
               disabled={loadingId !== null}
-              className="flex flex-col rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-app)] p-4 text-left transition-all duration-150 hover:border-[var(--sf-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--sf-accent)] disabled:cursor-wait disabled:opacity-60"
+              className="flex flex-col rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-app)] p-4 text-left transition-all duration-150 hover:border-[var(--sf-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--sf-accent)] disabled:cursor-wait disabled:hover:border-[var(--sf-border)]"
             >
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-semibold text-[var(--sf-text)]">{tpl.label}</span>
