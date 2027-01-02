@@ -39,7 +39,7 @@ vi.mock('next/navigation', async (importOriginal) => ({
 }));
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})), subscribe: vi.fn(() => () => {}) }),
   getCommandDispatcher: vi.fn(() => null),
   setCommandDispatcher: vi.fn(),
 }));

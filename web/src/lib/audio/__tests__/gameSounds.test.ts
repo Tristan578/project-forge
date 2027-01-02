@@ -9,6 +9,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from '../audioManager';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
+import { handleAudioEvent } from '@/hooks/events/audioEvents';
 import { resetEntityAudioGraph, resetEntityAudioGraphForScene, syncEntitiesUsingAudioAsset } from '../entityAudioGraph';
 import { disposeEditorGameSounds, pauseGameSounds, restartGameSounds, resumeGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
 
@@ -29,6 +30,7 @@ class Node {
   connect<T>(target: T): T { return target; }
   disconnect() {}
 }
+class Filter extends Node { type = 'lowpass'; frequency = new Param(); Q = new Param(); }
 class Source extends Node {
   buffer: { clip: string } | null = null;
   loop = false;
@@ -37,7 +39,9 @@ class Source extends Node {
   private sound: Sound | null = null;
   private output: Node | null = null;
   override connect<T>(target: T): T { this.output = target as Node; return target; }
-  start() {
+  offset = -1;
+  start(_when = 0, offset = 0) {
+    this.offset = offset;
     this.sound = { clip: this.buffer!.clip, gain: () => this.output!.gain.value };
     sounding.add(this.sound);
   }
@@ -48,6 +52,7 @@ class Context {
   destination = new Node();
   get state() { return contextState; }
   createGain() { return new Node(); }
+  createBiquadFilter() { return new Filter(); }
   createBufferSource() { const source = new Source(); sources.push(source); return source; }
   decodeAudioData(data: ArrayBuffer) { return Promise.resolve({ clip: new TextDecoder().decode(data) }); }
   suspend() { contextState = 'suspended'; return Promise.resolve(); }
@@ -349,4 +354,125 @@ it('ends sources, authored definitions, held context and pending decode on edito
   resetEntityAudioGraphForScene(outgoing);
   startGameSounds();
   expect(audible()).toEqual(['late-exit', 'song']);
+});
+
+
+function reportAudio(entityId: string, clip: AudioData | null) {
+  expect(handleAudioEvent('AUDIO_CHANGED', { entityId, audio: clip }, useEditorStore.setState, useEditorStore.getState)).toBe(true);
+}
+
+it('applies actual AUDIO_CHANGED volume and pitch to the same live autoplay source and keeps its layers', () => {
+  startGameSounds();
+  const original = sources.at(-1)!;
+  audioManager.addLayer('music', 'layer', 'pad');
+  const originalCount = sources.length;
+  const authored = useEditorStore.getState().entityAudio.music!;
+  reportAudio('music', { ...authored, volume: 0.25, pitch: 1.5 });
+  expect(sources).toHaveLength(originalCount);
+  expect(audioManager.isPlaying('music')).toBe(true);
+  expect(audioManager.isPlaying('music', 'layer')).toBe(true);
+  expect(original.playbackRate.value).toBe(1.5);
+  expect([...sounding].find(sound => sound.clip === 'song')?.gain()).toBe(0.25);
+});
+
+it('restores authored unselected audio and removes runtime-only components on Stop before the next game', () => {
+  const authored = { ...useEditorStore.getState().entityAudio.music! };
+  startGameSounds();
+  reportAudio('music', { ...authored, volume: 0.1, pitch: 1.75 });
+  reportAudio('quiet', audio('bang', true));
+  reportAudio('door', null);
+  stopGameSounds();
+  expect(useEditorStore.getState().entityAudio.music).toEqual(authored);
+  expect(useEditorStore.getState().entityAudio.quiet).toEqual(audio(null, true));
+  expect(useEditorStore.getState().entityAudio.door).toEqual(audio('creak', false));
+  startGameSounds();
+  expect(audible()).toEqual(['song']);
+  expect(sources.at(-1)?.playbackRate.value).toBe(authored.pitch);
+  expect([...sounding].find(sound => sound.clip === 'song')?.gain()).toBe(authored.volume);
+});
+
+it.each([false, true])('fresh Play retires Inspector preview and starts at zero (paused preview=%s)', paused => {
+  audioManager.play('music');
+  const preview = sources.at(-1)!;
+  audioTime = 6;
+  if (paused) audioManager.pause('music');
+  startGameSounds();
+  const game = sources.at(-1)!;
+  expect(game).not.toBe(preview);
+  expect(game.offset).toBe(0);
+  expect(audible()).toEqual(['song']);
+  pauseGameSounds();
+  resumeGameSounds();
+  expect(sources.at(-1)).toBe(game);
+});
+
+
+it('does not let a late old clip or its level event reclaim a replaced primary', async () => {
+  startGameSounds();
+  const authored = useEditorStore.getState().entityAudio.music!;
+  reportAudio('music', { ...authored, assetId: 'new-decoding', volume: 0.4 });
+  expect(audible()).toEqual([]);
+  reportAudio('music', { ...authored, assetId: 'new-decoding', volume: 0.3, pitch: 1.25 });
+  expect(audible()).toEqual([]);
+  syncEntitiesUsingAudioAsset('song', useEditorStore.getState().entityAudio);
+  expect(audible()).toEqual([]);
+  await audioManager.loadBuffer('new-decoding', new TextEncoder().encode('new-decoding').buffer as ArrayBuffer);
+  syncEntitiesUsingAudioAsset('new-decoding', useEditorStore.getState().entityAudio);
+  audioManager.play('music');
+  expect(audible()).toEqual(['new-decoding']);
+  expect(sources.at(-1)?.playbackRate.value).toBe(1.25);
+});
+
+it('never restores the outgoing authored component map into a replacement or route exit', () => {
+  const incoming = { door: audio('creak', true) };
+  audioManager.setOcclusion('music', true);
+  audioManager.addLayer('music', 'author-layer', 'pad', { autoplay: false });
+  startGameSounds();
+  reportAudio('music', { ...audio('song', true), volume: 0.1 });
+  expect(handleTransformEvent('SCENE_LOADED', { name: 'Replacement' }, useEditorStore.setState, useEditorStore.getState)).toBe(true);
+  useEditorStore.setState({ entityAudio: incoming });
+  stopGameSounds();
+  expect(useEditorStore.getState().entityAudio).toEqual(incoming);
+  expect(audioManager.isOcclusionEnabled('music')).toBe(false);
+  expect(audioManager.getEntitySlots('music')).toEqual([]);
+  startGameSounds();
+  disposeEditorGameSounds();
+  useEditorStore.setState({ entityAudio: {} });
+  stopGameSounds();
+  expect(useEditorStore.getState().entityAudio).toEqual({});
+});
+
+it('retiring a clip while replacement bytes decode preserves authored entity occlusion', async () => {
+  audioManager.setOcclusion('music', true);
+  startGameSounds();
+  audioManager.addLayer('music', 'runtime-layer', 'pad');
+  const authored = useEditorStore.getState().entityAudio.music!;
+  reportAudio('music', { ...authored, assetId: 'occluded-late-replacement' });
+  expect(audible()).toEqual([]);
+  expect(audioManager.isOcclusionEnabled('music')).toBe(true);
+  expect(audioManager.getEntitySlots('music')).toEqual([]);
+  await audioManager.loadBuffer('occluded-late-replacement', new TextEncoder().encode('occluded-late-replacement').buffer as ArrayBuffer);
+  syncEntitiesUsingAudioAsset('occluded-late-replacement', useEditorStore.getState().entityAudio);
+  audioManager.play('music');
+  expect(audible()).toEqual(['occluded-late-replacement']);
+  expect(audioManager.isOcclusionEnabled('music')).toBe(true);
+});
+
+it('same-scene Stop restores authored occlusion and silent layer definitions, not runtime-only changes', () => {
+  audioManager.setOcclusion('music', true);
+  audioManager.addLayer('music', 'author-layer', 'pad', { volume: 0.6, pitch: 1.2, loop: true, autoplay: false });
+  startGameSounds();
+  audioManager.setOcclusion('music', false);
+  audioManager.setOcclusion('door', true);
+  audioManager.removeLayer('music', 'author-layer');
+  audioManager.addLayer('music', 'runtime-layer', 'drums');
+  stopGameSounds();
+  expect(audible()).toEqual([]);
+  expect(audioManager.isOcclusionEnabled('music')).toBe(true);
+  expect(audioManager.isOcclusionEnabled('door')).toBe(false);
+  expect(audioManager.getEntitySlots('music')).toEqual(['', 'author-layer']);
+  audioManager.play('music', 'author-layer');
+  expect(audible()).toEqual(['pad']);
+  expect(sources.at(-1)?.playbackRate.value).toBe(1.2);
+  expect([...sounding].find(sound => sound.clip === 'pad')?.gain()).toBe(0.6);
 });

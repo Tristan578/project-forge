@@ -40,10 +40,20 @@ vi.mock('@/stores/workspaceStore', () => ({
   }),
 }));
 
+const audioModeSubscription = vi.hoisted(() => ({
+  mode: 'edit' as 'edit' | 'play' | 'paused',
+  listener: null as null | ((state: { engineMode: 'edit' | 'play' | 'paused' }, previous: { engineMode: 'edit' | 'play' | 'paused' }) => void),
+}));
+
 vi.mock('@/stores/editorStore', () => ({
   // `getState` (not just the hook) because the periodic-autosave ticker reads
   // the store imperatively from inside its callbacks.
-  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})),
+    subscribe: vi.fn((listener: NonNullable<typeof audioModeSubscription.listener>) => {
+      audioModeSubscription.listener = listener;
+      return () => { audioModeSubscription.listener = null; };
+    }),
+  }),
   getCommandDispatcher: vi.fn(() => null),
   setCommandDispatcher: vi.fn(),
 }));
@@ -135,6 +145,9 @@ const mockHydrateFromServer = vi.fn();
 const mockSetChatOverlayOpen = vi.fn();
 
 function setupStores(mode: 'desktop' | 'compact' = 'desktop', engineMode: 'edit' | 'play' | 'paused' = 'edit') {
+  const previous = audioModeSubscription.mode;
+  audioModeSubscription.mode = engineMode;
+  audioModeSubscription.listener?.({ engineMode }, { engineMode: previous });
   vi.mocked(useResponsiveLayout).mockReturnValue({
     mode,
     isMobile: mode === 'compact',
@@ -210,6 +223,8 @@ describe('EditorLayout', () => {
     const { rerender, unmount } = render(<EditorLayout />);
     expect(startGameSounds).not.toHaveBeenCalled();
     setupStores('desktop', 'play');
+    // Mode notification captures authored state before any subsequent render.
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
     rerender(<EditorLayout />);
     expect(startGameSounds).toHaveBeenCalledTimes(1);
     setupStores('compact', 'play');
@@ -232,6 +247,7 @@ describe('EditorLayout', () => {
     expect(startGameSounds).toHaveBeenCalledTimes(2);
     unmount();
     expect(disposeEditorGameSounds).toHaveBeenCalledTimes(1);
+    expect(audioModeSubscription.listener).toBeNull();
   });
 
   it('does not restart audio from a mode left in the singleton store when another editor mounts', () => {

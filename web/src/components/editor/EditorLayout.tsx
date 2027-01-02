@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { X } from 'lucide-react';
 import { Sidebar } from './Sidebar';
@@ -366,20 +366,23 @@ export function EditorLayout() {
   const setRightPanelTab = useChatStore((s) => s.setRightPanelTab);
   const toggleChatOverlay = useWorkspaceStore((s) => s.toggleChatOverlay);
   const sceneName = useEditorStore((s) => s.sceneName);
-  const engineMode = useEditorStore((s) => s.engineMode);
-  // The editor survives responsive canvas remounts, but not real route exit.
-  // An inherited mode on a new mount is not a fresh Play acknowledgement.
-  const previousAudioMode = useRef(engineMode);
+  // Observe the confirmed mode synchronously, before further engine events
+  // or scripts can change the authored audio map. Do not start from a mode
+  // inherited at mount; the editor owns this subscription until route exit,
+  // including responsive canvas remounts.
   useEffect(() => {
-    const previous = previousAudioMode.current;
-    previousAudioMode.current = engineMode;
-    if (previous === engineMode) return;
-    if (engineMode === 'edit') stopGameSounds();
-    else if (engineMode === 'paused') pauseGameSounds();
-    else if (previous === 'edit') startGameSounds();
-    else resumeGameSounds();
-  }, [engineMode]);
-  useEffect(() => () => disposeEditorGameSounds(), []);
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.engineMode === previous.engineMode) return;
+      if (state.engineMode === 'edit') stopGameSounds();
+      else if (state.engineMode === 'paused') pauseGameSounds();
+      else if (previous.engineMode === 'edit') startGameSounds();
+      else resumeGameSounds();
+    });
+    return () => {
+      unsubscribe();
+      disposeEditorGameSounds();
+    };
+  }, []);
 
   const hydrateFromServer = useGenerationStore((s) => s.hydrateFromServer);
   const layout = useResponsiveLayout();

@@ -73,7 +73,8 @@ test('real autoplay audio survives Pause/Resume and ends on Stop without selecti
     if (!probe) throw new Error('Native audio probe was not initialized');
     const context = probe.sources.at(-1)?.context;
     return { starts: probe.sources.length, stops: probe.stops.length, ended: probe.ended.length,
-      context: context?.state ?? null, time: context?.currentTime ?? 0 };
+      context: context?.state ?? null, time: context?.currentTime ?? 0,
+      rate: probe.sources.at(-1)?.playbackRate.value ?? null };
   });
   const mode = () => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode);
   const play = page.getByTestId('play-controls-play');
@@ -88,6 +89,20 @@ test('real autoplay audio survives Pause/Resume and ends on Stop without selecti
   await expect.poll(async () => (await snapshot()).context, soon).toBe('running');
   const playingTime = (await snapshot()).time;
   await expect.poll(async () => (await snapshot()).time, soon).toBeGreaterThan(playingTime);
+
+  // The same set_audio command used by forge.audio.setVolume/setPitch must
+  // deliver a real engine AUDIO_CHANGED for an unselected entity, without
+  // recreating its native WebAudio source or stopping the authored loop.
+  await page.evaluate(id => (window.__EDITOR_STORE as Store).getState().setAudio(id, { volume: 0.05, pitch: 1.5 }), entityId);
+  const audioLevels = () => page.evaluate(id => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    return { volume: store.entityAudio[id]?.volume, pitch: store.entityAudio[id]?.pitch, selected: store.primaryId };
+  }, entityId);
+  await expect.poll(audioLevels, soon).toMatchObject({ pitch: 1.5, selected: null });
+  expect((await audioLevels()).volume).toBeCloseTo(0.05, 5);
+  await expect.poll(async () => (await snapshot()).rate, soon).toBe(1.5);
+  expect((await snapshot()).starts).toBe(1);
+  expect((await snapshot()).stops).toBe(0);
 
   await pause.click();
   await expect.poll(mode, soon).toBe('paused');
@@ -109,10 +124,13 @@ test('real autoplay audio survives Pause/Resume and ends on Stop without selecti
   await expect.poll(async () => (await snapshot()).stops, soon).toBe(1);
   await expect.poll(async () => (await snapshot()).ended, soon).toBe(1);
   expect((await snapshot()).starts).toBe(1);
+  await expect.poll(audioLevels, soon).toMatchObject({ pitch: 1, selected: null });
+  expect((await audioLevels()).volume).toBeCloseTo(0.2, 5);
 
   await play.click();
   await expect.poll(mode, soon).toBe('play');
   await expect.poll(async () => (await snapshot()).starts, soon).toBe(2);
+  expect((await snapshot()).rate).toBe(1);
   await stop.click();
   await expect.poll(mode, soon).toBe('edit');
   await expect.poll(async () => (await snapshot()).ended, soon).toBe(2);

@@ -130,6 +130,14 @@ const ROLLOFF_RANGE = { min: 0, max: 10, fallback: 1 } as const;
  */
 const NORMALIZED_RANGE = { min: 0, max: 1, fallback: 0 } as const;
 
+export interface EntityAuxiliaryAudioSnapshot {
+  readonly occludedIds: readonly string[];
+  readonly layers: readonly {
+    entityId: string; slot: string; assetId: string; volume: number; pitch: number;
+    loop: boolean; spatial: boolean; bus: string;
+  }[];
+}
+
 class AudioManager {
   private ctx: AudioContext | null = null;
   private instances: Map<string, AudioInstance> = new Map();
@@ -488,6 +496,16 @@ class AudioManager {
     this.play(entityId, slot);
   }
 
+  /** Update only the levels of the still-owned primary instance. Never rebuild
+   * a live source or its layers just because a script changes gain or pitch. */
+  updateInstanceLevels(entityId: string, assetId: string, volume?: number, pitch?: number): boolean {
+    const instance = this.instances.get(this.instanceKey(entityId));
+    if (!instance || instance.assetId !== assetId) return false;
+    if (volume !== undefined) this.setVolume(entityId, volume);
+    if (pitch !== undefined) this.setPitch(entityId, pitch);
+    return true;
+  }
+
   /**
    * Set volume for an entity's audio.
    */
@@ -588,6 +606,13 @@ class AudioManager {
     }
 
     this.teardownInstance(entityId, slot);
+  }
+
+  /** Retire an outgoing clip while its replacement decodes. The entity is
+   * still present, so preserve its occlusion just as createInstance does. */
+  retireClipForReplacement(entityId: string): void {
+    this.teardownInstance(entityId);
+    this.removeAllLayers(entityId);
   }
 
   /**
@@ -877,6 +902,35 @@ class AudioManager {
     for (const key of layerKeys) {
       const parts = key.split(':');
       this.destroyInstance(entityId, parts.slice(1).join(':'));
+    }
+  }
+
+  /** Capture the authored auxiliary configuration of actual scene entities;
+   * adaptive stems have their own snapshot. Playback position is not authoring. */
+  captureEntityAuxiliaryAudio(entityIds: readonly string[]): EntityAuxiliaryAudioSnapshot {
+    const occludedIds = entityIds.filter(id => this.isOcclusionEnabled(id));
+    const layers: EntityAuxiliaryAudioSnapshot['layers'][number][] = [];
+    for (const entityId of entityIds) {
+      for (const slot of this.getEntitySlots(entityId)) {
+        if (!slot) continue;
+        const instance = this.instances.get(this.instanceKey(entityId, slot));
+        if (!instance) continue;
+        layers.push({ entityId, slot, assetId: instance.assetId, volume: instance.gainNode.gain.value,
+          pitch: instance.pitch, loop: instance.loop, spatial: instance.pannerNode !== null, bus: instance.bus });
+      }
+    }
+    return { occludedIds, layers };
+  }
+
+  /** Recreate authored flags and layers silently after a same-scene rebuild.
+   * No runtime-only sources or occlusion flags are added by this snapshot. */
+  restoreEntityAuxiliaryAudio(snapshot: EntityAuxiliaryAudioSnapshot): void {
+    for (const entityId of snapshot.occludedIds) this.setOcclusion(entityId, true);
+    for (const layer of snapshot.layers) {
+      this.addLayer(layer.entityId, layer.slot, layer.assetId, {
+        volume: layer.volume, pitch: layer.pitch, loop: layer.loop, spatial: layer.spatial,
+        bus: layer.bus, autoplay: false,
+      });
     }
   }
 

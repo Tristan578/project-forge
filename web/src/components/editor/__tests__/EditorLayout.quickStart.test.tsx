@@ -41,6 +41,7 @@ vi.mock('@/stores/workspaceStore', () => ({
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(vi.fn(() => ({})), {
     getState: vi.fn(() => ({})),
+    subscribe: vi.fn(() => () => {}),
   }),
   getCommandDispatcher: vi.fn(() => null),
   setCommandDispatcher: vi.fn(),

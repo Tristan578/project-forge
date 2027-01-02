@@ -5,12 +5,15 @@
  */
 import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
-import { audioManager, type AdaptiveMusicSnapshot } from './audioManager';
-import { resetEntityAudioGraphForScene, setLateAudioReadyHandler } from './entityAudioGraph';
+import { audioManager, type AdaptiveMusicSnapshot, type EntityAuxiliaryAudioSnapshot } from './audioManager';
+import { rebuildEntityAudioGraph, resetEntityAudioGraphForScene, setLateAudioReadyHandler } from './entityAudioGraph';
 
 let running = false;
 /** The music that its author set up. What a script sets up goes with the game. */
 let ownTracks: AdaptiveMusicSnapshot[] = [];
+/** Immutable shallow copies: AudioData contains only scalar fields. */
+let ownSounds: Sounds | null = null;
+let ownAuxiliary: EntityAuxiliaryAudioSnapshot | null = null;
 /** Autoplay instances that were still waiting for their decoded buffer at Play. */
 const pendingAutoplay = new Map<string, string>();
 
@@ -56,10 +59,20 @@ export function startGameSounds(): void {
     audioManager.resumeAll();
     return;
   }
-  running = true;
+  const sounds = soundsOfOpenScene();
+  ownSounds = Object.fromEntries(Object.entries(sounds).map(([id, audio]) => [id, { ...audio }]));
   ownTracks = audioManager.captureAdaptiveMusic();
+  ownAuxiliary = audioManager.captureEntityAuxiliaryAudio(Object.keys(useEditorStore.getState().sceneGraph.nodes));
+  // Stop every preview source and reset paused offsets before a new game.
+  // Unlike Resume, Play must begin at the authored gain, rate and position.
+  audioManager.stopAll();
+  for (const [id, audio] of Object.entries(ownSounds)) {
+    audioManager.setVolume(id, audio.volume);
+    audioManager.setPitch(id, audio.pitch);
+  }
+  running = true;
   setLateAudioReadyHandler(startLateAudio);
-  begin(soundsOfOpenScene());
+  begin(ownSounds);
 }
 
 /**
@@ -86,7 +99,22 @@ export function stopGameSounds(): void {
   if (!running) return;
   running = false;
   setLateAudioReadyHandler(null);
-  end(soundsOfOpenScene());
+  pendingAutoplay.clear();
+  audioManager.stopAll();
+  // The engine restores its authored snapshot, but only selected components
+  // are re-reported. Restore every originally authored audio component, even
+  // if the game deleted its entity; omit runtime-only entries. Scene replacement
+  // or route exit has already revoked this snapshot via discardGameSounds.
+  const authored = ownSounds;
+  if (authored) {
+    const restored = Object.fromEntries(Object.entries(authored).map(([id, audio]) => [id, { ...audio }]));
+    useEditorStore.setState({ entityAudio: restored });
+    rebuildEntityAudioGraph(restored);
+    if (ownAuxiliary) audioManager.restoreEntityAuxiliaryAudio(ownAuxiliary);
+  }
+  audioManager.restoreAdaptiveMusic(ownTracks);
+  ownSounds = null;
+  ownAuxiliary = null;
   ownTracks = [];
 }
 
@@ -101,6 +129,8 @@ export function discardGameSounds(): void {
   const wasRunning = running;
   running = false;
   pendingAutoplay.clear();
+  ownSounds = null;
+  ownAuxiliary = null;
   ownTracks = [];
   if (wasRunning) setLateAudioReadyHandler(null);
   audioManager.stopAll();
