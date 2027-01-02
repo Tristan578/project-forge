@@ -9,6 +9,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { invokeHandler, createMockStore } from './handlerTestUtils';
 import { physicsJointHandlers } from '../physicsJointHandlers';
+import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { handlerRegistry as queryHandlers } from '../../executor';
 import type { PhysicsData } from '@/stores/editorStore';
 
@@ -684,5 +685,64 @@ describe('get_physics2d — edge cases', () => {
     expect((resultA.result as typeof dataA).bodyType).toBe('dynamic');
     expect((resultB.result as typeof dataB).bodyType).toBe('static');
     expect((resultB.result as typeof dataB).oneWayPlatform).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// raycast_query
+// ---------------------------------------------------------------------------
+
+describe('raycast_query', () => {
+  const HIT = { hitEntity: 'wall', point: [0, 0, -4], distance: 4 };
+
+  /** Cast a ray in a running game. `answer` is the engine: it gets the payload and may send events. */
+  const cast = (answer: (payload: { requestId: string }) => { success: boolean; error?: string }, args = {}, engineMode = 'play') => {
+    const dispatchCommand = vi.fn((_command: string, payload: unknown) => answer(payload as { requestId: string }));
+    const result = physicsJointHandlers.raycast_query(
+      { origin: [0, 0, 0], direction: [0, 0, -5], ...args },
+      { store: createMockStore({ engineMode }), dispatchCommand },
+    );
+    return { result, dispatchCommand };
+  };
+
+  it('answers with what the ray hit, from the event that belongs to this ray', async () => {
+    const { result, dispatchCommand } = cast(({ requestId }) => {
+      offerEngineAnswer('RAYCAST_RESULT', { ...HIT, hitEntity: 'of another ray', requestId: 'audio_occlusion:e:3' });
+      offerEngineAnswer('RAYCAST_RESULT', { ...HIT, requestId });
+      return { success: true };
+    });
+    expect(await result).toEqual({ success: true, result: { hit: true, entityId: 'wall', point: [0, 0, -4], distance: 4 } });
+    // Of length one, because the engine measures in lengths of the direction.
+    expect(dispatchCommand).toHaveBeenCalledWith('raycast_query', {
+      origin: [0, 0, 0], direction: [0, 0, -1], maxDistance: 100, requestId: expect.any(String),
+    });
+  });
+
+  it('says that nothing was hit', async () => {
+    const { result } = cast(({ requestId }) => {
+      offerEngineAnswer('RAYCAST_RESULT', { requestId, hitEntity: null, point: [0, 0, 0], distance: 0 });
+      return { success: true };
+    });
+    expect(await result).toEqual({ success: true, result: { hit: false } });
+  });
+
+  it('fails when the engine refuses the ray or does not answer', async () => {
+    expect((await cast(() => ({ success: false, error: 'no engine' })).result).success).toBe(false);
+    vi.useFakeTimers();
+    try {
+      const { result } = cast(() => ({ success: true }));
+      await vi.advanceTimersByTimeAsync(ENGINE_ANSWER_TIMEOUT_MS);
+      expect(await result).toEqual({ success: false, error: expect.stringContaining('did not answer') });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for Play first, because nothing can be hit in the editor, and refuses a direction without length', async () => {
+    const editing = cast(() => ({ success: true }), {}, 'edit');
+    expect(await editing.result).toEqual({ success: false, error: expect.stringContaining('Start Play first') });
+    const nowhere = cast(() => ({ success: true }), { direction: [0, 0, 0] });
+    expect((await nowhere.result).success).toBe(false);
+    expect([...editing.dispatchCommand.mock.calls, ...nowhere.dispatchCommand.mock.calls]).toEqual([]);
   });
 });
