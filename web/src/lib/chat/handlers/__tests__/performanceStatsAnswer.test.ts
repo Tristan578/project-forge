@@ -69,13 +69,15 @@ describe('get_performance_stats', () => {
     expect(await answer).toMatchObject({ success: false, error: expect.stringMatching(/scene|project/i) });
   });
 
-  it.each(['raw', 'batch', 'reset', 'receipt', 'attach'] as const)('rejects a pending answer after %s replacement or reset', async (kind) => {
+  it.each(['raw', 'batch', 'raw alias', 'batch alias', 'reset', 'receipt', 'attach'] as const)('rejects a pending answer after %s replacement or reset', async (kind) => {
     const d = dispatch();
     setCommandDispatcher(() => ({ success: true }));
     setCommandBatchDispatcher(() => ({ success: true, results: [{ success: true }] }));
     const answer = ask(d);
     if (kind === 'raw') getCommandDispatcher()?.('new_scene', {});
     if (kind === 'batch') getCommandBatchDispatcher()?.([{ command: 'load_scene', payload: { json: '{}' } }]);
+    if (kind === 'raw alias') getCommandDispatcher()?.('import_scene_json', { json: '{}' });
+    if (kind === 'batch alias') getCommandBatchDispatcher()?.([{ command: 'import_scene_json', payload: { json: '{}' } }]);
     if (kind === 'reset') resetEngine();
     if (kind === 'receipt') useEditorStore.setState((s) => ({ sceneLoadCount: s.sceneLoadCount + 1 }));
     if (kind === 'attach') setCommandDispatcher(() => ({ success: true }));
@@ -83,22 +85,26 @@ describe('get_performance_stats', () => {
     expect(await answer).toMatchObject({ success: false });
   });
 
-  it.each(['raw', 'batch'] as const)('retains the current answer after a clean %s refusal', async (kind) => {
+  it.each(['raw', 'batch', 'raw alias', 'batch alias'] as const)('retains the current answer after a clean %s refusal', async (kind) => {
     setCommandDispatcher(() => ({ success: false }));
     setCommandBatchDispatcher(() => ({ success: false, results: [{ success: false }] }));
     const d = dispatch(), answer = ask(d);
     if (kind === 'raw') getCommandDispatcher()?.('new_scene', {});
-    else getCommandBatchDispatcher()?.([{ command: 'new_scene' }]);
+    else if (kind === 'batch') getCommandBatchDispatcher()?.([{ command: 'new_scene' }]);
+    else if (kind === 'raw alias') getCommandDispatcher()?.('import_scene_json', { json: '{}' });
+    else getCommandBatchDispatcher()?.([{ command: 'import_scene_json', payload: { json: '{}' } }]);
     engineReports(123, requestId(d));
     expect(await answer).toMatchObject({ success: true, result: { stats: { triangleCount: 123 } } });
   });
 
-  it.each(['raw', 'batch'] as const)('retires a pending answer if %s threw after dispatch', async (kind) => {
+  it.each(['raw', 'batch', 'raw alias', 'batch alias'] as const)('retires a pending answer if %s threw after dispatch', async (kind) => {
     setCommandDispatcher(() => ({ success: false, threw: true }));
     setCommandBatchDispatcher(() => ({ success: false, threw: true, results: [] }));
     const d = dispatch(), answer = ask(d);
     if (kind === 'raw') getCommandDispatcher()?.('new_scene', {});
-    else getCommandBatchDispatcher()?.([{ command: 'new_scene' }]);
+    else if (kind === 'batch') getCommandBatchDispatcher()?.([{ command: 'new_scene' }]);
+    else if (kind === 'raw alias') getCommandDispatcher()?.('import_scene_json', { json: '{}' });
+    else getCommandBatchDispatcher()?.([{ command: 'import_scene_json', payload: { json: '{}' } }]);
     engineReports(123, requestId(d));
     expect(await answer).toMatchObject({ success: false });
   });

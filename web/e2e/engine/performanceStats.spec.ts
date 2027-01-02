@@ -66,6 +66,18 @@ test('visible Performance panel receives correlated real engine counts after edi
     const current = await measuredCount();
     return current >= 0 && current < populated;
   }, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
+  // The engine also supports the raw import_scene_json alias for load_scene.
+  // It must retire the current snapshot and restore a fresh measured count.
+  const beforeAlias = await page.evaluate(() =>
+    (window.__EDITOR_STORE as typeof useEditorStore).getState().sceneLoadCount);
+  expect(await page.evaluate(json => window.__FORGE_DISPATCH?.('import_scene_json', { json }), saved)).toBe(true);
+  await expect.poll(() => page.evaluate(() =>
+    (window.__EDITOR_STORE as typeof useEditorStore).getState().sceneLoadCount)).toBeGreaterThan(beforeAlias);
+  await expect.poll(() => page.evaluate(() => {
+    const nodes = (window.__EDITOR_STORE as typeof useEditorStore).getState().sceneGraph.nodes;
+    return 'performance_count_fixture' in nodes && 'performance_count_fixture_2' in nodes;
+  })).toBe(true);
+  await expect.poll(measuredCount, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(populated);
   await page.getByRole('button', { name: 'Close performance panel' }).click();
   await expect(count).not.toBeVisible();
 });

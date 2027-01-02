@@ -212,6 +212,7 @@ const REJECTED_ACTION_LABELS: Readonly<Record<string, string>> = {
   batch: 'apply those changes',
   export_scene: 'save the scene',
   load_scene: 'load the scene',
+  import_scene_json: 'load the scene',
   new_scene: 'create a new scene',
   save_scene: 'save the scene',
   spawn_entity: 'add the entity',
@@ -319,14 +320,14 @@ function reportCommandRejected(
  * SCENE_LOADED (`apply_scene_load` / `apply_new_scene` in
  * `engine/src/bridge/scene_io.rs`). Nothing else queues a scene replacement.
  */
-const SCENE_REPLACING_COMMANDS: ReadonlySet<string> = new Set(['load_scene', 'new_scene']);
+const SCENE_REPLACING_COMMANDS: ReadonlySet<string> = new Set(['load_scene', 'new_scene', 'import_scene_json']);
 
 /**
  * Does the caller of this answer report it to the user itself, so the generic
  * toast would be a second notice for one event?
  *
- * Only for a scene-replacing command whose engine call THREW. Those two
- * commands are dispatched from exactly one place, `sceneSlice`'s
+ * Only for the two scene-slice commands whose engine call THREW. Those
+ * commands are dispatched through `sceneSlice`'s
  * `dispatchSceneCommand`, which re-raises a `threw` answer as
  * `EngineDispatchThrewError` — so the slice sets the `ENGINE_LOAD_THREW` save
  * lockout (`SceneLoadErrorNotice` shows it) and the caller's `catch` shows the
@@ -342,7 +343,8 @@ const SCENE_REPLACING_COMMANDS: ReadonlySet<string> = new Set(['load_scene', 'ne
  * answer, since nothing downstream can observe the response.
  */
 function reportsItsOwnThrow(command: string, threw: boolean): boolean {
-  return threw && SCENE_REPLACING_COMMANDS.has(command);
+  // import_scene_json bypasses sceneSlice; its generic error notice must remain.
+  return threw && (command === 'load_scene' || command === 'new_scene');
 }
 
 /**
@@ -418,7 +420,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
   // Wrap dispatcher to emit Vercel analytics + Sentry breadcrumb for every
   // engine command. Tracking is fire-and-forget and never blocks dispatch.
   const tracked: CommandDispatcher = (command, payload) => {
-    if (command === 'load_scene' || command === 'new_scene') {
+    if (SCENE_REPLACING_COMMANDS.has(command)) {
       // A new scene starts a new user session for rejection notifications.
       _reportedRejections.clear();
     }
