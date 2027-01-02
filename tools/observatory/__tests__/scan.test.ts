@@ -14,8 +14,10 @@ import {
   type CapabilityRecord,
 } from '../scan.ts';
 import {
+  AREA_RULES,
   CAPABILITY_RULES,
   EXCLUSION_RULES,
+  FOLDER_RULES,
   PLANNED_CAPABILITIES,
   COVERED_SCOPES,
   COVERAGE_SCOPE,
@@ -211,10 +213,9 @@ describe('scan — justified generated file is excluded with a reason (justified
   });
 });
 
-describe('real ruleset — the two covered domains reconcile with no in-scope gaps', () => {
-  // A synthetic tracked set for the two covered domains plus one out-of-scope
-  // file. This proves the reviewed ruleset owns 100% of its covered scopes
-  // without depending on the live tree (which drifts commit to commit).
+describe('real ruleset — the whole repository is mapped', () => {
+  // A synthetic tracked set, so that this does not depend on the live tree
+  // (which drifts commit to commit).
   const files = [
     'web/src/stores/chatStore.ts',
     'web/src/stores/__tests__/chatStore.test.ts',
@@ -230,16 +231,26 @@ describe('real ruleset — the two covered domains reconcile with no in-scope ga
     'web/src/lib/workspace/keybindings.ts',
     'mcp-server/manifest/commands.json',
     'mcp-server/manifest/visibility-review.md',
-    // out of scope + generated:
+    // generated:
     'web/src/data/commands.json',
-    // out of scope, not covered:
-    'engine/src/core/lib.rs',
+    // by folder:
+    'engine/src/core/audio.rs',
+    'engine/src/core/commands/audio.rs',
+    'engine/src/core/sprite.rs',
+    'web/src/lib/audio/mixer.ts',
+    'web/src/lib/__tests__/toast.test.ts',
+    'web/src/lib/toast.ts',
+    'web/src/app/api/generate/sfx/route.ts',
+    'docs/guides/audio.md',
+    'package.json',
   ];
 
-  function realScan(): ScanResult {
+  function realScan(more: string[] = []): ScanResult {
     return scan({
-      files,
+      files: [...files, ...more],
       rules: CAPABILITY_RULES,
+      areas: AREA_RULES,
+      folders: FOLDER_RULES,
       exclusions: EXCLUSION_RULES,
       planned: PLANNED_CAPABILITIES,
       aliases: [
@@ -255,14 +266,41 @@ describe('real ruleset — the two covered domains reconcile with no in-scope ga
     expect(result.accounting.reconciles).toBe(true);
   });
 
-  it('owns 100% of files inside the covered scopes (no in-scope unmapped)', () => {
+  it('owns every file that is not excluded', () => {
     const result = realScan();
-    expect(COVERED_SCOPES).toEqual(['web/src/stores/', 'web/src/lib/workspace/', 'mcp-server/manifest/']);
-    const inScope = files.filter((f) => COVERED_SCOPES.some((s) => f.startsWith(s)));
-    expect(inScope.length).toBeGreaterThan(0);
+    expect(COVERED_SCOPES).toEqual(['']);
     const owned = new Set(result.capabilities.flatMap((c) => c.members));
-    for (const f of inScope) expect(owned.has(f)).toBe(true);
+    expect(files.filter((f) => !owned.has(f))).toEqual(['web/src/data/commands.json']);
     expect(result.unmapped).toHaveLength(0);
+    expect(result.notYetCovered).toHaveLength(0);
+  });
+
+  it('makes a capability of each folder, with its tests and its commands', () => {
+    const result = realScan();
+    expect(findCapability(result, 'engine.audio')).toMatchObject({
+      domain: 'engine-core', confidence: 'extracted',
+      members: ['engine/src/core/audio.rs', 'engine/src/core/commands/audio.rs'],
+    });
+    expect(findCapability(result, 'engine.sprite')?.domain).toBe('rendering-2d-3d');
+    expect(findCapability(result, 'lib.audio')?.domain).toBe('play-runtime');
+    expect(findCapability(result, 'api.generate')?.domain).toBe('ai-chat-generation');
+    expect(findCapability(result, 'docs.guides')?.domain).toBe('documentation');
+    // Reviewed rules and exclusions go first.
+    expect(findCapability(result, 'shell-stores.workspace')?.members).toHaveLength(2);
+    expect(findCapability(result, 'quality.web-tests')?.members).toEqual(['web/src/lib/__tests__/toast.test.ts']);
+    expect(findCapability(result, 'lib.toast')?.members).toEqual(['web/src/lib/toast.ts']);
+  });
+
+  it.each([
+    ['a new group of routes', 'web/src/app/api/teleport/route.ts'],
+    ['a new folder of the web library', 'web/src/lib/teleport/index.ts'],
+    ['a new part of the repository', 'mobile/index.ts'],
+  ])('has a gap for %s until somebody gives it a domain', (_what, file) => {
+    expect(realScan([file]).gaps).toEqual([{ type: 'unmapped-in-covered-scope', path: file }]);
+  });
+
+  it('takes a new file of a known folder without a change here', () => {
+    expect(realScan(['web/src/app/api/generate/haiku/route.ts', 'engine/src/core/wind.rs']).gaps).toEqual([]);
   });
 
   it('excludes the generated manifest mirror with a reason', () => {
@@ -270,12 +308,6 @@ describe('real ruleset — the two covered domains reconcile with no in-scope ga
     const mirror = result.excluded.find((e) => e.path === 'web/src/data/commands.json');
     expect(mirror?.category).toBe('generated');
     expect(mirror?.reason.length).toBeGreaterThan(0);
-  });
-
-  it('lists the out-of-scope engine file as notYetCovered, not a gap', () => {
-    const result = realScan();
-    expect(result.notYetCovered).toContain('engine/src/core/lib.rs');
-    expect(result.gaps.some((g) => 'path' in g && g.path === 'engine/src/core/lib.rs')).toBe(false);
   });
 
   it('carries the planned capabilities with stable IDs and no artifact gap', () => {
@@ -303,7 +335,7 @@ describe('real ruleset — the two covered domains reconcile with no in-scope ga
     expect(result.gaps.some((g) => g.type === 'broken-alias')).toBe(false);
   });
 
-  it('renders a deterministic report naming covered and not-yet-covered domains', () => {
+  it('renders a deterministic report naming the covered domains', () => {
     const result = realScan();
     const first = buildUnmappedReport(result, COVERAGE_SCOPE);
     const second = buildUnmappedReport(result, COVERAGE_SCOPE);

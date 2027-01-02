@@ -10,7 +10,7 @@
  *   - unmapped      inside a covered scope but matched by no rule  -> a GAP
  *   - notYetCovered outside every covered scope  -> an explicit, expected gap
  *
- * Ownership precedence is OWN > EXCLUDE > (in-scope ? UNMAPPED : NOT_YET_COVERED):
+ * Ownership precedence is OWN > EXCLUDE > AREA > FOLDER > (in-scope ? UNMAPPED : NOT_YET_COVERED):
  * an explicit mapping rule always wins over a broad exclusion glob, so a mapped
  * file can never be silently swallowed by an exclusion pattern.
  *
@@ -53,6 +53,25 @@ export interface CapabilityRule {
   crossLink?: string[];
 }
 
+/** One extracted capability of whole folders. Unlike a {@link CapabilityRule}, it goes after the exclusions. */
+export type AreaRule = Pick<CapabilityRule, 'capabilityId' | 'domain' | 'own'>;
+
+/**
+ * Makes a capability of every folder, and of every module, directly under `root`. So the map
+ * follows the tree, and is not a list to keep up by hand. It is an extracted candidate: a
+ * reviewed {@link CapabilityRule} for the same files goes before it, and so does an exclusion.
+ */
+export interface FolderRule {
+  /** Ends with a slash. The first rule whose root holds a file decides about it. */
+  root: string;
+  /** Start of the capability IDs: `lib` gives `lib.audio`. */
+  id: string;
+  /** Of everything that no entry of `domains` names. Without it, such a file is a gap. */
+  domain?: string;
+  /** Names, or globs of names, by domain. */
+  domains?: Record<string, string[]>;
+}
+
 /** Patterns excluded from otherwise unowned files, with a nonblank justification. */
 export interface ExclusionRule {
   category: ExclusionCategory;
@@ -80,6 +99,8 @@ export interface Alias {
 export interface ScanConfig {
   files: string[];
   rules: CapabilityRule[];
+  areas?: AreaRule[];
+  folders?: FolderRule[];
   exclusions?: ExclusionRule[];
   planned?: PlannedCapability[];
   aliases?: Alias[];
@@ -181,6 +202,36 @@ function matchesAny(res: RegExp[], file: string): boolean {
 }
 
 const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** `audio/mixer.ts`, `audio.rs`, `audio.test.ts` and `__tests__/audio.test.ts` are all `audio`. */
+function moduleName(relativePath: string): string {
+  const [first, second] = relativePath.split('/').filter((part) => part !== '__tests__');
+  if (second !== undefined || first.startsWith('.')) return first;
+  return first.replace(/\..*$/, '').replace(/_tests?$/, '');
+}
+
+/** @returns What {@link AreaRule}s and {@link FolderRule}s say about each file; nothing for a file without a domain. */
+function extractedOwners(files: string[], areas: AreaRule[], folders: FolderRule[]): Map<string, { capabilityId: string; domain: string }> {
+  const compiledAreas = areas.map((area) => ({ area, own: area.own.map(globToRegExp) }));
+  const compiled = folders.map((folder) => ({
+    ...folder,
+    byName: Object.entries(folder.domains ?? {}).map(([domain, names]) => ({ domain, names: names.map(globToRegExp) })),
+  }));
+  const owners = new Map<string, { capabilityId: string; domain: string }>();
+  for (const file of files) {
+    const area = compiledAreas.find(({ own }) => matchesAny(own, file))?.area;
+    if (area) {
+      owners.set(file, area);
+      continue;
+    }
+    const folder = compiled.find(({ root }) => file.startsWith(root));
+    if (!folder) continue;
+    const name = moduleName(file.slice(folder.root.length));
+    const domain = folder.byName.find(({ names }) => matchesAny(names, name))?.domain ?? folder.domain;
+    if (domain) owners.set(file, { capabilityId: `${folder.id}.${name}`, domain });
+  }
+  return owners;
+}
 
 function aliasTargets(aliases: Alias[]): Map<string, string[]> {
   const targets = new Map<string, Set<string>>();
@@ -301,6 +352,12 @@ export function scan(config: ScanConfig): ScanResult {
     }
   }
 
+  // Areas and folders take what is left.
+  const extracted = extractedOwners(
+    files.filter((file) => !owner.has(file) && !excludedSet.has(file)), config.areas ?? [], config.folders ?? [],
+  );
+  for (const [file, { capabilityId }] of extracted) owner.set(file, capabilityId);
+
   // 3. Remaining files: unmapped (in scope) vs notYetCovered (out of scope).
   const unmapped: string[] = [];
   const notYetCovered: string[] = [];
@@ -323,6 +380,14 @@ export function scan(config: ScanConfig): ScanResult {
         primaryOwner: r.primaryOwner ?? null,
         members: [],
         secondaryLinks: [],
+      });
+    }
+  }
+  for (const { capabilityId, domain } of extracted.values()) {
+    if (!recById.has(capabilityId)) {
+      recById.set(capabilityId, {
+        capabilityId, domain, confidence: 'extracted', planned: false,
+        requirement: null, primaryOwner: null, members: [], secondaryLinks: [],
       });
     }
   }
@@ -664,6 +729,8 @@ async function main(): Promise<void> {
   const result = scan({
     files,
     rules: rulesMod.CAPABILITY_RULES,
+    areas: rulesMod.AREA_RULES,
+    folders: rulesMod.FOLDER_RULES,
     exclusions: rulesMod.EXCLUSION_RULES,
     planned: rulesMod.PLANNED_CAPABILITIES,
     aliases,
