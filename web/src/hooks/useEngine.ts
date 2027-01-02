@@ -178,6 +178,7 @@ function setEngineCrashed(message: string): void {
   _engineCrashMessage = message;
   wasmModule = null;
   engineWasmMemory = null;
+  notifyEngineReset();
   for (const listener of _crashListeners) {
     try { listener(message); } catch { /* prevent listener errors from breaking the loop */ }
   }
@@ -613,8 +614,18 @@ async function loadWasm(): Promise<WasmModule> {
   return initPromise;
 }
 
+// Editor ownership must be revoked when the engine is reset in-place.
+let engineResetListener: (() => void) | null = null;
+export function setEngineResetListener(listener: (() => void) | null): void {
+  engineResetListener = listener;
+}
+function notifyEngineReset(): void {
+  try { engineResetListener?.(); } catch { /* Keep engine recovery independent of UI subscriber errors. */ }
+}
+
 // Reset for retry
 export function resetEngine(): void {
+  notifyEngineReset();
   notifyCaptureWorkloadChange();
   if (loadAbortController) {
     loadAbortController.abort();

@@ -29,6 +29,7 @@ import {
 } from '@/lib/scenes/sceneManager';
 import { captureActiveScene, type SceneCapture } from '@/lib/scenes/captureScene';
 import { applyPendingEdits } from '@/lib/workspace/pendingEdits';
+import { CLOSED_GENERATION_PROJECT } from '@/lib/scenes/generationProjectConfirmation';
 import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
 import type { MeshOperationSent } from '@/lib/engine/meshOperations';
 import { ENGINE_GAVE_NO_DETAIL, boundEngineError, describeSceneRefusal, emptySceneFile, setSceneValidator } from '@/lib/scenes/sceneValidation';
@@ -180,6 +181,14 @@ export interface SceneSlice {
   projectId: string | null;
   /** Invalidates asynchronous work when the project changes. */
   projectRevision: number;
+  /** Accepted named scene request, then its matching engine receipt and graph. */
+  pendingGenerationProjectRevision: number | null;
+  pendingGenerationSceneRequestId: string | null;
+  generationSceneLoadedRequestId: string | null;
+  confirmedGenerationProjectRevision: number | null;
+  /** Exact accepted scene receipt, exposed for later tracked-job binding. */
+  confirmedGenerationSceneRequestId: string | null;
+  generationEngineAttachRevision: number;
   /** Whether checkpoint capture or restore is in progress. */
   checkpointBusy: boolean;
   /** Recovery guidance from the latest checkpoint failure. */
@@ -511,6 +520,7 @@ type DispatchResult = { success: boolean; error?: string | undefined; threw?: tr
 type SceneDispatcher = (command: string, payload: unknown) => DispatchResult;
 
 let dispatchCommand: SceneDispatcher | null = null;
+let onGenerationSceneDetach: (() => void) | undefined;
 
 /**
  * Why the latest `newScene()` answered `false` — see `SceneSlice.newSceneRefusal`.
@@ -564,8 +574,14 @@ let replayingDeferredSceneLoad = false;
  */
 export function setSceneDispatcher(
   dispatcher: ((command: string, payload: unknown) => DispatchResult) | null,
+  onDetach?: () => void,
 ): void {
   dispatchCommand = dispatcher;
+  if (onDetach) onGenerationSceneDetach = onDetach;
+  if (!dispatcher) {
+    onGenerationSceneDetach?.();
+    onGenerationSceneDetach = undefined;
+  }
   setSceneValidator(dispatcher ? (json) => {
     if (!dispatchCommand) return { valid: false, reason: null };
     const response = dispatchCommand('validate_scene', { json });
@@ -1220,6 +1236,8 @@ export const createSceneSlice: StateCreator<
   isExporting: false,
   projectId: null,
   projectRevision: 0,
+  ...CLOSED_GENERATION_PROJECT,
+  generationEngineAttachRevision: 0,
   checkpointBusy: false,
   checkpointError: null,
   cloudSaveStatus: 'idle',
@@ -1240,6 +1258,8 @@ export const createSceneSlice: StateCreator<
     if (dispatchCommand) dispatchCommand('export_scene', requestId ? { requestId } : {});
   },
   loadScene: (json, opts) => {
+    // Opening a named project is optimistic until its exact engine receipt.
+    if (opts?.deferUntilEngineAttaches) set(CLOSED_GENERATION_PROJECT);
     // Whether a REJECTION should strand the editor. Default `true` keeps the
     // cold-open contract and every direct caller that has no trustworthy scene
     // to fall back on; a caller loading over an intact outgoing scene passes
@@ -1253,7 +1273,7 @@ export const createSceneSlice: StateCreator<
     // Each refusal below records its cause for `sceneLoadRefusal()`; `true`, a
     // throw and a missing engine leave it null.
     lastSceneLoadRefusal = null;
-    const setLockout = (reason: string) => set({ sceneLoadError: { reason, at: Date.now() } });
+    const setLockout = (reason: string) => set({ ...CLOSED_GENERATION_PROJECT, sceneLoadError: { reason, at: Date.now() } });
     const rejectEditor = (reason: string, refusal: SceneLoadRefusal) => {
       // Recorded on EVERY refusal, lockout or not: a caller that opted out of
       // the lockout still needs the cause to tell the person.
@@ -1287,9 +1307,13 @@ export const createSceneSlice: StateCreator<
     // contradicted by a load that lands later.
     if (!dispatchCommand) {
       if (opts?.deferUntilEngineAttaches) {
+        const deferredProjectRevision = get().projectRevision;
         deferredSceneLoad = {
           json,
           replay: () => {
+            // A held request belongs to the project that made it, not the
+            // project that happens to be selected when the engine attaches.
+            if (get().projectRevision !== deferredProjectRevision) return;
             replayingDeferredSceneLoad = true;
             try {
               get().loadScene(json, opts);
@@ -1601,7 +1625,7 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
+    set({ projectId: id, projectRevision: get().projectRevision + 1, ...CLOSED_GENERATION_PROJECT, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path

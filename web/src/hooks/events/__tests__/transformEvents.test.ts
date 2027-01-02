@@ -1235,6 +1235,9 @@ describe('handleTransformEvent', () => {
       expect(result).toBe(true);
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         sceneName: 'LoadedScene',
+        generationSceneLoadedRequestId: null,
+        confirmedGenerationProjectRevision: null,
+        confirmedGenerationSceneRequestId: null,
         sceneLoadCount: 5,
         sceneModified: false,
         openSceneModified: false,

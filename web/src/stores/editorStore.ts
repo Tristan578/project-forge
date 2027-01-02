@@ -9,6 +9,8 @@ import { notifyCaptureWorkloadChange, observeCaptureCommand } from '@/lib/perf/c
 import { create } from 'zustand';
 import { trackCommandDispatched } from '@/lib/analytics/events';
 import { addBreadcrumb, captureException } from '@/lib/monitoring/sentry-client';
+import { CLOSED_GENERATION_PROJECT } from '@/lib/scenes/generationProjectConfirmation';
+import { newRequestId } from '@/lib/engine/requestId';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { showError, showInfo } from '@/lib/toast';
 import { dropScriptDrafts, useScriptDraftStore } from './scriptDraftStore';
@@ -416,6 +418,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
   // Wrap dispatcher to emit Vercel analytics + Sentry breadcrumb for every
   // engine command. Tracking is fire-and-forget and never blocks dispatch.
   const tracked: CommandDispatcher = (command, payload) => {
+    const sceneReplacement = SCENE_REPLACING_COMMANDS.has(command) || command === 'import_scene_json';
     if (command === 'load_scene' || command === 'new_scene') {
       // A new scene starts a new user session for rejection notifications.
       _reportedRejections.clear();
@@ -432,9 +435,31 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
       reportCommandRejected(command, tooBig);
       return { success: false, error: tooBig };
     }
+    // Close before dispatch, so a subscriber cannot import against an outgoing
+    // graph while a replacement is being accepted. The engine queues these
+    // commands and echoes the id asynchronously from its actual load event.
+    const before = useEditorStore.getState();
+    const requestId = sceneReplacement && before.projectId !== null ? newRequestId() : null;
+    if (sceneReplacement) useEditorStore.setState(CLOSED_GENERATION_PROJECT);
     let response: CommandResponse | void = undefined;
     try {
-      response = dispatcher(command, withEditorMode(command, payload));
+      const correlated = requestId === null ? payload : { ...(payload as object | null | undefined), requestId };
+      response = dispatcher(command, withEditorMode(command, correlated));
+      if (requestId !== null) {
+        const current = useEditorStore.getState();
+        if (current.projectRevision === before.projectRevision && current.projectId === before.projectId
+            && current.generationEngineAttachRevision === before.generationEngineAttachRevision) {
+          if (isEngineRefusal(response)) {
+            // A clean non-replacing refusal can keep a previously established
+            // confirmation. Never revive an unconfirmed pending request.
+            useEditorStore.setState({ confirmedGenerationProjectRevision: before.confirmedGenerationProjectRevision,
+              confirmedGenerationSceneRequestId: before.confirmedGenerationSceneRequestId });
+          } else if (response?.success !== false) {
+            useEditorStore.setState({ pendingGenerationProjectRevision: before.projectRevision,
+              pendingGenerationSceneRequestId: requestId });
+          }
+        }
+      }
     } finally {
       // Anything but the engine's own refusal may have replaced the scene, and
       // a marker on a scene that may be gone is the false report this must not
@@ -483,10 +508,18 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
   });
   setSpriteDispatcher(tracked);
   setHistoryDispatcher(tracked);
-  setSceneDispatcher(tracked);
+  setSceneDispatcher(tracked, invalidateGenerationProjectConfirmation);
   setAssetDispatcher(tracked);
   setEditModeDispatcher(tracked);
+  useEditorStore.setState(state => ({ generationEngineAttachRevision: state.generationEngineAttachRevision + 1 }));
 }
+
+function invalidateGenerationProjectConfirmation(): void {
+  useEditorStore.setState(state => ({ ...CLOSED_GENERATION_PROJECT, generationEngineAttachRevision: state.generationEngineAttachRevision + 1 }));
+}
+
+// Engine reset is a real detach even when React retains the editor store.
+try { engineModule.setEngineResetListener?.(() => setSceneDispatcher(null)); } catch { /* Partial test mock. */ }
 
 /** Get the raw command dispatcher for direct engine communication. */
 export function getCommandDispatcher(): CommandDispatcher | null {
@@ -521,6 +554,11 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
         // One result per command, in order — callers index into this array.
         results: commands.map(() => ({ success: false, error: tooBig })),
       };
+    }
+    // A batched/raw replacement has no editor-owned correlated receipt. Do
+    // not leave a previously confirmed project open while its graph changes.
+    if (commands.some(({ command }) => SCENE_REPLACING_COMMANDS.has(command) || command === 'import_scene_json')) {
+      useEditorStore.setState(CLOSED_GENERATION_PROJECT);
     }
     let result: BatchResult | undefined;
     try {
