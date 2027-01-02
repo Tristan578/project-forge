@@ -5,6 +5,16 @@ export const GENERATED_BY = 'spawnforge-mcp-docs';
 const safeName = /^[a-z_][a-z0-9_]*$/;
 const safeCategory = /^[a-z0-9_-]+$/;
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const jsonTypes = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object', 'null']);
+const validType = value => Array.isArray(value)
+  ? value.length > 0 && new Set(value).size === value.length && value.every(type => jsonTypes.has(type))
+  : jsonTypes.has(value);
+const validParam = param => record(param)
+  && (param.type === undefined || validType(param.type))
+  && (param.description === undefined || typeof param.description === 'string')
+  && (param.enum === undefined || (Array.isArray(param.enum) && param.enum.length > 0))
+  && (param.type !== undefined || param.enum !== undefined ||
+      (typeof param.description === 'string' && param.description.trim().length > 0));
 
 /** Derive command identity from the full manifest, not from generated files. */
 export function expectedCommandNames(manifest, includeInternal = false) {
@@ -21,10 +31,9 @@ export function expectedCommandNames(manifest, includeInternal = false) {
     if (typeof cmd.category !== 'string' || !safeCategory.test(cmd.category)) {
       throw new Error(`invalid category: ${JSON.stringify(cmd.category)}`);
     }
-    if (!['internal', 'public'].includes(cmd.visibility) || typeof cmd.description !== 'string'
+    if (!['internal', 'public'].includes(cmd.visibility) || typeof cmd.description !== 'string' || cmd.description.trim().length === 0
       || !record(cmd.parameters) || cmd.parameters.type !== 'object' || !record(cmd.parameters.properties)
-      || Object.values(cmd.parameters.properties).some(param => !record(param)
-        || (param.enum !== undefined && !Array.isArray(param.enum)))
+      || Object.values(cmd.parameters.properties).some(param => !validParam(param))
       || (cmd.parameters.required !== undefined &&
         (!Array.isArray(cmd.parameters.required) || cmd.parameters.required.some(name =>
           typeof name !== 'string' || !Object.hasOwn(cmd.parameters.properties, name))))

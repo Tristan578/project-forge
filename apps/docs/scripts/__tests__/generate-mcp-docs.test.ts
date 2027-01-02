@@ -261,7 +261,7 @@ describe('YAML frontmatter injection prevention', () => {
     expect(result.errors[0]).toContain('invalid category');
   });
 
-  it('escapes HTML special chars in param type in table', () => {
+  it('rejects HTML-bearing invalid param type before creating any table', () => {
     const cmdWithHtmlType = {
       ...publicCommand,
       name: 'test_cmd',
@@ -274,11 +274,11 @@ describe('YAML frontmatter injection prevention', () => {
       },
     };
     fs.writeFileSync(manifestPath, makeManifest([cmdWithHtmlType]));
-    generateMcpDocs(manifestPath, outputDir);
-
-    const content = fs.readFileSync(path.join(outputDir, 'test_cmd.mdx'), 'utf-8');
-    expect(content).not.toContain('<script>');
-    expect(content).toContain('&lt;script&gt;');
+    const result = generateMcpDocs(manifestPath, outputDir);
+    expect(result.fatal).toBe(true);
+    expect(result.generatedCount).toBe(0);
+    expect(result.errors[0]).toContain('Invalid command metadata');
+    expect(fs.existsSync(path.join(outputDir, 'test_cmd.mdx'))).toBe(false);
   });
 
   it('escapes HTML in enum values in table', () => {

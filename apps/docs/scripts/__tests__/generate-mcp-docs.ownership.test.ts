@@ -49,6 +49,23 @@ describe('generated command ownership', () => {
     expect(files().map(name => [name, fs.readFileSync(path.join(output,name),'utf-8')])).toEqual(before);
   });
 
+  it.each([
+    { ...cmd('bad', 'public'), parameters: { type: 'object', properties: { arg: {} } } },
+    { ...cmd('bad', 'public'), description: '' },
+    { ...cmd('bad', 'public'), description: '   ' },
+    { ...cmd('bad', 'public'), parameters: { type: 'object', properties: { arg: { type: 'nonsense' } } } },
+    { ...cmd('bad', 'public'), parameters: { type: 'object', properties: { arg: { type: ['string', 'nonsense'] } } } },
+    { ...cmd('bad', 'public'), parameters: { type: 'object', properties: { arg: { type: [] } } } },
+    { ...cmd('bad', 'public'), parameters: { type: 'object', properties: { arg: { type: 'string', description: 3 } } } },
+  ])('refuses invalid rendered metadata without writing or pruning', bad => {
+    write([cmd('old', 'public'), cmd('retired', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const before = files().map(name => [name, fs.readFileSync(path.join(output, name), 'utf8')]);
+    write([cmd('new', 'public'), bad]);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(files().map(name => [name, fs.readFileSync(path.join(output, name), 'utf8')])).toEqual(before);
+  });
+
   it('refuses a hand-authored collision without replacing the page or pruning old generated content', () => {
     write([cmd('retired', 'public')]);
     expect(generateMcpDocs(manifest, output).errors).toEqual([]);
