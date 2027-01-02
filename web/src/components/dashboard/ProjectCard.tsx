@@ -150,7 +150,8 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
 
         {/* Metadata */}
         <div className="mt-2 flex items-center justify-between text-xs text-zinc-400">
-          <span>{project.entityCount} entities</span>
+          {/* 0 also means that the project was saved before the number was (#10702). */}
+          <span>{project.entityCount > 0 && `${project.entityCount} ${project.entityCount === 1 ? 'object' : 'objects'}`}</span>
           <span>{relativeTime}</span>
         </div>
       </div>
