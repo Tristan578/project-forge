@@ -177,6 +177,9 @@ function activeActionsFromInput(
   return actions;
 }
 
+/** Why a completed recording stopped; not persisted in the replay trace. */
+export type InputTraceCompletionReason = 'manual' | 'tick-limit' | 'duration-limit';
+
 /**
  * Records the engine's per-tick named-action input into a bounded `InputTrace`.
  *
@@ -198,14 +201,14 @@ export class InputTraceRecorder {
   /**
    * @param fixtureId Identity of the scene fixture being recorded.
    * @param actionNames Allowed vocabulary copied into the recording.
-   * @param onComplete Called once when an active recording stops successfully.
+   * @param onComplete Called once when an active recording stops successfully, with its completion reason.
    * @param onError Called once when an active recording fails validation on stop.
    * Manual stop still throws; automatic stops deliver the error here.
    */
   constructor(
     fixtureId: string,
     actionNames: string[],
-    private readonly onComplete?: (trace: InputTrace) => void,
+    private readonly onComplete?: (trace: InputTrace, reason: InputTraceCompletionReason) => void,
     private readonly onError?: (error: InputTraceValidationError) => void,
   ) {
     this.fixtureId = fixtureId;
@@ -229,11 +232,12 @@ export class InputTraceRecorder {
     const elapsedMs = Math.max(0, snapshot.elapsedMs - this.startElapsedMs);
     // Enforce BOTH caps at capture time. Reaching either stops recording so a
     // long or runaway play session can never grow the trace past the bound.
-    if (
-      this.tickCounter >= MAX_TRACE_TICKS ||
-      elapsedMs > MAX_TRACE_DURATION_MS
-    ) {
-      this.stopAutomatically();
+    if (this.tickCounter >= MAX_TRACE_TICKS) {
+      this.stopAutomatically('tick-limit');
+      return;
+    }
+    if (elapsedMs > MAX_TRACE_DURATION_MS) {
+      this.stopAutomatically('duration-limit');
       return;
     }
     const tick = this.tickCounter;
@@ -241,14 +245,14 @@ export class InputTraceRecorder {
     this.lastElapsedMs = Math.min(elapsedMs, MAX_TRACE_DURATION_MS);
     const actions = activeActionsFromInput(snapshot);
     this.frames.push({ tick, actions });
-    if (this.tickCounter === MAX_TRACE_TICKS) this.stopAutomatically();
+    if (this.tickCounter === MAX_TRACE_TICKS) this.stopAutomatically('tick-limit');
   }
 
-  private stopAutomatically(): void {
+  private stopAutomatically(reason: Exclude<InputTraceCompletionReason, 'manual'>): void {
     try {
-      this.stop();
+      this.finish(reason);
     } catch (error) {
-      // stop() has already unsubscribed and notified the owner. Without an
+      // finish() has already unsubscribed and notified the owner. Without an
       // error callback, retain the tick bus's reporting of unhandled failures.
       if (!(error instanceof InputTraceValidationError) || !this.onError) throw error;
     }
@@ -273,6 +277,10 @@ export class InputTraceRecorder {
    * @throws InputTraceValidationError when captured input violates the schema.
    */
   stop(): InputTrace {
+    return this.finish('manual');
+  }
+
+  private finish(reason: InputTraceCompletionReason): InputTrace {
     const wasRecording = this.unsubscribe !== null;
     if (this.unsubscribe) {
       this.unsubscribe();
@@ -291,7 +299,7 @@ export class InputTraceRecorder {
       if (wasRecording && error instanceof InputTraceValidationError) this.onError?.(error);
       throw error;
     }
-    if (wasRecording) this.onComplete?.(trace);
+    if (wasRecording) this.onComplete?.(trace, reason);
     return trace;
   }
 

@@ -192,7 +192,11 @@ describe('InputTraceRecorder', () => {
 
   it('delivers the completed trace exactly once when the tick cap is reached', () => {
     const completed: InputTrace[] = [];
-    const recorder = new InputTraceRecorder('fx', [], (trace) => completed.push(trace));
+    const reasons: unknown[] = [];
+    const recorder = new InputTraceRecorder('fx', [], (trace, reason) => {
+      completed.push(trace);
+      reasons.push(reason);
+    });
     recorder.start();
     for (let tick = 1; tick <= MAX_TRACE_TICKS; tick++) {
       publishPlayTick({ entities: {}, inputState: { pressed: {}, axes: {} }, elapsedMs: tick * 16 });
@@ -200,8 +204,46 @@ describe('InputTraceRecorder', () => {
     expect(recorder.isRecording()).toBe(false);
     expect(completed).toHaveLength(1);
     expect(completed[0].frames).toHaveLength(MAX_TRACE_TICKS);
+    expect(completed[0].durationMs).toBe(MAX_TRACE_TICKS * 16);
+    expect(reasons).toEqual(['tick-limit']);
+    publishPlayTick({ entities: {}, inputState: { pressed: {}, axes: {} }, elapsedMs: (MAX_TRACE_TICKS + 1) * 16 });
     recorder.stop();
     expect(completed).toHaveLength(1);
+    expect(reasons).toEqual(['tick-limit']);
+  });
+
+  it('reports the elapsed limit, excluding the first over-limit tick and any later input', () => {
+    const completed: InputTrace[] = [];
+    const reasons: unknown[] = [];
+    const recorder = new InputTraceRecorder('fx', ['move_right'], (trace, reason) => {
+      completed.push(trace);
+      reasons.push(reason);
+    });
+    recorder.start();
+    publishPlayTick({ entities: {}, inputState: { pressed: {}, axes: {} }, elapsedMs: 28000 });
+    publishPlayTick({ entities: {}, inputState: { pressed: { move_right: true }, axes: {} }, elapsedMs: MAX_TRACE_DURATION_MS + 1 });
+    publishPlayTick({ entities: {}, inputState: { pressed: { move_right: true }, axes: {} }, elapsedMs: MAX_TRACE_DURATION_MS + 2 });
+    expect(recorder.isRecording()).toBe(false);
+    expect(completed).toHaveLength(1);
+    expect(completed[0].durationMs).toBe(28000);
+    expect(completed[0].frames).toEqual([{ tick: 0, actions: {} }]);
+    expect(reasons).toEqual(['duration-limit']);
+    expect(recorder.stop()).toEqual(completed[0]);
+    expect(reasons).toEqual(['duration-limit']);
+  });
+
+  it('distinguishes manual completion from cancellation and resets completion for a fresh recording', () => {
+    const reasons: unknown[] = [];
+    const recorder = new InputTraceRecorder('fx', [], (_trace, reason) => reasons.push(reason));
+    recorder.start();
+    publishPlayTick({ entities: {}, inputState: { pressed: {}, axes: {} }, elapsedMs: 16 });
+    recorder.cancel();
+    publishPlayTick({ entities: {}, inputState: { pressed: {}, axes: {} }, elapsedMs: 32000 });
+    expect(reasons).toEqual([]);
+    recorder.start();
+    publishPlayTick({ entities: {}, inputState: { pressed: {}, axes: {} }, elapsedMs: 32016 });
+    expect(recorder.stop().durationMs).toBe(16);
+    expect(reasons).toEqual(['manual']);
   });
 
   it.each(['tick', 'duration'] as const)(

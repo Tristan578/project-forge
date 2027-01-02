@@ -25,7 +25,7 @@ import {
   type SceneContext,
 } from '@/lib/ai/gameplayBot';
 import { useEditorStore } from '@/stores/editorStore';
-import { InputTraceRecorder, InputTraceValidationError, type InputTrace } from '@/lib/playtest/inputTrace';
+import { InputTraceRecorder, InputTraceValidationError, MAX_TRACE_DURATION_MS, MAX_TRACE_TICKS, type InputTrace, type InputTraceCompletionReason } from '@/lib/playtest/inputTrace';
 import {
   collectibleEntityIdsFrom,
   getActiveReplaySession,
@@ -262,6 +262,11 @@ function RuntimeReplaySection({ botRunning }: { botRunning: boolean }) {
   const traceRef = useRef<InputTrace | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [hasTrace, setHasTrace] = useState(false);
+  /** The automatically completed recording and the bound that ended it. */
+  const [limitedTrace, setLimitedTrace] = useState<{
+    trace: InputTrace;
+    reason: Exclude<InputTraceCompletionReason, 'manual'>;
+  } | null>(null);
   const [isReplaying, setIsReplaying] = useState(false);
   const [outcome, setOutcome] = useState<ReplayOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -285,6 +290,7 @@ function RuntimeReplaySection({ botRunning }: { botRunning: boolean }) {
     recorderRef.current = null;
     traceRef.current = null;
     setHasTrace(false);
+    setLimitedTrace(null);
     setIsRecording(false);
     console.error('Input recording failed:', cause);
     setError('Recording could not be saved. Check your input bindings, then select Record to try again.');
@@ -305,9 +311,10 @@ function RuntimeReplaySection({ botRunning }: { botRunning: boolean }) {
       const recorder = new InputTraceRecorder(
         sceneName || 'current-scene',
         actionNames,
-        (trace) => {
+        (trace, reason) => {
           traceRef.current = trace;
           recorderRef.current = null;
+          setLimitedTrace(reason === 'manual' ? null : { trace, reason });
           setHasTrace(true);
           setIsRecording(false);
         },
@@ -317,6 +324,7 @@ function RuntimeReplaySection({ botRunning }: { botRunning: boolean }) {
       recorderRef.current = recorder;
       traceRef.current = null;
       setHasTrace(false);
+      setLimitedTrace(null);
       setIsRecording(true);
       setOutcome(null);
     } catch (e) {
@@ -421,7 +429,9 @@ function RuntimeReplaySection({ botRunning }: { botRunning: boolean }) {
       <p className="text-xs text-zinc-400 mb-2">
         Record your inputs while playing, then replay them through the real engine
         to verify the game responds. This is a runtime check, not the heuristic
-        rating above.
+        rating above. A recording ends by itself after {MAX_TRACE_TICKS} ticks
+        (about two seconds at 60 frames a second) or when a tick exceeds
+        {' '}{MAX_TRACE_DURATION_MS / 1000} seconds since recording started, whichever comes first.
       </p>
       {!isPlaying && (
         <div className="text-xs text-zinc-400 italic mb-2">
@@ -457,6 +467,14 @@ function RuntimeReplaySection({ botRunning }: { botRunning: boolean }) {
           {isReplaying ? <Loader2 size={14} className="animate-spin" /> : <Repeat size={14} />}
           Replay
         </button>
+      </div>
+
+      <div role="status" className="mt-2 text-xs text-[var(--sf-text-secondary)] empty:mt-0">
+        {limitedTrace && `Recording ended at the ${limitedTrace.reason === 'tick-limit'
+          ? `${MAX_TRACE_TICKS}-tick`
+          : `${MAX_TRACE_DURATION_MS / 1000}-second elapsed`} limit. `
+          + `Recorded ${limitedTrace.trace.frames.length} ticks (${(limitedTrace.trace.durationMs / 1000).toFixed(3)} seconds). `
+          + 'Input after the recorded portion is not included.'}
       </div>
 
       {isReplaying && progress && (
