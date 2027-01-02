@@ -1485,6 +1485,14 @@ describe('sceneSlice', () => {
       expect(mockDispatch).toHaveBeenCalledWith('array_entity', { entityId: 'ent-1', count: 5, spacing: [2, 0, 0] });
     });
 
+    // #10762
+    it('says that nothing was sent when there is no engine', () => {
+      const { extrudeShape, latheShape, arrayEntity } = store.getState();
+      setSceneDispatcher(null);
+      const notReady = { success: false, error: 'The engine is not ready yet.' };
+      expect([extrudeShape('circle', {}), latheShape([], {}), arrayEntity('ent-1', {})]).toEqual([notReady, notReady, notReady]);
+    });
+
     it('should dispatch combine_meshes', () => {
       store.getState().combineMeshes(['a', 'b', 'c'], true, 'Combined');
       expect(mockDispatch).toHaveBeenCalledWith('combine_meshes', {

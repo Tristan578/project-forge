@@ -176,9 +176,9 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     csgUnion: meshOperationThatWorks(),
     csgSubtract: meshOperationThatWorks(),
     csgIntersect: meshOperationThatWorks(),
-    extrudeShape: vi.fn(),
-    latheShape: vi.fn(),
-    arrayEntity: vi.fn(),
+    extrudeShape: vi.fn(() => ({ success: true })),
+    latheShape: vi.fn(() => ({ success: true })),
+    arrayEntity: vi.fn(() => ({ success: true })),
     combineMeshes: meshOperationThatWorks(),
 
     // Particle
