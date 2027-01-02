@@ -152,6 +152,9 @@ function SliderRow({
 
 export function SmartCameraPanel() {
   const primaryId = useEditorStore((s) => s.primaryId);
+  const describedId = useEditorStore((s) => s.describedId);
+  const primaryTransform = useEditorStore((s) => s.primaryTransform);
+  const selectionReady = primaryId !== null && primaryId === describedId && primaryTransform !== null;
   const setGameCamera = useEditorStore((s) => s.setGameCamera);
   const setActiveGameCamera = useEditorStore((s) => s.setActiveGameCamera);
   const sceneGraph = useEditorStore((s) => s.sceneGraph);
@@ -199,12 +202,18 @@ export function SmartCameraPanel() {
   }, []);
 
   const handleApply = useCallback(() => {
-    if (!primaryId || !activePreset) return;
+    if (!primaryId || !activePreset || !selectionReady) return;
+    const state = useEditorStore.getState();
+    // Match the Inspector's description boundary and recheck it at the
+    // mutation. A pending selection must not be treated as a new camera.
+    if (state.primaryId !== primaryId || state.describedId !== primaryId || !state.primaryTransform) return;
     // A preset names no target, and setting a camera replaces all of it.
-    const targetEntity = useEditorStore.getState().allGameCameras[primaryId]?.targetEntity ?? null;
+    // A non-own record cannot describe this camera.
+    const camera = Object.hasOwn(state.allGameCameras, primaryId) ? state.allGameCameras[primaryId] : null;
+    const targetEntity = camera?.targetEntity ?? null;
     setGameCamera(primaryId, { ...presetToGameCameraData(activePreset), targetEntity });
     setActiveGameCamera(primaryId);
-  }, [primaryId, activePreset, setGameCamera, setActiveGameCamera]);
+  }, [primaryId, activePreset, selectionReady, setGameCamera, setActiveGameCamera]);
 
   const handleAutoDetect = useCallback(() => {
     const ctx = buildSceneContext();
@@ -368,7 +377,7 @@ export function SmartCameraPanel() {
       <div className="border-t border-zinc-800 p-3">
         <button
           onClick={handleApply}
-          disabled={!primaryId || !activePreset}
+          disabled={!selectionReady || !activePreset}
           className="w-full rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus:ring-2 focus:ring-blue-500"
           aria-label="Apply camera preset to selected entity"
         >
@@ -377,6 +386,11 @@ export function SmartCameraPanel() {
         {!primaryId && (
           <p className="mt-1 text-center text-[10px] text-zinc-400">
             Select an entity to apply a camera preset
+          </p>
+        )}
+        {primaryId && !selectionReady && (
+          <p role="status" className="mt-1 text-center text-xs text-[var(--sf-text-secondary)]">
+            Waiting for engine data for the selected entity.
           </p>
         )}
       </div>

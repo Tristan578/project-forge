@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { OnboardingWizard, templateDimension } from '../OnboardingWizard';
@@ -8,6 +10,8 @@ import { useUserStore } from '@/stores/userStore';
 import { trackEvent, AnalyticsEvent } from '@/lib/analytics/posthog';
 import { TEMPLATE_REGISTRY } from '@/data/templates';
 import type { TemplateLoadResult } from '@/stores/slices/sceneSlice';
+import { hasAdequateContrast } from '@/lib/ai/accessibilityGenerator';
+import { THEME_DEFINITIONS } from '../../../../../packages/ui/src/tokens/themes';
 
 // ---- Mock stores ----
 
@@ -468,5 +472,67 @@ describe('OnboardingWizard', () => {
     fireEvent.click(screen.getByLabelText('Dismiss and start with blank canvas'));
     expect(mockCompleteOnboarding).not.toHaveBeenCalled();
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  // ---- Colours (#10260) ----
+
+  it('takes every colour from a theme token', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/components/onboarding/OnboardingWizard.tsx'), 'utf8');
+    expect(source.match(/(zinc|slate|gray|neutral|red|amber|blue|green|purple|orange)-[0-9]|-(white|black)\b/g)).toBeNull();
+    expect(source).toContain('text-[var(--sf-text)]');
+  });
+
+  describe.each(Object.entries(THEME_DEFINITIONS))('in the %s theme', (_theme, tokens) => {
+    /** The nearest colour that `prefix` sets on the element or above it, as red, green and blue. */
+    function colourOf(element: Element, prefix: 'text' | 'bg'): [number, number, number] {
+      const token = element.closest(`[class*="${prefix}-[var("]`)?.getAttribute('class')
+        ?.split(' ').find((name) => name.startsWith(`${prefix}-[var(`))?.slice(prefix.length + 6, -2);
+      const hex = tokens[token as keyof typeof tokens];
+      return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as [number, number, number];
+    }
+
+    it.each([
+      ['paid plan', () => {}],
+      ['plan not known yet', () => setUser({ profileLoaded: false })],
+      ['locked AI card', () => setUser({ tier: 'starter', profileLoaded: true })],
+      ['templates', () => {}, () => fireEvent.click(screen.getByTestId('path-card-template'))],
+    ])('all text is readable: %s', (_state, before, after?: () => void) => {
+      before();
+      render(<OnboardingWizard onComplete={onComplete} />);
+      after?.();
+      const texts = [...screen.getByRole('dialog').querySelectorAll('*')]
+        .filter((el) => [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()));
+      expect(texts.length).toBeGreaterThan(8);
+      for (const el of texts) {
+        // A dimmed card dims its text too. A disabled button is exempt.
+        expect(el.closest('[class~="opacity-60"]'), el.textContent ?? '').toBeNull();
+        expect(hasAdequateContrast(colourOf(el, 'text'), colourOf(el, 'bg')), `${el.textContent}: ${el.className}`).toBe(true);
+      }
+    });
+
+    it('keeps the loading information readable while actual template selection is disabled', async () => {
+      let settle!: (result: TemplateLoadResult) => void;
+      loadTemplate.mockReturnValueOnce(new Promise<TemplateLoadResult>((resolve) => { settle = resolve; }));
+      render(<OnboardingWizard onComplete={onComplete} />);
+      fireEvent.click(screen.getByTestId('path-card-template'));
+      const card = screen.getByTestId('template-card-platformer') as HTMLButtonElement;
+      fireEvent.click(card);
+      try {
+        const loading = screen.getByText('Loading...');
+        expect(card.disabled).toBe(true);
+        expect(screen.getByTestId('template-card-runner')).toHaveProperty('disabled', true);
+        expect(onComplete).not.toHaveBeenCalled();
+        // Actual disabled card's class controls the entire composited layer,
+        // not just its visual lockout. The visible loading text is information.
+        const dim = card.className.match(/(?:^|\s)disabled:opacity-(\d+)(?:\s|$)/);
+        const opacity = dim ? Number(dim[1]) / 100 : 1;
+        const underlay = colourOf(card.parentElement!, 'bg');
+        const composite = (rgb: [number, number, number]) => rgb.map((v, i) => v * opacity + underlay[i] * (1 - opacity)) as [number, number, number];
+        expect(hasAdequateContrast(composite(colourOf(loading, 'text')), composite(colourOf(loading, 'bg'))), 'Loading status contrast on disabled card').toBe(true);
+        expect(dim).toBeNull();
+      } finally {
+        await act(async () => { settle({ success: false, error: 'Test finished' }); });
+      }
+    });
   });
 });

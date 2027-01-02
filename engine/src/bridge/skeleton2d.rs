@@ -19,7 +19,7 @@ use crate::core::{
 };
 use crate::bridge::events;
 #[cfg(not(feature = "runtime"))]
-use crate::bridge::{Selection, SelectionChangedEvent};
+use crate::bridge::{Selection, SelectionReported};
 use std::collections::HashMap;
 
 /// Tracks the Mesh and ColorMaterial handles most recently created for a skinned-mesh entity.
@@ -1112,7 +1112,7 @@ pub(super) fn emit_skeleton2d_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &SkeletonData2d, Option<&SkeletonEnabled2d>), Changed<SkeletonData2d>>,
     selection_query: Query<(&EntityId, Option<&SkeletonData2d>, Option<&SkeletonEnabled2d>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

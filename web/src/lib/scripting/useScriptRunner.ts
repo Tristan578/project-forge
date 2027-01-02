@@ -60,6 +60,15 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     return () => setDialogueReporter(null);
   }, [addScriptLog]);
 
+  // A scene that is opened during Play ends the game, whoever opens it (#10642). The engine
+  // applies the scene first and then the Stop, so the new scene is what Stop leaves. The old
+  // scripts end here, not at the engine's answer: until then they could reach the new scene.
+  useEffect(() => useEditorStore.subscribe((state, before) => {
+    if (state.openedSceneCount === before.openedSceneCount || state.engineMode === 'edit') return;
+    endPlaySession();
+    state.stop();
+  }), [endPlaySession]);
+
   // Fetch the code of the worker now, not at Play: ~150 KB must not be what the
   // first Play waits for. A failure here is retried (and reported) when Play
   // actually starts.

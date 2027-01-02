@@ -2,4 +2,4 @@
 "web": patch
 ---
 
-A camera that follows an object still follows it after you apply a preset in the Smart Camera panel. The preset used to clear the target, and the camera then stood still in Play.
+Applying a Smart Camera preset preserves the confirmed selected camera’s existing follow target, including no target. Applying waits for the selected object’s engine description so a pending selection cannot lose its target.

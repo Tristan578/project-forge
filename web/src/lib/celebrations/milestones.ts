@@ -14,12 +14,15 @@ export type MilestoneId =
   | 'ENTITY_COUNT_50'
   | 'ENTITY_COUNT_100';
 
+/** Recorded, and nothing is shown: the person sees it happen, and a note would lie over it (#10811). */
+export type QuietMilestoneId = 'FIRST_AI_GENERATION';
+
 export interface CelebrationData {
   title: string;
   message: string;
 }
 
-const MILESTONE_DATA: Record<MilestoneId, CelebrationData> = {
+const MILESTONE_DATA: Record<Exclude<MilestoneId, QuietMilestoneId>, CelebrationData> = {
   FIRST_SCENE: {
     title: 'First scene saved!',
     message: "Your scene is saved and ready. You're building something real.",
@@ -28,16 +31,12 @@ const MILESTONE_DATA: Record<MilestoneId, CelebrationData> = {
     title: 'Game published!',
     message: "Your game is live and shareable. You're officially a game developer.",
   },
-  FIRST_AI_GENERATION: {
-    title: 'First AI generation!',
-    message: "You collaborated with AI to build something. This is the future of game creation.",
-  },
   ENTITY_COUNT_50: {
-    title: '50 entities!',
+    title: '50 objects!',
     message: "Your scene is growing. Keep building — the best games have layers.",
   },
   ENTITY_COUNT_100: {
-    title: '100 entities!',
+    title: '100 objects!',
     message: "A hundred objects in your world. That is a real game taking shape.",
   },
 };
@@ -59,9 +58,9 @@ export function getCelebratedMilestones(): Set<MilestoneId> {
 }
 
 /**
- * Marks a milestone as having been celebrated so it never fires again.
+ * Marks a milestone as reached, so that it never fires again.
  */
-function markCelebrated(milestone: MilestoneId): void {
+export function recordMilestone(milestone: MilestoneId): void {
   try {
     const existing = getCelebratedMilestones();
     existing.add(milestone);
@@ -84,9 +83,9 @@ export function hasCelebrated(milestone: MilestoneId): boolean {
  * If this is the first time the milestone is reached, marks it as celebrated
  * and returns the associated CelebrationData. Returns null if already shown.
  */
-export function checkMilestone(milestone: MilestoneId): CelebrationData | null {
+export function checkMilestone(milestone: Exclude<MilestoneId, QuietMilestoneId>): CelebrationData | null {
   if (hasCelebrated(milestone)) return null;
-  markCelebrated(milestone);
+  recordMilestone(milestone);
   return MILESTONE_DATA[milestone];
 }
 
