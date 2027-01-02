@@ -176,6 +176,33 @@ test.describe('Auth journey @auth', () => {
       await openConfirmation();
       await page.keyboard.press('Enter'); await expect(confirmation).not.toBeVisible();
       await closed();
+      // The keyboard prerequisite already verifies focus and clipping. Now
+      // independently hold the actual regional scroll position through the
+      // pointer menu and confirmation, and restore genuine scrolling afterward.
+      const frame = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+      const wheelOver = async (button: typeof trigger) => {
+        await button.hover();
+        await expect.poll(scrollTop).toBe(before);
+        await page.mouse.wheel(0, 400);
+        await frame();
+        expect(await scrollTop()).toBe(before);
+        expect(await main.evaluate(el => getComputedStyle(el).overflowY)).toBe('hidden');
+      };
+      await trigger.click();
+      await expect(open).toBeFocused();
+      await wheelOver(remove);
+      await remove.click();
+      await expect(confirmation).toBeVisible();
+      await expect(cancel).toBeFocused();
+      await wheelOver(cancel);
+      await cancel.click();
+      await expect(confirmation).not.toBeVisible();
+      await closed();
+      expect(await main.evaluate(el => getComputedStyle(el).overflowY)).toBe('auto');
+      await trigger.hover();
+      expect(await scrollTop()).toBe(before);
+      await page.mouse.wheel(0, 400);
+      await expect.poll(scrollTop).toBeGreaterThan(before);
       expect(mutations).toBe(0);
       expect(acceptedDeletes).toBe(0);
 

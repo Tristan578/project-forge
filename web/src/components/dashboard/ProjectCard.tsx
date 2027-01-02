@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useMemo, useLayoutEffect, useRef, useId } from 'react';
+import { useState, useMemo, useLayoutEffect, useRef, useId, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Dialog } from '@spawnforge/ui';
+import { Dialog, useScrollLock } from '@spawnforge/ui';
 import { MoreVertical, FolderOpen, Edit, Trash2 } from 'lucide-react';
+import { useDashboardScrollLock } from './useDashboardScrollLock';
 
 interface ProjectCardProps {
   project: {
@@ -16,9 +17,10 @@ interface ProjectCardProps {
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
   onRename: (id: string, newName: string) => void;
+  scrollRegion?: RefObject<HTMLElement | null>;
 }
 
-export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCardProps) {
+export function ProjectCard({ project, onOpen, onDelete, onRename, scrollRegion }: ProjectCardProps) {
   const [showMenu, setShowMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(project.name);
@@ -27,6 +29,9 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const projectNameId = useId();
+  // Hold one owner across a menu-to-confirmation transition.
+  useScrollLock(showMenu || showConfirm);
+  useDashboardScrollLock(showMenu || showConfirm, scrollRegion);
 
   // Render outside the card/scrollport, then fit the real menu within
   // the visible dashboard. A fixed menu inside an overflow-hidden card would
