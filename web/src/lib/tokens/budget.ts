@@ -11,6 +11,8 @@
  * Spec: specs/2026-04-12-e1-pipeline-integration.md (Deliverable 3)
  */
 
+import { and, eq, sql } from 'drizzle-orm';
+import { tokenUsage } from '../db/schema';
 import { deductTokens, getTokenBalance } from './service';
 import type { TokenBalance } from './service';
 
@@ -111,15 +113,14 @@ export async function releaseUnusedBudget(
     return { refunded: 0, remaining };
   }
 
-  const { getNeonSql, queryWithResilience } = await import('../db/client');
-  const neonSql = getNeonSql();
+  const { getDb, queryWithResilience } = await import('../db/client');
   const releaseId = crypto.randomUUID();
   const used = Math.max(0, actualUsed);
 
   // The guarded row UPDATE serializes competing releases and establishes the
   // compatibility contract for any later reservation-debit feature.
-  const rows = await queryWithResilience(() =>
-    neonSql`
+  const result = await queryWithResilience(() =>
+    getDb().execute<{ refunded: number }>(sql`
       WITH closed AS (
         UPDATE token_usage
         SET metadata = COALESCE(metadata, '{}'::jsonb) ||
@@ -129,14 +130,23 @@ export async function releaseUnusedBudget(
           AND operation = 'pipeline_reserve'
           AND NOT COALESCE(metadata, '{}'::jsonb) ? 'released'
         RETURNING id AS reservation_id, tokens, source, metadata
-      ), amounts AS (
+      ), raw_amounts AS (
         SELECT reservation_id, source, GREATEST(tokens - ${used}::integer, 0) AS amount,
-          CASE WHEN source = 'monthly' THEN GREATEST(tokens - ${used}::integer, 0)
+          CASE WHEN source = 'monthly' THEN GREATEST(tokens - ${used}::integer, 0)::double precision
             WHEN source = 'mixed' AND tokens > 0 AND metadata ? '_split' THEN
-              ROUND((metadata #>> '{_split,monthly}')::numeric *
-                GREATEST(tokens - ${used}::integer, 0) / tokens)::integer
-            ELSE 0 END AS monthly
+              (metadata #>> '{_split,monthly}')::double precision *
+                (GREATEST(tokens - ${used}::integer, 0)::double precision / tokens::double precision)
+            ELSE 0::double precision END AS monthly_raw
         FROM closed
+      ), amounts AS (
+        -- Match legacy Math.round(monthly * (amount / tokens)) precisely:
+        -- ratio first in floating point, then nearest integer with half up.
+        -- ROUND(float8) ties-to-even, and floor(x+0.5) can round a value
+        -- immediately below a half boundary up during addition.
+        SELECT reservation_id, source, amount,
+          (FLOOR(monthly_raw) + CASE WHEN monthly_raw - FLOOR(monthly_raw) >= 0.5
+            THEN 1 ELSE 0 END)::integer AS monthly
+        FROM raw_amounts
       ), ins AS (
         INSERT INTO token_usage (user_id, operation, tokens, source, metadata)
         SELECT ${userId}::uuid, 'partial_refund', -amount, source,
@@ -159,19 +169,23 @@ export async function releaseUnusedBudget(
         RETURNING amounts.amount
       )
       SELECT COALESCE((SELECT amount FROM credited), 0) AS refunded
-    `
+    `)
   );
-  let refunded = Number((rows[0] as { refunded?: number } | undefined)?.refunded ?? 0);
+  let refunded = Number(result.rows[0]?.refunded ?? 0);
   if (!refunded) {
     // A resilience retry after a committed response loss sees no open row.
     // Only this invocation's actual refund, not another caller's, is returned.
-    const prior = await queryWithResilience(() => neonSql`
-      SELECT -tokens AS refunded FROM token_usage
-      WHERE user_id = ${userId}::uuid AND operation = 'partial_refund'
-        AND metadata->>'refundedUsageId' = ${reservationId}::uuid::text
-        AND metadata->>'releaseId' = ${releaseId}::text
-    `);
-    refunded = Number((prior[0] as { refunded?: number } | undefined)?.refunded ?? 0);
+    const prior = await queryWithResilience(() => getDb()
+      .select({ refunded: sql<number>`-${tokenUsage.tokens}` })
+      .from(tokenUsage)
+      .where(and(
+        eq(tokenUsage.userId, userId),
+        eq(tokenUsage.operation, 'partial_refund'),
+        sql`${tokenUsage.metadata}->>'refundedUsageId' = ${reservationId}::uuid::text`,
+        sql`${tokenUsage.metadata}->>'releaseId' = ${releaseId}::text`,
+      ))
+      .limit(1));
+    refunded = Number(prior[0]?.refunded ?? 0);
   }
   const remaining = await getTokenBalance(userId);
   return { refunded, remaining };

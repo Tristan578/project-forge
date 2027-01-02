@@ -31,6 +31,13 @@ async function reserve(userId: string, tokens = 30) {
   if (!result.success) throw new Error('reservation failed');
   return result.reservationId;
 }
+// The legacy case tests must not depend on a random UUID containing a–f.
+async function casefulReservation(userId: string) {
+  const previous = await reserve(userId);
+  const canonical = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  await harness().neonSql`UPDATE token_usage SET id = ${canonical}::uuid WHERE id = ${previous}::uuid`;
+  return canonical;
+}
 async function pools(userId: string) {
   const row = (await getUserRow(harness().neonSql, userId))!;
   return { monthlyUsed: Number(row.monthly_tokens_used), addon: Number(row.addon_tokens) };
@@ -93,6 +100,27 @@ describe('reservation compatibility settlement', () => {
     expect(await ledger(addon)).toBe(15);
   });
 
+  it.each([
+    { total: 66, monthly: 55, unused: 9, monthlyRefund: 7 },
+    { total: 22, monthly: 11, unused: 15, monthlyRefund: 7 },
+    { total: 98, monthly: 49, unused: 1, monthlyRefund: 0 },
+    { total: 8, monthly: 4, unused: 1, monthlyRefund: 1 },
+    { total: 28, monthly: 21, unused: 18, monthlyRefund: 14 },
+  ])('matches legacy ratio-first pool rounding: $monthly/$total, refund $unused', async ({ total, monthly, unused, monthlyRefund }) => {
+    const current = await user({ monthlyTokens: monthly, addonTokens: 100 });
+    const legacy = await user({ monthlyTokens: monthly, addonTokens: 100 });
+    const currentReservation = await reserve(current, total);
+    const legacyReservation = await reserve(legacy, total);
+    expect(Math.round(monthly * (unused / total))).toBe(monthlyRefund);
+    await refundTokenAmount(legacy, unused, 'pipeline_unused_budget', legacyReservation);
+    expect((await releaseUnusedBudget(current, currentReservation, total - unused)).refunded).toBe(unused);
+    const expected = { monthlyUsed: monthly - monthlyRefund, addon: 100 - (total - monthly) + unused - monthlyRefund };
+    expect(await pools(legacy)).toEqual(expected);
+    expect(await pools(current)).toEqual(expected);
+    expect(await ledger(current)).toBe(total - unused);
+    expect(await ledger(legacy)).toBe(total - unused);
+  });
+
   it('does not take credit for a refund previously committed by legacy code', async () => {
     const id = await user(); const reservation = await reserve(id);
     await refundTokenAmount(id, 30, 'pipeline_unused_budget', reservation);
@@ -102,7 +130,7 @@ describe('reservation compatibility settlement', () => {
   });
 
   it.each([false, true])('does not re-credit a legacy refund when the caller changes UUID letter case (legacy uppercase=%s)', async legacyUpper => {
-    const id = await user(); const reservation = await reserve(id);
+    const id = await user(); const reservation = await casefulReservation(id);
     const upper = reservation.toUpperCase();
     expect(upper).not.toBe(reservation);
     await refundTokenAmount(id, 30, 'pipeline_unused_budget', legacyUpper ? upper : reservation);
@@ -116,7 +144,7 @@ describe('reservation compatibility settlement', () => {
   });
 
   it('writes a canonical reservation identity and recovers lost response for an uppercase caller', async () => {
-    const id = await user(); const reservation = await reserve(id);
+    const id = await user(); const reservation = await casefulReservation(id);
     lost.current = true;
     const result = await releaseUnusedBudget(id, reservation.toUpperCase(), 0);
     lost.current = false;
