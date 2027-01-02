@@ -4366,7 +4366,7 @@
           },
           "innerRadius": {
             "type": "number",
-            "description": "Inner radius for star shape. Default: 0.25"
+            "description": "Inner radius for star shape. Default: half of radius"
           },
           "starPoints": {
             "type": "integer",

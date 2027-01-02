@@ -53,9 +53,9 @@ pub struct ExtrudeRequest {
     pub radius: f32,
     pub length: f32,
     pub segments: u32,
-    pub inner_radius: Option<f32>,
-    pub star_points: Option<u32>,
-    pub size: Option<f32>,
+    pub inner_radius: f32,
+    pub star_points: u32,
+    pub size: f32,
     pub name: Option<String>,
     pub position: Option<bevy::math::Vec3>,
 }
@@ -72,14 +72,14 @@ pub struct LatheRequest {
 pub struct ArrayRequest {
     pub entity_id: String,
     pub pattern: String,
-    pub count_x: Option<u32>,
-    pub count_y: Option<u32>,
-    pub count_z: Option<u32>,
-    pub spacing_x: Option<f32>,
-    pub spacing_y: Option<f32>,
-    pub spacing_z: Option<f32>,
-    pub circle_count: Option<u32>,
-    pub circle_radius: Option<f32>,
+    pub count_x: u32,
+    pub count_y: u32,
+    pub count_z: u32,
+    pub spacing_x: f32,
+    pub spacing_y: f32,
+    pub spacing_z: f32,
+    pub circle_count: u32,
+    pub circle_radius: f32,
 }
 
 #[derive(Debug, Clone)]
