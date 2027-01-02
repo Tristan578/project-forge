@@ -10,7 +10,7 @@
 import { create, type StateCreator } from 'zustand';
 import { validateBrief, type BriefIssue, type GameBrief } from './briefSchema';
 import {
-  addItem, closeDecision, emptyBrief, moveItem, removeItem, setConstraint, staleEdit, updateItem, withItemIds,
+  addItem, closeDecision, emptyBrief, moveItem, preservePatchedDecisionTargets, removeItem, setConstraint, staleEdit, updateItem, withItemIds,
   type BriefEditIssue, type BriefFields, type BriefList, type BriefOpResult,
 } from './briefOps';
 
@@ -30,7 +30,7 @@ export interface BriefSlice {
   /** Starts a brief: an empty one, or one from a design. */
   createBrief: (design?: unknown) => BriefEditResult;
   replaceBrief: (next: unknown) => BriefEditResult;
-  deleteBrief: () => void;
+  deleteBrief: () => BriefEditResult;
   setFields: (fields: BriefFields) => BriefEditResult;
   setFeel: (feel: Partial<GameBrief['feelDirective']>) => BriefEditResult;
   addItem: (list: BriefList, item: object) => BriefEditResult;
@@ -41,8 +41,8 @@ export interface BriefSlice {
   resolveDecision: (id: string, option: string) => BriefEditResult;
   dismissDecision: (id: string) => BriefEditResult;
 
-  undo: () => void;
-  redo: () => void;
+  undo: () => BriefEditResult;
+  redo: () => BriefEditResult;
   canUndo: () => boolean;
   canRedo: () => boolean;
 }
@@ -73,6 +73,19 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
     return 'draft' in result ? commit(result.draft) : { ok: false, issues: [result.issue] };
   };
 
+  const restore = (direction: 'undo' | 'redo'): BriefEditResult => {
+    const state = get();
+    const candidate = direction === 'undo' ? state.past.at(-1) : state.future[0];
+    if (candidate === undefined) return { ok: true, issues: state.issues };
+    const validated = candidate === null ? { brief: null, issues: [] } : validateBrief(candidate);
+    if (candidate !== null && !validated.brief) return { ok: false, issues: validated.issues };
+    const next = validated.brief ? withItemIds(validated.brief) : null;
+    set(direction === 'undo'
+      ? { ...showing(next), past: state.past.slice(0, -1), future: [state.brief, ...state.future] }
+      : { ...showing(next), past: [...state.past, state.brief], future: state.future.slice(1) });
+    return { ok: true, issues: get().issues };
+  };
+
   return {
     ...showing(null),
     past: [],
@@ -82,29 +95,24 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
     replaceBrief: commit,
     deleteBrief: () => {
       if (get().brief) record(null);
+      return { ok: true, issues: [] };
     },
-    setFields: (fields) => edit((brief) => ({ draft: { ...brief, ...fields } })),
-    setFeel: (feel) => edit((brief) => ({ draft: { ...brief, feelDirective: { ...brief.feelDirective, ...feel } } })),
+    setFields: (fields) => edit((brief) => {
+      if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return staleEdit([], 'expected brief fields');
+      const extra = Object.keys(fields).find(key => !['title', 'description', 'styleDirective', 'projectType', 'completionMode'].includes(key));
+      return extra === undefined ? { draft: { ...brief, ...fields } } : staleEdit([extra], 'this field is not editable here');
+    }),
+    setFeel: (feel) => edit((brief) => ({ draft: preservePatchedDecisionTargets(brief, { ...brief, feelDirective: { ...brief.feelDirective, ...feel } }) })),
     addItem: (list, item) => edit((brief) => addItem(brief, list, item)),
     updateItem: (list, id, patch) => edit((brief) => updateItem(brief, list, id, patch)),
     removeItem: (list, id) => edit((brief) => removeItem(brief, list, id)),
     moveItem: (list, id, toIndex) => edit((brief) => moveItem(brief, list, id, toIndex)),
     setConstraint: (index, expected, next) => edit((brief) => setConstraint(brief, index, expected, next)),
-    resolveDecision: (id, option) => edit((brief) => closeDecision(brief, id, option)),
+    resolveDecision: (id, option) => edit((brief) => typeof option === 'string' ? closeDecision(brief, id, option) : staleEdit(['openDecisions'], 'an option is required')),
     dismissDecision: (id) => edit((brief) => closeDecision(brief, id)),
 
-    undo: () =>
-      set((s) => {
-        const previous = s.past.at(-1);
-        if (previous === undefined) return s;
-        return { ...showing(previous), past: s.past.slice(0, -1), future: [s.brief, ...s.future] };
-      }),
-    redo: () =>
-      set((s) => {
-        const [next, ...future] = s.future;
-        if (next === undefined) return s;
-        return { ...showing(next), past: [...s.past, s.brief], future };
-      }),
+    undo: () => restore('undo'),
+    redo: () => restore('redo'),
     canUndo: () => get().past.length > 0,
     canRedo: () => get().future.length > 0,
   };

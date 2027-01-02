@@ -37,7 +37,7 @@ beforeEach(() => {
   store.setState({ past: [], future: [] });
 });
 
-type Case = [name: keyof BriefSlice, what: string, run: () => BriefEditResult | void, check: () => void];
+type Case = [name: keyof BriefSlice, what: string, run: () => BriefEditResult, check: () => void];
 
 const CASES: Case[] = [
   ['createBrief', 'an empty brief', () => s().createBrief(), () => {
@@ -101,16 +101,16 @@ describe('each change (idea.FR-1.OP-01)', () => {
 
   it.each(CASES)('%s: %s, one undo and one redo', (_name, _what, run, check) => {
     const result = run();
-    if (result) expect(result).toEqual({ ok: true, issues: s().issues });
+    expect(result).toEqual({ ok: true, issues: s().issues });
     check();
     const after = s().brief;
 
     expect([s().canUndo(), s().canRedo()]).toEqual([true, false]);
-    s().undo();
+    expect(s().undo()).toEqual({ ok: true, issues: s().issues });
     expect(s().brief).toEqual(FIXTURE);
     expect(s().issues.map(({ code }) => code)).toEqual(['OPEN_DECISION']);
     expect([s().canUndo(), s().canRedo()]).toEqual([false, true]);
-    s().redo();
+    expect(s().redo()).toEqual({ ok: true, issues: s().issues });
     expect(s().brief).toEqual(after);
   });
 });
@@ -289,6 +289,7 @@ describe('a correction by hand', () => {
       s().updateItem('systems', 'sys-movement', { type: 'glide', config: { speed: 3 } });
       const corrected = brief().systems[0];
 
+      let successful = 0;
       for (let step = 0; step < 12; step += 1) {
         const list = (['systems', 'scenes', 'assetManifest', YARD] as BriefList[])[pick(4)]!;
         const others = itemsOf(list).filter(({ id }) => id !== 'sys-movement' && id !== 'scene-yard');
@@ -301,21 +302,126 @@ describe('a correction by hand', () => {
         ].map(({ id }) => id);
         const before = ids();
         const removes = pick(4) === 0;
-        if (removes) s().removeItem(list, other);
-        else {
-          [
-            () => s().addItem(list, item),
-            () => s().updateItem(list, other, { priority: 'core', name: `Other ${step}` }),
-            () => s().updateItem(list, other, { priority: 'secondary' }),
-            () => s().moveItem(list, other, pick(5)),
-            () => s().setFeel({ mood: `mood ${step}` }),
-          ][pick(5)]!();
-        }
+        const patch = list === 'systems' ? { priority: 'core', type: `Other ${step}` }
+          : list === 'assetManifest' ? { description: `Other ${step}` } : { name: `Other ${step}` };
+        const secondPatch = list === 'systems' ? { priority: 'secondary' }
+          : list === 'assetManifest' ? { styleDirective: `Other ${step}` }
+            : list === 'scenes' ? { purpose: `Other ${step}` } : { appearance: 'primitive:sphere' };
+        const historyBefore = s().past.length;
+        const result = removes ? s().removeItem(list, other) : [
+          () => s().addItem(list, item),
+          () => s().updateItem(list, other, patch),
+          () => s().updateItem(list, other, secondPatch),
+          () => s().moveItem(list, other, pick(5)),
+          () => s().setFeel({ mood: `mood ${step}` }),
+        ][pick(5)]!();
+        if (result.ok && s().past.length > historyBefore) successful++;
 
         expect(ids().every(Boolean), `seed ${seed}`).toBe(true);
         expect(ids(), `seed ${seed}`).toEqual(expect.arrayContaining(before.filter((id) => !removes || id !== other)));
       }
+      expect(successful, `seed ${seed} real edits`).toBeGreaterThanOrEqual(3);
       expect(brief().systems.find(({ id }) => id === 'sys-movement'), `seed ${seed}`).toEqual(corrected);
     }
   });
+});
+
+describe('R2 decision target and mutation contract', () => {
+  const pending = (path: string, option: string) => ({ id: 'pending', path, question: '?', options: [option] });
+  const refuse = (option: string) => {
+    const before = s();
+    expect(s().resolveDecision('pending', option)).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s()).toBe(before);
+    expect(s().dismissDecision('pending').ok).toBe(true);
+    expect(s().undo().ok).toBe(true);
+    expect(s().brief).toEqual(before.brief);
+  };
+  it('stales reordered idless transitions, with undo restoring the decision', () => {
+    const A = { to: 'Yard', trigger: 'A' }, B = { to: 'Yard', trigger: 'B' };
+    s().replaceBrief({ ...FIXTURE, scenes: [{ ...FIXTURE.scenes[0], transitions: [A, B] }], openDecisions: [pending('scenes.0.transitions.0.trigger', 'new')] });
+    expect(s().updateItem('scenes', 'scene-yard', { transitions: [B, A] }).ok).toBe(true);
+    refuse('new');
+  });
+  it('stales nested config arrays instead of retargeting', () => {
+    s().replaceBrief({ ...FIXTURE, systems: [{ ...FIXTURE.systems[0], config: { choices: [{ label: 'A' }, { label: 'B' }] } }, ...FIXTURE.systems.slice(1)], openDecisions: [pending('systems.0.config.choices.0.label', 'new')] });
+    expect(s().updateItem('systems', 'sys-movement', { config: { choices: [{ label: 'B' }, { label: 'A' }] } }).ok).toBe(true);
+    refuse('new');
+  });
+  it('stales changed referenceGames', () => {
+    s().replaceBrief({ ...FIXTURE, feelDirective: { ...FIXTURE.feelDirective, referenceGames: ['A', 'B'] }, openDecisions: [pending('feelDirective.referenceGames.0', 'new')] });
+    expect(s().setFeel({ referenceGames: ['B', 'A'] }).ok).toBe(true);
+    refuse('new');
+  });
+  it('stales changed dependsOn', () => {
+    s().replaceBrief({ ...FIXTURE, systems: [{ ...FIXTURE.systems[0], dependsOn: ['camera', 'input'] }, ...FIXTURE.systems.slice(1)], openDecisions: [pending('systems.0.dependsOn.0', 'world')] });
+    expect(s().updateItem('systems', 'sys-movement', { dependsOn: ['input', 'camera'] }).ok).toBe(true);
+    refuse('world');
+  });
+  it('stales changed entity systems while retaining stable entity identity', () => {
+    const es = FIXTURE.scenes[0]!.entities;
+    s().replaceBrief({ ...FIXTURE, scenes: [{ ...FIXTURE.scenes[0], entities: [{ ...es[0], systems: ['camera', 'input'] }, ...es.slice(1)] }], openDecisions: [pending('scenes.0.entities.0.systems.0', 'world')] });
+    const entities = brief().scenes[0]!.entities;
+    expect(s().updateItem('scenes', 'scene-yard', { entities: [entities[1], { ...entities[0], systems: ['input', 'camera'] }, entities[2]] }).ok).toBe(true);
+    refuse('world');
+  });
+  it('refuses a globally ambiguous target identity', () => {
+    s().replaceBrief({ ...FIXTURE, assetManifest: [{ ...FIXTURE.assetManifest[0], id: 'sys-movement' }], openDecisions: [pending('systems.0.type', 'new')] });
+    expect(s().issues.some(i => i.code === 'DUPLICATE_ITEM_ID')).toBe(true);
+    refuse('new');
+  });
+  it('rejects typed extra root keys and invalid selector without state change', () => {
+    const before = s();
+    const fields = { title: 'new', id: 'bad', systems: [] };
+    expect(s().setFields(fields)).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s().addItem('constraints' as BriefList, NEW_SYSTEM)).toMatchObject({ ok: false, issues: [{ code: 'STALE_EDIT' }] });
+    expect(s()).toBe(before);
+  });
+  it('returns explicit results for null/no-op and rejects invalid history', () => {
+    expect(s().undo()).toEqual({ ok: true, issues: s().issues });
+    expect(s().redo()).toEqual({ ok: true, issues: s().issues });
+    expect(s().deleteBrief()).toEqual({ ok: true, issues: [] });
+    expect(s().deleteBrief()).toEqual({ ok: true, issues: [] });
+    expect(s().undo().ok).toBe(true);
+    expect(s().redo().ok).toBe(true);
+    store.setState({ past: [{ title: 'invalid' } as GameBrief] });
+    const before = s();
+    expect(s().undo().ok).toBe(false);
+    expect(s()).toBe(before);
+  });
+  it('refuses missing resolve option rather than dismissing', () => {
+    const before = s();
+    expect(s().resolveDecision('dec-pace', undefined as unknown as string).ok).toBe(false);
+    expect(s()).toBe(before);
+  });
+  it('preserves unchanged idless arrays during unrelated updates', () => {
+    s().replaceBrief({ ...FIXTURE, feelDirective: { ...FIXTURE.feelDirective, referenceGames: ['A', 'B'] }, openDecisions: [pending('feelDirective.referenceGames.0', 'new')] });
+    expect(s().setFeel({ mood: 'scary' }).ok).toBe(true);
+    expect(s().resolveDecision('pending', 'new').ok).toBe(true);
+    expect(brief().feelDirective.referenceGames).toEqual(['new', 'B']);
+  });
+  it('stales removed entity identity even when same position contains another ID', () => {
+    s().replaceBrief({ ...FIXTURE, openDecisions: [pending('scenes.0.entities.0.name', 'new')] });
+    const entities = brief().scenes[0]!.entities;
+    expect(s().updateItem('scenes', 'scene-yard', { entities: [{ ...entities[0], id: 'replacement' }, ...entities.slice(1)] }).ok).toBe(true);
+    refuse('new');
+  });
+  it('keeps stale config target invalid if its old index later reappears', () => {
+    s().replaceBrief({ ...FIXTURE, systems: [{ ...FIXTURE.systems[0], config: { choices: ['A', 'B'] } }, ...FIXTURE.systems.slice(1)], openDecisions: [pending('systems.0.config.choices.0', 'new')] });
+    expect(s().updateItem('systems', 'sys-movement', { config: {} }).ok).toBe(true);
+    expect(s().updateItem('systems', 'sys-movement', { config: { choices: ['replacement'] } }).ok).toBe(true);
+    refuse('new');
+  });
+  it.each(['scenes.0.name', 'scenes.0.entities.0.name', 'assetManifest.0.description'])('refuses ambiguous referenced id at %s', path => {
+    const id = path.includes('entities') ? 'ent-keeper' : path.startsWith('scenes') ? 'scene-yard' : 'asset-lantern';
+    s().replaceBrief({ ...FIXTURE, systems: [{ ...FIXTURE.systems[0], id }, ...FIXTURE.systems.slice(1)], openDecisions: [pending(path, 'new')] });
+    expect(s().issues.some(i => i.code === 'DUPLICATE_ITEM_ID')).toBe(true);
+    refuse('new');
+  });
+  it('refuses invalid restored future without changing history', () => {
+    store.setState({ future: [{ title: 'invalid' } as GameBrief] });
+    const before = s();
+    expect(s().redo().ok).toBe(false);
+    expect(s()).toBe(before);
+  });
+
 });
