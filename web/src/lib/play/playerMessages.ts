@@ -44,7 +44,7 @@ const STATES = ['waiting', 'loading', 'playing', 'ended'] as const satisfies rea
 const BACKENDS = ['webgpu', 'webgl2', 'unknown'] as const;
 export type EngineBackend = (typeof BACKENDS)[number];
 /** The commands that the player sends and a game can do without. */
-const OPTIONAL_COMMANDS = ['set_quality'] as const;
+const OPTIONAL_COMMANDS = ['set_quality_preset'] as const;
 export type OptionalCommand = (typeof OPTIONAL_COMMANDS)[number];
 
 /**

@@ -1255,6 +1255,14 @@ mod project_type_persistence_tests {
     }
 
     #[test]
+    fn a_quality_preset_sent_with_a_scene_is_applied_after_it() {
+        // The load writes the scene's own quality. The player sends both commands in
+        // one go, so without the edge a phone could keep the scene's quality.
+        let drain = registration_of("query::apply_quality_presets");
+        assert!(drain.contains(".after(scene_io::apply_scene_load)"), "{drain}");
+    }
+
+    #[test]
     fn the_pin_helpers_refuse_a_commented_out_line_a_missing_function_a_truncated_body_and_a_hoisted_emit() {
         // The extractors are the one place this module can report a false
         // pass, so each is asserted on a synthetic corpus (lessons-learned #16).

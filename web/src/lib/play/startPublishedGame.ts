@@ -111,8 +111,8 @@ export async function startPublishedGame({
   if (isMobile) {
     // A refused command used to be silent here (#10196). The game is still
     // playable, so this is reported and is not an error screen.
-    const refusal = refusalOf(runtime.handle_command('set_quality', { preset: 'low' }));
-    if (refusal !== null) onRefused('set_quality', new Error(`Engine refused set_quality: ${refusal}`));
+    const refusal = refusalOf(runtime.handle_command('set_quality_preset', { preset: 'low' }));
+    if (refusal !== null) onRefused('set_quality_preset', new Error(`Engine refused set_quality_preset: ${refusal}`));
   }
 
   // Start play mode after a short delay for the engine to settle. An
@@ -125,7 +125,7 @@ export async function startPublishedGame({
     if (!mayPlay) return runtime;
   }
 
-  // `play` is the game starting, not a tune-up like `set_quality`: the
+  // `play` is the game starting, not a tune-up like `set_quality_preset`: the
   // engine can refuse it (no camera, mode queue not ready), and a refusal
   // used to be logged while the overlay came down over a canvas that was
   // never going to play. It is a failed start, reported like one.

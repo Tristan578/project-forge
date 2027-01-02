@@ -608,11 +608,11 @@ describe('GamePlayer', () => {
       });
     });
 
-    it('still reports a refused optional command (set_quality) without an error screen (#10196)', async () => {
+    it('still reports a refused optional command (set_quality_preset) without an error screen (#10196)', async () => {
       global.fetch = okFetch();
       const runtime = stubRuntime();
       runtime.handle_command.mockImplementation((command: string) =>
-        command === 'set_quality' ? { success: false, error: 'Unknown preset' } : { success: true },
+        command === 'set_quality_preset' ? { success: false, error: 'Unknown preset' } : { success: true },
       );
       vi.mocked(loadPlayEngine).mockResolvedValue(runtime);
       const touch = Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints');
@@ -627,10 +627,10 @@ describe('GamePlayer', () => {
         else delete (navigator as unknown as Record<string, unknown>).maxTouchPoints;
       }
 
-      expect(runtime.handle_command).toHaveBeenCalledWith('set_quality', { preset: 'low' });
+      expect(runtime.handle_command).toHaveBeenCalledWith('set_quality_preset', { preset: 'low' });
       expect(captureException).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(captureException).mock.calls[0][0]).toEqual(new Error('Engine refused set_quality: Unknown preset'));
-      expect(vi.mocked(captureException).mock.calls[0][1]).toMatchObject({ surface: 'play', phase: 'command', command: 'set_quality' });
+      expect(vi.mocked(captureException).mock.calls[0][0]).toEqual(new Error('Engine refused set_quality_preset: Unknown preset'));
+      expect(vi.mocked(captureException).mock.calls[0][1]).toMatchObject({ surface: 'play', phase: 'command', command: 'set_quality_preset' });
       expect(screen.queryByText('Something Went Wrong')).toBeNull();
       expect(screen.queryByText('Starting engine...')).toBeNull();
     });

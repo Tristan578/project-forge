@@ -86,7 +86,7 @@ it.each([['engine', []], ['scene', ['scene']], ['start', ['scene', 'start']]] as
       engine.onOriginUsed?.('/engine-pkg-webgl2/');
       onRenderError({ outcome: 'stopped' });
       onCommandError('insert<Collider>');
-      onRefused('set_quality', new Error('secret'));
+      onRefused('set_quality_preset', new Error('secret'));
       stages.forEach((stage) => onStage?.(stage));
       throw new Error('secret');
     });
@@ -99,7 +99,7 @@ it.each([['engine', []], ['scene', ['scene']], ['start', ['scene', 'start']]] as
       { type: 'engine', backend: 'webgl2', fromCdn: false },
       { type: 'render-error', payload: { outcome: 'stopped' } },
       { type: 'command-error', command: 'insert<Collider>' },
-      { type: 'refused', command: 'set_quality' },
+      { type: 'refused', command: 'set_quality_preset' },
     ]));
     expect(messages.at(-1)).toEqual({ type: 'failed', reason });
     expect(JSON.stringify(messages)).not.toContain('secret');

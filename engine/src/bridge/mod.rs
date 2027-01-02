@@ -617,7 +617,9 @@ impl Plugin for SelectionPlugin {
             // queue; without that, Bevy is free to run this first and the
             // editor mirror silently lags one frame behind every undo.
             .add_systems(Update, component_resync::apply_component_resyncs.in_set(ResyncDrainSet).in_set(ComponentResyncSet))
-            .add_systems(Update, query::apply_quality_presets)
+            // After the load, which writes the quality of the scene: the player sends
+            // `load_scene` and the low preset for a phone together.
+            .add_systems(Update, query::apply_quality_presets.after(scene_io::apply_scene_load))
             // The one emitter for `QualitySettings` changes — see its doc
             // comment. Change detection tolerates running before its writers
             // (the change is caught on the next frame), so it needs no explicit

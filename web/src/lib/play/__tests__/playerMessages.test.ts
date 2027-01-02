@@ -19,7 +19,7 @@ describe('player messages', () => {
     { type: 'command-error', command: 'insert<Collider>' },
     { type: 'engine', backend: 'webgl2', fromCdn: true },
     { type: 'origin-skipped' },
-    { type: 'refused', command: 'set_quality' },
+    { type: 'refused', command: 'set_quality_preset' },
     { type: 'scripts-stopped', reason: 'timeout' },
   ])('the page reads $type', (message) => {
     expect(readFrameMessage(envelope(message))).toEqual(message);
