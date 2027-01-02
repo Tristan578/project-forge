@@ -134,6 +134,7 @@ export const useEditorStore = create<EditorState>()((...args) => ({
 // Scene/project transitions can begin before the engine publishes its new graph.
 // Subscribe once, synchronously, so captures need no lazy-store-import window.
 useEditorStore.subscribe((state, previous) => {
+  if (state.projectId !== previous.projectId) invalidateCameraSceneAuthority(true);
   if (state.projectId !== previous.projectId ||
       state.projectRevision !== previous.projectRevision ||
       state.sceneOperationRevision !== previous.sceneOperationRevision ||
@@ -211,6 +212,7 @@ const REJECTED_ACTION_LABELS: Readonly<Record<string, string>> = {
   batch: 'apply those changes',
   export_scene: 'save the scene',
   load_scene: 'load the scene',
+  import_scene_json: 'load the scene',
   new_scene: 'create a new scene',
   save_scene: 'save the scene',
   spawn_entity: 'add the entity',
@@ -318,14 +320,14 @@ function reportCommandRejected(
  * SCENE_LOADED (`apply_scene_load` / `apply_new_scene` in
  * `engine/src/bridge/scene_io.rs`). Nothing else queues a scene replacement.
  */
-const SCENE_REPLACING_COMMANDS: ReadonlySet<string> = new Set(['load_scene', 'new_scene']);
+const SCENE_REPLACING_COMMANDS: ReadonlySet<string> = new Set(['load_scene', 'new_scene', 'import_scene_json']);
 
 /**
  * Does the caller of this answer report it to the user itself, so the generic
  * toast would be a second notice for one event?
  *
- * Only for a scene-replacing command whose engine call THREW. Those two
- * commands are dispatched from exactly one place, `sceneSlice`'s
+ * Only for the two scene-slice commands whose engine call THREW. Those
+ * commands are dispatched through `sceneSlice`'s
  * `dispatchSceneCommand`, which re-raises a `threw` answer as
  * `EngineDispatchThrewError` — so the slice sets the `ENGINE_LOAD_THREW` save
  * lockout (`SceneLoadErrorNotice` shows it) and the caller's `catch` shows the
@@ -341,7 +343,8 @@ const SCENE_REPLACING_COMMANDS: ReadonlySet<string> = new Set(['load_scene', 'ne
  * answer, since nothing downstream can observe the response.
  */
 function reportsItsOwnThrow(command: string, threw: boolean): boolean {
-  return threw && SCENE_REPLACING_COMMANDS.has(command);
+  // import_scene_json bypasses sceneSlice; its generic error notice must remain.
+  return threw && (command === 'load_scene' || command === 'new_scene');
 }
 
 /**
@@ -383,6 +386,27 @@ function forgetOutgoingSceneScripts(): void {
   if (primaryScript || Object.keys(allScripts).length > 0) useEditorStore.setState({ allScripts: {}, primaryScript: null });
 }
 
+/** A queued replacement can reuse the outgoing selected entity's ID.
+ * Revoke only the camera selection authority, not incoming hydrated maps. */
+function invalidateCameraSceneAuthority(awaitingRequest = false): void {
+  useEditorStore.setState(state => ({
+    cameraScenePending: true,
+    cameraSceneAwaitingRequest: awaitingRequest,
+    cameraSelectionReport: null,
+    cameraSceneDescriptionFloor: state.descriptionRevision,
+  }));
+}
+
+/** Camera writes can be queued ahead of their own report. */
+function invalidateCameraWrite(command: string, payload: unknown): void {
+  if (command !== 'set_game_camera' && command !== 'remove_game_camera') return;
+  const report = useEditorStore.getState().cameraSelectionReport;
+  if (report && payload && typeof payload === 'object' &&
+      (payload as { entityId?: unknown }).entityId === report.entityId) {
+    useEditorStore.setState({ cameraSelectionReport: null });
+  }
+}
+
 /**
  * Did the engine itself, or a guard in front of it, refuse the command?
  *
@@ -416,7 +440,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
   // Wrap dispatcher to emit Vercel analytics + Sentry breadcrumb for every
   // engine command. Tracking is fire-and-forget and never blocks dispatch.
   const tracked: CommandDispatcher = (command, payload) => {
-    if (command === 'load_scene' || command === 'new_scene') {
+    if (SCENE_REPLACING_COMMANDS.has(command)) {
       // A new scene starts a new user session for rejection notifications.
       _reportedRejections.clear();
     }
@@ -445,7 +469,9 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
       // the replacement before it serializes its answer, and the `Err` it
       // returns after dispatching comes from that serialization
       // (`engine/src/bridge/mod.rs`).
+      if (!isEngineRefusal(response)) invalidateCameraWrite(command, payload);
       if (SCENE_REPLACING_COMMANDS.has(command) && !isEngineRefusal(response)) {
+        invalidateCameraSceneAuthority();
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
       }
@@ -543,7 +569,11 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
       const outcomeUnknown = result === undefined || result.threw === true;
       const replaced = commands.some(({ command }, i) => SCENE_REPLACING_COMMANDS.has(command)
         && (outcomeUnknown || result?.results[i]?.success === true));
+      for (const [i, { command, payload }] of commands.entries()) {
+        if (outcomeUnknown || result?.results[i]?.success === true) invalidateCameraWrite(command, payload);
+      }
       if (replaced) {
+        invalidateCameraSceneAuthority();
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
       }
