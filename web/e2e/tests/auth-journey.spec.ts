@@ -57,15 +57,24 @@ test.describe('Auth journey @auth', () => {
         await route.fallback();
       });
 
+      const longNames = ['WideProjectName'.repeat(20).slice(0, 200), 'Long project name '.repeat(12).slice(0, 200).trimEnd()];
       const projects = Array.from({ length: 32 }, (_, i) => ({
-        id: `keyboard-probe-${i}`, name: `Keyboard Probe ${i}`, thumbnail: null,
+        id: `keyboard-probe-${i}`, name: i === 13 ? longNames[0] : i === 14 ? longNames[1] : `Keyboard Probe ${i}`, thumbnail: null,
         entityCount: 1, updatedAt: '2027-01-01T00:00:00Z',
       }));
       let mutations = 0;
+      let acceptedDeletes = 0;
+      let finishDelete!: () => void;
+      const pendingDelete = new Promise<void>(resolve => { finishDelete = resolve; });
       await context.route(url => url.origin === 'http://localhost:3000' &&
         (url.pathname === '/api/projects' || url.pathname.startsWith('/api/projects/')), async route => {
         if (route.request().method() === 'GET' && new URL(route.request().url()).pathname === '/api/projects') {
           await route.fulfill({ json: projects });
+        } else if (route.request().method() === 'DELETE' && new URL(route.request().url()).pathname === '/api/projects/keyboard-probe-15') {
+          // Only this synthetic record may be deleted, and only inside this fixture.
+          acceptedDeletes += 1;
+          await pendingDelete;
+          await route.fulfill({ status: 200, json: { ok: true } });
         } else {
           mutations += 1;
           await route.abort();
@@ -167,6 +176,70 @@ test.describe('Auth journey @auth', () => {
       await openConfirmation();
       await page.keyboard.press('Enter'); await expect(confirmation).not.toBeVisible();
       await closed();
+      expect(mutations).toBe(0);
+      expect(acceptedDeletes).toBe(0);
+
+      // A zoom-equivalent short, narrow viewport must keep the safe controls
+      // in view even for a 200-character wrapping or unbroken project name.
+      const oldViewport = page.viewportSize();
+      await page.setViewportSize({ width: 320, height: 180 });
+      for (const name of longNames) {
+        expect(name).toHaveLength(200);
+        const longTrigger = main.getByRole('button', { name: `Project actions for ${name}` });
+        await longTrigger.scrollIntoViewIfNeeded();
+        await longTrigger.focus();
+        const longBefore = await scrollTop();
+        await page.keyboard.press('Enter');
+        const longGroup = page.getByRole('group', { name: `Actions for ${name}` });
+        await expect(longGroup.getByRole('button', { name: 'Open' })).toBeFocused();
+        await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+        await expect(longGroup.getByRole('button', { name: 'Delete' })).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(confirmation).toBeVisible();
+        await expect(cancel).toBeFocused();
+        await expect(cancel).toHaveAccessibleDescription(`Project name: ${name}`);
+        await expect(deleteButton).toHaveAccessibleDescription(`Project name: ${name}`);
+        const body = confirmation.locator('[data-dialog-body]');
+        await expect(body.getByText(name, { exact: false })).toBeVisible();
+        expect(await body.evaluate(el => el.scrollHeight)).toBeGreaterThan(await body.evaluate(el => el.clientHeight));
+        for (const button of [cancel, deleteButton]) {
+          const box = await button.boundingBox();
+          if (!box) throw new Error('Expected visible action at a short viewport');
+          expect(box.x).toBeGreaterThanOrEqual(0); expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(320);
+          expect(box.y + box.height).toBeLessThanOrEqual(180);
+          expect(await button.evaluate(el => {
+            const rect = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+          })).toBe(true);
+        }
+        await page.keyboard.press('Tab'); await expect(deleteButton).toBeFocused();
+        await page.keyboard.press('Shift+Tab'); await expect(cancel).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(confirmation).not.toBeVisible();
+        await expect(longTrigger).toBeFocused();
+        expect(await scrollTop()).toBe(longBefore);
+      }
+      expect(mutations).toBe(0);
+      expect(acceptedDeletes).toBe(0);
+      if (oldViewport) await page.setViewportSize(oldViewport);
+
+      // An explicitly confirmed *synthetic* DELETE has a held response so the
+      // browser can prove pending focus, then focus transfer after list removal.
+      const pendingTrigger = main.getByRole('button', { name: 'Project actions for Keyboard Probe 15' });
+      await pendingTrigger.scrollIntoViewIfNeeded(); await pendingTrigger.focus();
+      const pendingBefore = await scrollTop();
+      await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter'); await expect(cancel).toBeFocused();
+      await page.keyboard.press('Tab'); await expect(deleteButton).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(confirmation).not.toBeVisible();
+      await expect(pendingTrigger).toBeFocused();
+      expect(await scrollTop()).toBe(pendingBefore);
+      await expect.poll(() => acceptedDeletes).toBe(1);
+      finishDelete();
+      await expect(pendingTrigger).not.toBeAttached();
+      await expect(main.getByRole('button', { name: 'Project actions for Keyboard Probe 16' })).toBeFocused();
       expect(mutations).toBe(0);
 
       // And the client agrees: the pricing header swaps Sign In for Dashboard

@@ -26,6 +26,7 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
   const actionRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  const projectNameId = useId();
 
   // Render outside the card/scrollport, then fit the real menu within
   // the visible dashboard. A fixed menu inside an overflow-hidden card would
@@ -101,8 +102,9 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
 
   const handleDelete = () => {
     if (showConfirm) {
+      // Restore the invoking trigger before the asynchronous deletion starts.
+      closeConfirm();
       onDelete(project.id);
-      setShowConfirm(false);
     } else {
       setShowConfirm(true);
     }
@@ -157,6 +159,7 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
       <div className="absolute right-2 top-2">
         <button
           ref={actionRef}
+          data-project-action-id={project.id}
           aria-expanded={showMenu}
           aria-controls={showMenu ? menuId : undefined}
           onClick={() => setShowMenu(!showMenu)}
@@ -247,12 +250,16 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
       {/* A partially visible card must not clip the confirmation controls. */}
       {showConfirm && createPortal(
         <Dialog open={showConfirm} onClose={closeConfirm} title="Delete this project?"
-          description={project.name} actions={<>
-            <button type="button" onClick={closeConfirm}
+          actions={<>
+            <button type="button" onClick={closeConfirm} aria-describedby={projectNameId}
               className="rounded bg-gray-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-gray-700">Cancel</button>
-            <button type="button" onClick={handleDelete}
+            <button type="button" onClick={handleDelete} aria-describedby={projectNameId}
               className="rounded bg-red-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-700">Delete</button>
-          </>} />, document.body,
+          </>}>
+          <p id={projectNameId} className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+            {`Project name: ${project.name}`}
+          </p>
+        </Dialog>, document.body,
       )}
     </div>
   );

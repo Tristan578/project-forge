@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { cleanup, render, screen, waitFor, within } from '@/test/utils/componentTestUtils';
+import { act, cleanup, render, screen, waitFor, within } from '@/test/utils/componentTestUtils';
 import { DashboardLayout } from '../DashboardLayout';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -12,8 +12,8 @@ const projects = ['First', 'Middle', 'Last'].map((name, i) => ({
   id: `p${i}`, name, thumbnail: null, entityCount: 1, updatedAt: '2027-01-01T00:00:00Z',
 }));
 const fetchMock = vi.fn();
-const mount = () => {
-  render(<DashboardLayout initialProjects={projects} />);
+const mount = (items = projects) => {
+  render(<DashboardLayout initialProjects={items} />);
   const main = screen.getByRole('main');
   main.scrollTop = 180;
   const actions = (name: string) => within(screen.getByRole('heading', { name }).closest('.group') as HTMLElement).getByRole('button');
@@ -140,6 +140,74 @@ describe('dashboard keyboard project actions', () => {
     await user.keyboard('{Escape}');
     expect(trigger).toHaveFocus();
     expect(main.scrollTop).toBe(180);
+  });
+
+
+  const beginDelete = async (name: string, user: ReturnType<typeof userEvent.setup>, actions: (name: string) => HTMLElement) => {
+    const origin = actions(name);
+    origin.focus();
+    await user.keyboard('{Enter}');
+    await user.tab(); await user.tab();
+    await user.keyboard('{Enter}');
+    const dialog = screen.getByRole('dialog', { name: 'Delete this project?' });
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(dialog).not.toBeInTheDocument();
+    return origin;
+  };
+
+  it.each([
+    ['Middle', 'Last', projects], ['Last', 'Middle', projects], ['First', null, [projects[0]]],
+  ] as const)('restores the confirmed origin pending, then focuses next/prior/new project after removal: %s', async (name, next, items) => {
+    const { actions, main, user } = mount([...items]);
+    let settle!: (response: { ok: boolean }) => void;
+    fetchMock.mockReturnValueOnce(new Promise(resolve => { settle = resolve; }));
+    const origin = await beginDelete(name, user, actions);
+    expect(origin).toHaveFocus();
+    expect(main.scrollTop).toBe(180);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/api/projects/${projects.find(p => p.name === name)!.id}`, expect.objectContaining({ method: 'DELETE' }));
+    settle({ ok: true });
+    await waitFor(() => expect(origin).not.toBeInTheDocument());
+    expect(next ? actions(next) : screen.getByRole('button', { name: 'New Project' })).toHaveFocus();
+  });
+
+  it('retains original focus if the async DELETE fails', async () => {
+    const { actions, user } = mount();
+    let settle!: (response: { ok: boolean }) => void;
+    fetchMock.mockReturnValueOnce(new Promise(resolve => { settle = resolve; }));
+    const origin = await beginDelete('Middle', user, actions);
+    expect(origin).toHaveFocus();
+    await act(async () => { settle({ ok: false }); });
+    expect(origin).toBeInTheDocument();
+    expect(origin).toHaveFocus();
+  });
+
+  it('does not steal focus when the creator intentionally moves while DELETE is pending', async () => {
+    const { actions, user } = mount();
+    let settle!: (response: { ok: boolean }) => void;
+    fetchMock.mockReturnValueOnce(new Promise(resolve => { settle = resolve; }));
+    const origin = await beginDelete('Middle', user, actions);
+    const other = actions('First');
+    other.focus();
+    settle({ ok: true });
+    await waitFor(() => expect(origin).not.toBeInTheDocument());
+    expect(other).toHaveFocus();
+  });
+
+  it('puts the exact long project identity in the bounded shared dialog body, not the header', async () => {
+    const name = 'Unbroken'.repeat(25);
+    const { actions, user } = mount([{ ...projects[0], name }]);
+    actions(name).focus();
+    await user.keyboard('{Enter}'); await user.tab(); await user.tab(); await user.keyboard('{Enter}');
+    const dialog = screen.getByRole('dialog', { name: 'Delete this project?' });
+    const identity = within(dialog).getByText(`Project name: ${name}`);
+    expect(identity.closest('[data-dialog-body]')).not.toBeNull();
+    expect(identity.className).toContain('[overflow-wrap:anywhere]');
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    expect(cancel.closest('[data-dialog-actions]')).not.toBeNull();
+    expect(cancel).toHaveAccessibleDescription(`Project name: ${name}`);
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toHaveAccessibleDescription(`Project name: ${name}`);
   });
 
 });
