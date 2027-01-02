@@ -1,6 +1,20 @@
 import { test, expect } from '../fixtures/editor.fixture';
-import { injectStore, isStrictMode } from '../helpers/store-injection';
+import { injectStore } from '../helpers/store-injection';
+import type { Page } from '@playwright/test';
 import { E2E_TIMEOUT_ELEMENT_MS, E2E_TIMEOUT_LOAD_MS, E2E_TIMEOUT_NAV_MS } from '../constants';
+
+// Physics, Tilemap and Skeleton 2D are intentionally hidden in Beginner.
+async function showIntermediateInspector(page: Page) {
+  await page.getByTitle('Complexity Level', { exact: true }).click();
+  const option = page.getByRole('option', { name: /Intermediate/ });
+  await option.click();
+  await expect(option).toHaveAttribute('aria-selected', 'true');
+}
+
+async function expectInspectorSection(page: Page, section: string) {
+  const inspector = page.getByRole('region', { name: 'Inspector' });
+  await expect(inspector.getByRole('button', { name: section, exact: true })).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
+}
 
 test.describe('2D Workflows @ui @dev', () => {
   test.beforeEach(async ({ editor }) => {
@@ -106,34 +120,27 @@ test.describe('2D Workflows @ui @dev', () => {
     expect(projectType).toBe('2d');
   });
 
-  test('sprite inspector section renders in inspector after setting 2D mode', async ({ page, editor }) => {
+  test('sprite inspector section renders in inspector after setting 2D mode [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
       const store = window.__EDITOR_STORE;
       const state = store.getState();
-      if (state.setProjectType) state.setProjectType('2d');
+      state.applyProjectTypeFromEngine('2d');
       const entityId = 'test-sprite-entity';
-      if (state.addNode) {
-        state.addNode({ id: entityId, name: 'TestSprite', parentId: null, components: ['Sprite'], visible: true });
-      }
-      if (state.setSelection) state.setSelection([entityId], entityId, 'TestSprite');
-      if (state.setSpriteData) {
-        state.setSpriteData(entityId, {
-          textureAssetId: null, color: [1, 1, 1, 1], flipX: false, flipY: false,
-          anchor: 'center', sortingLayer: 'Default', orderInLayer: 0, width: 64, height: 64,
-        });
-      }
+      state.addNode({ entityId, name: 'TestSprite', parentId: null, children: [], components: ['Sprite'], visible: true });
+      state.setSelection([entityId], entityId, 'TestSprite');
+      state.describeObject(entityId);
+      store.setState({ primaryTransform: { entityId, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+      state.applySpriteFromEngine(entityId, {
+        textureAssetId: null, colorTint: [1, 1, 1, 1], flipX: false, flipY: false,
+        anchor: 'center', sortingLayer: 'Default', sortingOrder: 0, customSize: [64, 64],
+      });
     `);
-
-    if (injected || isStrictMode) {
-      // Inspector renders asynchronously — check for the section with a reasonable timeout
-      const spriteSection = page.getByText(/sprite/i, { exact: false });
-      const count = await spriteSection.count();
-      if (count > 0) {
-        await expect(spriteSection.first()).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
-      }
-    }
+    expect(injected).toBe(true);
+    await expectInspectorSection(page, 'Sprite');
   });
 
   test('sorting layers panel content is accessible via store', async ({ editor }) => {
@@ -216,127 +223,105 @@ test.describe('2D Workflows @ui @dev', () => {
     }
   });
 
-  test('camera2d inspector section appears when camera entity in 2D mode is selected', async ({ page, editor }) => {
+  test('camera2d inspector section appears when camera entity in 2D mode is selected [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
-      const state = window.__EDITOR_STORE.getState();
-      if (state.setProjectType) state.setProjectType('2d');
+      const store = window.__EDITOR_STORE;
+      const state = store.getState();
+      state.applyProjectTypeFromEngine('2d');
       const entityId = 'test-camera2d-entity';
-      if (state.addNode) state.addNode({ id: entityId, name: 'TestCamera2d', parentId: null, components: ['Camera2d'], visible: true });
-      if (state.setSelection) state.setSelection([entityId], entityId, 'TestCamera2d');
-      if (state.setCamera2dData) state.setCamera2dData({ zoom: 1, pixelPerfect: false, clearColor: [0.1, 0.1, 0.1, 1.0], yBounds: null, xBounds: null });
+      state.addNode({ entityId, name: 'TestCamera2d', parentId: null, children: [], components: ['Camera2d'], visible: true });
+      state.setSelection([entityId], entityId, 'TestCamera2d');
+      state.describeObject(entityId);
+      store.setState({ primaryTransform: { entityId, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+      state.applyCamera2dFromEngine({ zoom: 1, pixelPerfect: false, bounds: null });
     `);
-
-    if (injected || isStrictMode) {
-      const camera2dSection = page.getByText(/2d camera/i, { exact: false });
-      const count = await camera2dSection.count();
-      if (count > 0) await expect(camera2dSection.first()).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
-    }
+    expect(injected).toBe(true);
+    await expectInspectorSection(page, 'Camera 2D');
   });
 
-  test('physics2d inspector collider section appears for sprite entity in 2D mode', async ({ page, editor }) => {
+  test('physics2d inspector collider section appears for sprite entity in 2D mode [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
+    await showIntermediateInspector(page);
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
-      const state = window.__EDITOR_STORE.getState();
-      if (state.setProjectType) state.setProjectType('2d');
+      const store = window.__EDITOR_STORE;
+      const state = store.getState();
+      state.applyProjectTypeFromEngine('2d');
       const entityId = 'test-physics2d-entity';
-      if (state.addNode) {
-        state.addNode({
-          id: entityId,
-          name: 'TestPhysics2d',
-          parentId: null,
-          components: ['Sprite'],
-          visible: true,
-        });
-      }
-      if (state.setSelection) {
-        state.setSelection([entityId], entityId, 'TestPhysics2d');
-      }
-      if (state.setPhysics2d) {
-        state.setPhysics2d(entityId, {
+      state.addNode({ entityId, name: 'TestPhysics2d', parentId: null, children: [], components: ['Sprite'], visible: true });
+      state.setSelection([entityId], entityId, 'TestPhysics2d');
+      state.describeObject(entityId);
+      store.setState({ primaryTransform: { entityId, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+      state.applyPhysics2dFromEngine(entityId, {
           bodyType: 'dynamic',
           colliderShape: 'box',
-          colliderSize: [1.0, 1.0],
-          density: 1.0,
+          size: [1.0, 1.0], radius: 0.5, vertices: [],
+          mass: 1.0,
           friction: 0.5,
           restitution: 0.0,
           isSensor: false,
           gravityScale: 1.0,
-          linearDamping: 0.0,
-          angularDamping: 0.0,
-          fixedRotation: false,
+          lockRotation: false,
+          continuousDetection: false,
           oneWayPlatform: false,
           surfaceVelocity: [0, 0],
         }, true);
-      }
     `);
-
-    if (injected || isStrictMode) {
-      const physicsSection = page.getByText(/physics/i, { exact: false });
-      const count = await physicsSection.count();
-      if (count > 0) await expect(physicsSection.first()).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
-    }
+    expect(injected).toBe(true);
+    await expectInspectorSection(page, 'Physics');
   });
 
-  test('tilemap inspector section appears for tilemap entity in 2D mode', async ({ page, editor }) => {
+  test('tilemap inspector section appears for tilemap entity in 2D mode [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
+    await showIntermediateInspector(page);
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
-      const state = window.__EDITOR_STORE.getState();
-      if (state.setProjectType) state.setProjectType('2d');
+      const store = window.__EDITOR_STORE;
+      const state = store.getState();
+      state.applyProjectTypeFromEngine('2d');
       const entityId = 'test-tilemap-entity';
-      if (state.addNode) state.addNode({ id: entityId, name: 'TestTilemap', parentId: null, components: ['Sprite'], visible: true });
-      if (state.setSelection) state.setSelection([entityId], entityId, 'TestTilemap');
-      if (state.setTilemapData) state.setTilemapData(entityId, {
+      state.addNode({ entityId, name: 'TestTilemap', parentId: null, children: [], components: ['Sprite'], visible: true });
+      state.setSelection([entityId], entityId, 'TestTilemap');
+      state.describeObject(entityId);
+      store.setState({ primaryTransform: { entityId, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+      state.applyTilemapFromEngine(entityId, {
         tilesetAssetId: '', mapSize: [20, 15], tileSize: [32, 32],
         layers: [{ name: 'Layer 1', tiles: Array(300).fill(null), visible: true, opacity: 1, isCollision: false }],
         origin: 'TopLeft',
       });
     `);
 
-    if (injected || isStrictMode) {
-      const tilemapSection = page.getByText(/tilemap/i, { exact: false });
-      const count = await tilemapSection.count();
-      if (count > 0) await expect(tilemapSection.first()).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
-    }
+    expect(injected).toBe(true);
+    await expectInspectorSection(page, 'Tilemap');
   });
 
-  test('skeleton inspector section available for sprite entity with skeleton in 2D mode', async ({ page, editor }) => {
+  test('skeleton inspector section available for sprite entity with skeleton in 2D mode [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore();
+    await showIntermediateInspector(page);
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
-      const state = window.__EDITOR_STORE.getState();
-      if (state.setProjectType) state.setProjectType('2d');
+      const store = window.__EDITOR_STORE;
+      const state = store.getState();
+      state.applyProjectTypeFromEngine('2d');
       const entityId = 'test-skeleton-entity';
-      if (state.addNode) {
-        state.addNode({
-          id: entityId,
-          name: 'TestSkeleton',
-          parentId: null,
-          components: ['Sprite'],
-          visible: true,
-        });
-      }
-      if (state.setSelection) {
-        state.setSelection([entityId], entityId, 'TestSkeleton');
-      }
-      if (state.setSkeleton2d) {
-        state.setSkeleton2d(entityId, {
-          bones: [],
-          skins: [],
-          defaultSkin: null,
-          animations: [],
-        });
-      }
+      state.addNode({ entityId, name: 'TestSkeleton', parentId: null, children: [], components: ['Sprite'], visible: true });
+      state.setSelection([entityId], entityId, 'TestSkeleton');
+      state.describeObject(entityId);
+      store.setState({ primaryTransform: { entityId, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+      state.applySkeleton2dFromEngine(entityId, { bones: [], slots: [], skins: {}, activeSkin: '', ikConstraints: [] });
     `);
-
-    if (injected || isStrictMode) {
-      const skeletonSection = page.getByText(/skeleton/i, { exact: false });
-      const count = await skeletonSection.count();
-      if (count > 0) await expect(skeletonSection.first()).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
-    }
+    expect(injected).toBe(true);
+    await expectInspectorSection(page, 'Skeleton 2D');
   });
 });
 

@@ -2,8 +2,10 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act } from '@testing-library/react';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { PhysicsFeelPanel } from '../PhysicsFeelPanel';
+import { useComplexityStore } from '@/stores/complexitySlice';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(),
@@ -115,8 +117,48 @@ describe('PhysicsFeelPanel', () => {
   it('shows Apply button disabled when no physics entities exist', () => {
     mockStore({ sceneGraph: { nodes: {} }, physics2d: {}, physicsEnabled: false });
     render(<PhysicsFeelPanel />);
-    const applyBtn = screen.getByRole('button', { name: /Apply physics profile to \d+ entities/ });
+    const applyBtn = screen.getByRole('button', { name: /Apply physics profile to \d+ objects?/ });
     expect(applyBtn.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('says what to do when no object has physics, and Generate does not pretend to work (#10776)', () => {
+    useComplexityStore.getState().setLevel('intermediate');
+    render(<PhysicsFeelPanel />);
+    expect(screen.getByText(/Turn on physics for an object first\. Select the object, then tick Enabled/)).toBeInTheDocument();
+
+    const description = screen.getByRole('textbox', { name: 'Describe a custom physics feel' });
+    fireEvent.change(description, { target: { value: 'floaty moon' } });
+    expect(screen.getByRole('button', { name: /Generate custom physics feel/ })).toBeDisabled();
+    fireEvent.keyDown(description, { key: 'Enter' });
+    expect(applyPhysicsProfile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['beginner', true],
+    ['intermediate', false],
+    ['expert', false],
+  ] as const)('sends someone at the level %s to a Physics section that is there', (level, change) => {
+    useComplexityStore.getState().setLevel(level);
+    render(<PhysicsFeelPanel />);
+    const hint = screen.getByText(/Turn on physics for an object first/);
+    expect(/Complexity Level in the sidebar and choose Intermediate/.test(hint.textContent!)).toBe(change);
+    expect(hint).toHaveTextContent('tick Enabled in the Physics section');
+  });
+
+  it('drops the step about the level once it is taken', () => {
+    useComplexityStore.getState().setLevel('beginner');
+    render(<PhysicsFeelPanel />);
+    const hint = screen.getByText(/Turn on physics for an object first/);
+    expect(hint).toHaveTextContent('Complexity Level');
+    act(() => useComplexityStore.getState().setLevel('intermediate'));
+    expect(hint).not.toHaveTextContent('Complexity Level');
+  });
+
+  it('counts one object as one, and leaves the hint out', () => {
+    mockStore({ physics2d: { hero: {} }, physics2dEnabled: { hero: true } });
+    render(<PhysicsFeelPanel />);
+    expect(screen.getByRole('button', { name: 'Apply physics profile to 1 object' })).toBeEnabled();
+    expect(screen.queryByText(/Turn on physics/)).not.toBeInTheDocument();
   });
 
   it('shows Apply button enabled when physics entities exist', () => {
@@ -130,7 +172,7 @@ describe('PhysicsFeelPanel', () => {
       physicsEnabled: false,
     });
     render(<PhysicsFeelPanel />);
-    const applyBtn = screen.getByRole('button', { name: /Apply physics profile to \d+ entities/ });
+    const applyBtn = screen.getByRole('button', { name: /Apply physics profile to \d+ objects?/ });
     expect(applyBtn.hasAttribute('disabled')).toBe(false);
   });
 
@@ -149,7 +191,7 @@ describe('PhysicsFeelPanel', () => {
     });
 
     render(<PhysicsFeelPanel />);
-    fireEvent.click(screen.getByRole('button', { name: /Apply physics profile to \d+ entities/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Apply physics profile to \d+ objects?/ }));
     expect(vi.mocked(applyPhysicsProfile)).toHaveBeenCalledOnce();
 
     const call = vi.mocked(applyPhysicsProfile).mock.calls[0];
@@ -203,7 +245,7 @@ describe('PhysicsFeelPanel', () => {
     });
 
     render(<PhysicsFeelPanel />);
-    fireEvent.click(screen.getByRole('button', { name: /Apply physics profile to \d+ entities/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Apply physics profile to \d+ objects?/ }));
 
     const call = vi.mocked(applyPhysicsProfile).mock.calls[0];
     expect(call[3]).toBeDefined();

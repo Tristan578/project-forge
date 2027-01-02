@@ -16,6 +16,12 @@ Manual verification checklist for user-facing features. Run these after major ch
 
 ## Scene & Objects
 
+### First-game milestones and modal visibility
+- [ ] Build a first game and click the result dialog's Play now immediately. Verify no celebration obscures the button or the running game, and the Getting Started list records the completed AI build.
+- [ ] Reach 50 and 100 authored objects with the welcome/tutorial or another dialog open. Verify the notes wait, appear one at a time at the lower edge, and each receives its full five seconds after the dialog closes or Play/Pause ends.
+- [ ] Verify Escape remains owned by the dialog or the game; the Close button has a 44 px target and visible keyboard focus. Check the note's text against the elevated background in each theme and at narrow and wide viewport sizes. Verify the status announcement with a real screen reader.
+- [ ] Spawn temporary objects in Play, then Stop. Verify they do not count toward authored milestones and that dismissing one note never skips the next queued note.
+
 ### Spawn Entities
 - [ ] Spawn each primitive (Cube, Sphere, Plane, Cylinder, Cone, Torus, Capsule) via toolbar
 - [ ] Verify entity appears in scene hierarchy

@@ -739,14 +739,7 @@ export function EditorLayout() {
           <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
           <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
         </Suspense>
-        {celebrates && activeCelebration && (
-          <Celebration
-            key={activeCelebration.id}
-            title={activeCelebration.title}
-            message={activeCelebration.message}
-            onDismiss={dismissCelebration}
-          />
-        )}
+        <Celebration celebration={celebrates ? activeCelebration : null} onDismiss={dismissCelebration} />
       </div>
     );
   }
@@ -812,14 +805,7 @@ export function EditorLayout() {
           <McpBridgeIndicator />
         </Suspense>
       )}
-      {celebrates && activeCelebration && (
-        <Celebration
-          key={activeCelebration.id}
-          title={activeCelebration.title}
-          message={activeCelebration.message}
-          onDismiss={dismissCelebration}
-        />
-      )}
+      <Celebration celebration={celebrates ? activeCelebration : null} onDismiss={dismissCelebration} />
       <ThemeAmbient />
     </div>
   );

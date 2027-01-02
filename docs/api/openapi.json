@@ -2462,6 +2462,7 @@
           },
           "400": { "description": "Missing usageId" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "description": "The generation finished and its result was used, so nothing is refunded" },
           "429": { "description": "Rate limit exceeded" }
         }
       }

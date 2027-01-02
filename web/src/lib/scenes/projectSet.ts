@@ -411,7 +411,11 @@ export function adoptOpenScene(json: string, projectId: string | null, setScenes
   try {
     const before = withEarlierSets(loadProjectScenes(projectId));
     const sceneData: unknown = JSON.parse(json);
-    const project = withOpenScene(before, hasStoredProjectScenes(projectId), sceneData, 'recovered');
+    const list = withOpenScene(before, hasStoredProjectScenes(projectId), sceneData, 'recovered');
+    // It goes on with the project's version, as the scene that a project is opened in does.
+    const project = list.earlierSets ? {
+      ...list, earlierSets: list.earlierSets.map((earlier) => (earlier.sceneId === list.activeSceneId ? { ...earlier, opened: true } : earlier)),
+    } : list;
     saveOpenedProjectScenes(project, projectId);
     tellAboutAddedScene(before, project, sceneData);
     showList(project, setScenes);

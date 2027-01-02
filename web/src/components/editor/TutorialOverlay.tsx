@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, useId, useSyncExternalStore } from 'react';
 import { X, ChevronRight, Trophy } from 'lucide-react';
+import { useDialogPresence } from '@spawnforge/ui';
 import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useEditorStore } from '@/stores/editorStore';
@@ -33,6 +34,11 @@ export function TutorialOverlay() {
     () => (tutorial ? tutorial.steps[tutorialStep] : null),
     [tutorial, tutorialStep]
   );
+
+  const isShown = useMessageTurn('tutorial', currentStep != null);
+
+  // The bubble owns its own navigation keys, but celebrations must wait for it.
+  useDialogPresence(Boolean(isShown && activeTutorialId && tutorial && currentStep));
 
   const isLastStep = useMemo(
     () => (tutorial ? tutorialStep === tutorial.steps.length - 1 : false),
@@ -232,7 +238,6 @@ export function TutorialOverlay() {
   }, [currentStep, advanceTutorial]);
 
   // Early return after all hooks
-  const isShown = useMessageTurn('tutorial', currentStep != null);
   if (!isShown || !activeTutorialId || !tutorial || !currentStep) return null;
 
   // Blocking is an explicit opt-in on the tutorial (`blocksPage`), set only by

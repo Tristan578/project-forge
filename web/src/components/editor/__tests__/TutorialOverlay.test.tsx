@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { TutorialOverlay, ARROW_KEY_ROLES, KEYLESS_INPUT_TYPES } from '../TutorialOverlay';
+import { useIsDialogOpen } from '@spawnforge/ui';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 
 vi.mock('@/stores/onboardingStore', () => ({
@@ -86,6 +87,16 @@ describe('TutorialOverlay', () => {
   });
 
   // ── Basic rendering ───────────────────────────────────────────────────
+
+  it('reports tutorial-bubble presence to the celebration gate and clears it on unmount', () => {
+    function Probe() { return <span data-testid="dialog-presence">{String(useIsDialogOpen())}</span>; }
+    setupStore();
+    const { rerender } = render(<><TutorialOverlay /><Probe /></>);
+    expect(screen.getByTestId('dialog-presence')).toHaveTextContent('true');
+    setupStore({ activeTutorial: null });
+    rerender(<><TutorialOverlay /><Probe /></>);
+    expect(screen.getByTestId('dialog-presence')).toHaveTextContent('false');
+  });
 
   it('renders step title and description', () => {
     setupStore();

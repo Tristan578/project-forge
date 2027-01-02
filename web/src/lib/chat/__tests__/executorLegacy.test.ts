@@ -16,8 +16,10 @@ import type { EditorState, SceneNode } from '@/stores/editorStore';
 
 // ── Mock getCommandDispatcher (required by executor.ts wrapper) ───────────────
 const mockDispatch = vi.hoisted(() => vi.fn());
+const mockGetState = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/editorStore', () => ({
   getCommandDispatcher: vi.fn(() => mockDispatch),
+  useEditorStore: { getState: mockGetState },
   getCommandBatchDispatcher: vi.fn(() => null),
 }));
 
@@ -86,7 +88,7 @@ function makeStore(overrides: Record<string, unknown> = {}): EditorState {
     addGameComponent: vi.fn(),
     setQualityPreset: vi.fn(),
     reparentEntity: vi.fn(),
-    newScene: vi.fn(),
+    newScene: vi.fn(() => true),
     setScript: vi.fn(),
     updatePostProcessing: vi.fn(),
     spawnTerrain: vi.fn(),
@@ -478,13 +480,16 @@ describe('legacy: create_scene_from_description', () => {
 
   it('calls newScene when clearExisting is true', async () => {
     const store = makeStore({ primaryId: 'ent1' });
+    mockGetState.mockReturnValueOnce(store);
 
-    await executeToolCall('create_scene_from_description', {
+    const result = await executeToolCall('create_scene_from_description', {
       entities: [],
       clearExisting: true,
     }, store);
 
+    expect(mockGetState).toHaveBeenCalledOnce();
     expect(store.newScene).toHaveBeenCalledOnce();
+    expect(result.success).toBe(true);
   });
 
   it('does NOT call newScene when clearExisting is false', async () => {
