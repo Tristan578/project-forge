@@ -2,6 +2,7 @@
 
 import React, { useId, useState } from 'react';
 import { X } from 'lucide-react';
+import { useScrollLock } from '@spawnforge/ui';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 
 interface AssetUploadDialogProps {
@@ -77,6 +78,7 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
 
   const dialogRef = useDialogA11y();
   const aiGeneratedId = useId();
+  useScrollLock(true);
 
   return (
     <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="asset-upload-title" className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">

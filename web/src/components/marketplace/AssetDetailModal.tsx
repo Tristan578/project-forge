@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { X, Star, Download, ExternalLink, Sparkles, ShoppingCart } from 'lucide-react';
+import { useScrollLock } from '@spawnforge/ui';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useMarketplaceStore } from '@/stores/marketplaceStore';
 
@@ -110,6 +111,7 @@ export function AssetDetailModal({ assetId, onClose }: AssetDetailModalProps) {
   };
 
   const dialogRef = useDialogA11y(onClose);
+  useScrollLock(true);
   if (!asset) {
     return (
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Asset" className="fixed inset-0 bg-black/80 flex flex-col items-center justify-center gap-4 z-50">

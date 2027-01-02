@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@/test/utils/componentTestUtils';
 import { WelcomeModal } from '../WelcomeModal';
+import { useIsDialogOpen } from '@spawnforge/ui';
 import { useWorkspaceStore, type WorkspaceState } from '@/stores/workspaceStore';
 import { useOnboardingStore, type OnboardingState } from '@/stores/onboardingStore';
 import { useChatStore } from '@/stores/chatStore';
@@ -94,6 +95,14 @@ describe('WelcomeModal', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     cleanup();
+  });
+
+  it('reports presence to the celebration visibility gate until it is dismissed', () => {
+    function Probe() { return <span data-testid="dialog-presence">{String(useIsDialogOpen())}</span>; }
+    render(<><WelcomeModal /><Probe /></>);
+    expect(screen.getByTestId('dialog-presence')).toHaveTextContent('true');
+    fireEvent.click(screen.getByRole('button', { name: /Skip/i }));
+    expect(screen.getByTestId('dialog-presence')).toHaveTextContent('false');
   });
 
   it('renders the modal with Welcome heading', () => {

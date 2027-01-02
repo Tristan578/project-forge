@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   checkMilestone,
   hasCelebrated,
+  recordMilestone,
   resetMilestones,
   getCelebratedMilestones,
   MILESTONE_STORAGE_KEY,
@@ -63,9 +64,9 @@ describe('milestones', () => {
       expect(data?.message).not.toBe('');
     });
 
-    it('returns data for FIRST_AI_GENERATION', () => {
-      const data = checkMilestone('FIRST_AI_GENERATION');
-      expect(data?.title).not.toBe('');
+    it('records a quiet milestone, which has nothing to show', () => {
+      recordMilestone('FIRST_AI_GENERATION');
+      expect(hasCelebrated('FIRST_AI_GENERATION')).toBe(true);
     });
 
     it('returns data for ENTITY_COUNT_50', () => {

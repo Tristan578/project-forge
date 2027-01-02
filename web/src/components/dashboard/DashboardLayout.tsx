@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { UserButton } from '@clerk/nextjs';
 import { BarChart3, Settings, Plus } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { ProjectCard } from './ProjectCard';
+import { useDashboardScrollLock } from './useDashboardScrollLock';
 import { NewProjectDialog } from './NewProjectDialog';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { FRESH_ENGINE_PROJECT_TYPE } from '@/lib/scenes/sceneProjectType';
@@ -29,6 +30,26 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
   const [loading, setLoading] = useState(initialProjects === undefined);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [showNewDialog, setShowNewDialog] = useState(false);
+  const scrollRegion = useRef<HTMLElement>(null);
+  useDashboardScrollLock(showNewDialog, scrollRegion);
+  const newProjectRef = useRef<HTMLButtonElement>(null);
+  const pendingDeleteFocus = useRef<{ id: string; origin: HTMLButtonElement; region: HTMLElement; candidates: string[] } | null>(null);
+
+  // A successful DELETE retires its invoking DOM control. Transfer focus only
+  // after the list has committed, and only if the user stayed with that control.
+  useLayoutEffect(() => {
+    const pending = pendingDeleteFocus.current;
+    if (!pending || projects.some(p => p.id === pending.id)) return;
+    pendingDeleteFocus.current = null;
+    const active = document.activeElement;
+    if (active !== document.body && active !== pending.origin) return;
+    const remaining = [...pending.region.querySelectorAll<HTMLButtonElement>('button[data-project-action-id]')];
+    const target = pending.candidates.map(id => remaining.find(button => button.dataset.projectActionId === id))
+      .find((button): button is HTMLButtonElement => !!button) ?? remaining[0] ?? newProjectRef.current;
+    // If the next card is offscreen, ordinary focus reveals it after the
+    // accepted removal; cancellation and the pending origin never scroll.
+    target?.focus();
+  }, [projects]);
   // Settings page is at /settings (full page, not modal)
 
   const fetchProjects = useCallback(async () => {
@@ -97,9 +118,20 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
   };
 
   const handleDelete = async (id: string) => {
+    // ProjectCard restores its trigger synchronously before invoking this callback.
+    // Determine the next card, then the preceding cards in reverse, from the actual
+    // list at confirmation. The layout effect skips candidates concurrently removed.
+    const active = document.activeElement;
+    const origin = active instanceof HTMLButtonElement && active.dataset.projectActionId === id ? active : null;
+    const region = origin?.closest('main');
+    const index = projects.findIndex(p => p.id === id);
+    const candidates = index < 0 ? [] : [...projects.slice(index + 1), ...projects.slice(0, index).reverse()].map(p => p.id);
     try {
       const res = await fetch(`/api/projects/${id}`, { method: 'DELETE' });
       if (res.ok) {
+        if (origin && region && document.activeElement === origin) {
+          pendingDeleteFocus.current = { id, origin, region, candidates };
+        }
         setProjects((prev) => prev.filter((p) => p.id !== id));
       }
     } catch (err) {
@@ -154,13 +186,14 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
         </header>
 
         {/* Main content */}
-        <main className="flex-1 overflow-y-auto p-8">
+        <main ref={scrollRegion} className="flex-1 overflow-y-auto p-8">
           {/* New Project Button */}
           <div className="mb-8 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-zinc-200">
               My Projects
             </h2>
             <button
+              ref={newProjectRef}
               onClick={() => setShowNewDialog(true)}
               className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:opacity-90"
             >
@@ -213,6 +246,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
                 <ProjectCard
                   key={project.id}
                   project={project}
+                  scrollRegion={scrollRegion}
                   onOpen={handleOpen}
                   onDelete={handleDelete}
                   onRename={handleRename}
