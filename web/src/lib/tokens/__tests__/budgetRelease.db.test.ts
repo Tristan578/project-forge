@@ -2,16 +2,18 @@
 /** Actual synthetic PostgreSQL settlement regressions; no live token accounts. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { drizzle } from 'drizzle-orm/neon-http';
+import { neon, neonConfig, NeonDbError } from '@neondatabase/serverless';
 import type { RetryOptions } from '@/lib/db/withRetry';
 import type { TestHarness, SeedUserOverrides } from '@/lib/db/__tests__/pgliteHarness';
 
 const harnessRef = vi.hoisted(() => ({ current: null as TestHarness | null }));
-const faultState = vi.hoisted(() => ({ pending: '' as '' | 'before' | 'after', code: 'ECONNRESET' as 'ECONNRESET' | 'UND_ERR_SOCKET', armed: false, optedAttempts: [] as number[], recoveryFault: false }));
+const faultState = vi.hoisted(() => ({ pending: '' as '' | 'before' | 'after', error: null as DrizzleQueryError | null, armed: false, optedAttempts: [] as number[], recoveryFault: false }));
 vi.mock('server-only', () => ({}));
 const harness = () => harnessRef.current!;
 vi.mock('@/lib/db/client', async () => {
   const { withRetry } = await import('@/lib/db/withRetry');
-  const { DrizzleQueryError } = await import('drizzle-orm/errors');
   return {
     getNeonSql: () => harness().neonSql,
     getDb: () => harness().db,
@@ -22,11 +24,11 @@ vi.mock('@/lib/db/client', async () => {
         if (index >= 0) faultState.optedAttempts[index]!++;
         const fault = faultState.pending;
         faultState.pending = '';
-        const err = new DrizzleQueryError('synthetic parameterized statement', [],
-          Object.assign(new Error(faultState.code === 'ECONNRESET' ? 'connection reset by peer' : 'other side closed'), { code: faultState.code }));
-        if (fault === 'before') throw err;
+        const error = faultState.error;
+        if (fault && !error) throw new Error('Missing precomputed driver failure');
+        if (fault === 'before') throw error;
         const result = await operation();
-        if (fault === 'after') throw err;
+        if (fault === 'after') throw error;
         return result;
       }, { ...options, maxAttempts: 3, baseDelayMs: 0, jitterFactor: 0 });
     },
@@ -39,7 +41,46 @@ import { refundTokenAmount } from '../service';
 
 beforeAll(async () => { harnessRef.current = await createTestHarness(); });
 afterAll(async () => { await harnessRef.current?.close(); });
-beforeEach(async () => { faultState.pending = ''; faultState.code = 'ECONNRESET'; faultState.armed = false; faultState.optedAttempts = []; faultState.recoveryFault = false; await harness().truncateAll(); });
+beforeEach(async () => { faultState.pending = ''; faultState.error = null; faultState.armed = false; faultState.optedAttempts = []; faultState.recoveryFault = false; await harness().truncateAll(); });
+
+type DriverFault = 'ECONNRESET' | 'UND_ERR_SOCKET' | 'http503';
+
+// Execute through the installed Drizzle/neon-http adapter, with Neon fetch
+// replaced before creating the client. Only the transport is synthetic; the
+// actual driver creates the NeonDbError and Drizzle creates its wrapper.
+// Capture the failure before arming the separate disposable PGlite operation.
+async function driverFailure(kind: DriverFault): Promise<DrizzleQueryError> {
+  const previous = neonConfig.fetchFunction;
+  const fakeFetch = vi.fn(async () => {
+    if (kind === 'http503') return new Response('', { status: 503 });
+    throw new TypeError('fetch failed', {
+      cause: Object.assign(new Error(kind === 'ECONNRESET' ? 'connection reset by peer' : 'other side closed'), { code: kind }),
+    });
+  });
+  neonConfig.fetchFunction = fakeFetch;
+  try {
+    const db = drizzle(neon('postgres://synthetic:synthetic@localhost.invalid/synthetic'));
+    await db.execute(sql`SELECT 1`);
+    throw new Error('Expected synthetic driver failure');
+  } catch (error) {
+    if (!(error instanceof DrizzleQueryError) || !(error.cause instanceof NeonDbError)) throw error;
+    expect(fakeFetch).toHaveBeenCalledTimes(1);
+    const driver = error.cause;
+    expect(driver.code).toBeUndefined();
+    if (kind === 'http503') {
+      expect(driver.message).toBe('Server error (HTTP status 503): ');
+      expect(driver.sourceError).toBeUndefined();
+    } else {
+      expect(driver.sourceError).toBeInstanceOf(TypeError);
+      expect((driver.sourceError as Error).cause).toMatchObject({
+        code: kind, message: kind === 'ECONNRESET' ? 'connection reset by peer' : 'other side closed',
+      });
+    }
+    return error;
+  } finally {
+    neonConfig.fetchFunction = previous;
+  }
+}
 
 async function user(tokens: SeedUserOverrides = { monthlyTokens: 100 }) {
   return (await seedUser(harness().neonSql, { tier: 'creator', ...tokens })).id;
@@ -86,17 +127,28 @@ describe('reservation compatibility settlement', () => {
 
   it.each([
     ['before', false, 'ECONNRESET'], ['after', false, 'ECONNRESET'],
-    ['before', false, 'UND_ERR_SOCKET'], ['after', true, 'UND_ERR_SOCKET'],
+    ['before', false, 'UND_ERR_SOCKET'], ['after', false, 'UND_ERR_SOCKET'], ['after', true, 'UND_ERR_SOCKET'],
+    ['before', false, 'http503'], ['after', false, 'http503'], ['after', true, 'http503'],
   ] as const)('preserves exact monthly/addon allocation and recovers a real wrapped outage %s the atomic write (recovery read fault=%s, code=%s)', async (fault, recoveryFault, code) => {
     const id = await user({ monthlyTokens: 10, addonTokens: 90 }); const reservation = await reserve(id);
-    faultState.pending = fault; faultState.armed = true; faultState.recoveryFault = recoveryFault; faultState.code = code;
+    faultState.error = await driverFailure(code);
+    faultState.pending = fault; faultState.armed = true; faultState.recoveryFault = recoveryFault;
     const result = await releaseUnusedBudget(id, reservation, 0);
     faultState.armed = false;
     expect(faultState.optedAttempts).toEqual(fault === 'before' ? [2] : [2, recoveryFault ? 2 : 1]);
     expect(result.refunded).toBe(30);
     expect(await pools(id)).toEqual({ monthlyUsed: 0, addon: 90 });
     expect(await ledger(id)).toBe(0);
-    expect((await harness().db.execute(sql`SELECT tokens FROM token_usage WHERE user_id = ${id}::uuid AND operation = 'partial_refund'`)).rows).toEqual([{ tokens: -30 }]);
+    const receipts = (await harness().db.execute(sql`
+      SELECT refund.tokens, refund.metadata->>'refundedUsageId' AS reservation_key,
+        refund.metadata->>'releaseId' AS release_key,
+        reserved.metadata->>'releaseId' AS reserved_key
+      FROM token_usage refund JOIN token_usage reserved ON reserved.id = ${reservation}::uuid
+      WHERE refund.user_id = ${id}::uuid AND refund.operation = 'partial_refund'
+    `)).rows;
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({ tokens: -30, reservation_key: reservation, release_key: expect.any(String) });
+    expect(receipts[0]!.release_key).toBe(receipts[0]!.reserved_key);
     expect((await releaseUnusedBudget(id, reservation, 0)).refunded).toBe(0);
   });
 
@@ -169,6 +221,7 @@ describe('reservation compatibility settlement', () => {
 
   it('writes a canonical reservation identity and recovers lost response for an uppercase caller', async () => {
     const id = await user(); const reservation = await casefulReservation(id);
+    faultState.error = await driverFailure('ECONNRESET');
     faultState.pending = 'after'; faultState.armed = true;
     const result = await releaseUnusedBudget(id, reservation.toUpperCase(), 0);
     faultState.armed = false;
