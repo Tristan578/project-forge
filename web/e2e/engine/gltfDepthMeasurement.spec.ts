@@ -37,12 +37,39 @@ async function attached(page: Page, id: string) {
   // An AnimationPlayer report only comes after the model's hidden parts have
   // spawned; rerun selection if the async loader was not yet done. This is
   // the same real-engine witness used by mergeKeepsChildren.spec.ts.
-  await expect.poll(() => page.evaluate(entityId => {
-    const state = (window.__EDITOR_STORE as Store).getState();
-    if (state.primaryAnimation?.entityId === entityId) return true;
-    state.selectEntity(entityId, 'replace');
-    return false;
-  }, id), soon).toBe(true);
+  let mirrorConfirmed = false;
+  try {
+    await expect.poll(() => page.evaluate(entityId => {
+      const state = (window.__EDITOR_STORE as Store).getState();
+      if (state.primaryAnimation?.entityId === entityId) return true;
+      state.selectEntity(entityId, 'replace');
+      return false;
+    }, id), soon).toBe(true);
+    mirrorConfirmed = true;
+  } finally {
+    // Preserve the original selection assertion. Independently query the
+    // native registry even when the mirror times out, and attach the actual
+    // response; this distinguishes no player/clip from a dropped UI report.
+    const observation = await page.evaluate(async entityId => {
+      const state = (window.__EDITOR_STORE as Store).getState();
+      return {
+        primaryId: state.primaryId,
+        describedId: state.describedId,
+        mirror: state.primaryAnimation,
+        object: await window.__FORGE_READ_OBJECT?.(entityId) ?? null,
+      };
+    }, id);
+    await test.info().attach(`animation-${id}`, {
+      body: JSON.stringify({ mirrorConfirmed, ...observation }),
+      contentType: 'application/json',
+    });
+    if (mirrorConfirmed) {
+      expect(observation.object).toMatchObject({
+        found: true, entityId: id,
+        animation: { entityId: id, availableClips: expect.arrayContaining([expect.objectContaining({ name: 'Depth probe' })]) },
+      });
+    }
+  }
   await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().clearSelection());
 }
 
