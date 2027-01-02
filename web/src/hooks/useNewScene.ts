@@ -6,7 +6,7 @@ import { isOpenSceneOnlyHere } from '@/lib/projects/cloudScenes';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { showError } from '@/lib/toast';
-import { useEditorStore } from '@/stores/editorStore';
+import { getSceneReplacementRevision, useEditorStore } from '@/stores/editorStore';
 import { hasScriptDrafts } from '@/stores/scriptDraftStore';
 
 /** Replace the open scene with a new one, after a question when something would be lost. `NewSceneQuestion` draws it. */
@@ -63,8 +63,13 @@ export function useNewScene({ aboveNotice = false }: { aboveNotice?: boolean } =
     // asked for it. Preemption/unmount also invalidates this ticket before
     // an asynchronous cloud check or confirmation may finish.
     const origin = aboveNotice ? useEditorStore.getState() : null;
+    const originReplacement = getSceneReplacementRevision();
     const current = () => ticket === request.current && (!origin || (
       useEditorStore.getState().projectId === origin.projectId &&
+      useEditorStore.getState().projectRevision === origin.projectRevision &&
+      useEditorStore.getState().activeSceneId === origin.activeSceneId &&
+      useEditorStore.getState().sceneLoadCount === origin.sceneLoadCount &&
+      getSceneReplacementRevision() === originReplacement &&
       useEditorStore.getState().sceneOperationRevision === origin.sceneOperationRevision &&
       useEditorStore.getState().sceneLoadError === origin.sceneLoadError
     ));

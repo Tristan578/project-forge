@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SceneLoadErrorNotice } from '../SceneLoadErrorNotice';
-import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
+import { useEditorStore, setCommandDispatcher, getCommandDispatcher, getCommandBatchDispatcher, setCommandBatchDispatcher } from '@/stores/editorStore';
+import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { isOpenSceneOnlyHere } from '@/lib/projects/cloudScenes';
 
@@ -25,7 +26,7 @@ beforeEach(() => {
   dispatch.mockReturnValue({ success: true });
   setCommandDispatcher(dispatch);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.mocked(isOpenSceneOnlyHere).mockReset(); });
+afterEach(() => { cleanup(); setCommandBatchDispatcher(undefined); vi.unstubAllGlobals(); vi.mocked(isOpenSceneOnlyHere).mockReset(); });
 
 describe('compact lockout recovery action', () => {
   it('offers New Scene inside the notice, asks before discarding, returns focus on cancel then accepts a new scene', async () => {
@@ -94,4 +95,65 @@ describe('compact lockout recovery action', () => {
     await act(async () => { resolve(false); });
     expect(dispatch).not.toHaveBeenCalledWith('new_scene', expect.anything());
   });
+  it('rejects a confirmation after actual project A→B→A ownership changes', async () => {
+    useEditorStore.setState({ projectId: 'A' });
+    render(<SceneLoadErrorNotice />);
+    await act(async () => { fireEvent.click(action()); });
+    act(() => {
+      useEditorStore.getState().setProjectId('B');
+      useEditorStore.getState().setProjectId('A');
+    });
+    await act(async () => { fireEvent.click(within(modal()).getByRole('button', { name: 'Confirm' })); });
+    expect(dispatch).not.toHaveBeenCalledWith('new_scene', expect.anything());
+  });
+
+  const replacements = ['new_scene', 'load_scene', 'import_scene_json'] as const;
+  const paths = ['raw', 'batch'] as const;
+  const outcomes = ['accepted', 'uncertain', 'refused'] as const;
+  it.each(paths.flatMap(path => replacements.flatMap(command => outcomes.map(outcome => ({ path, command, outcome })))))(
+    'scopes confirmation to current scene ($path $command $outcome)', async ({ path, command, outcome }) => {
+      const reply = outcome === 'accepted' ? { success: true } : {
+        success: false, error: 'engine refused', ...(outcome === 'uncertain' ? { threw: true as const } : {}),
+      };
+      setCommandBatchDispatcher(() => ({ ...reply, results: [reply] }));
+      render(<SceneLoadErrorNotice />);
+      await act(async () => { fireEvent.click(action()); });
+      act(() => {
+        if (path === 'raw') {
+          dispatch.mockReturnValueOnce(reply);
+          getCommandDispatcher()!(command, {});
+        } else getCommandBatchDispatcher()!([{ command, payload: {} }]);
+      });
+      dispatch.mockClear();
+      await act(async () => { fireEvent.click(within(modal()).getByRole('button', { name: 'Confirm' })); });
+      if (outcome === 'refused') expect(dispatch).toHaveBeenCalledWith('new_scene', expect.anything());
+      else {
+        expect(dispatch).not.toHaveBeenCalledWith('new_scene', expect.anything());
+        expect(useEditorStore.getState().sceneLoadError).toEqual(error);
+      }
+    },
+  );
+
+  it('rejects after an actual receipt independently of dispatch tracking', async () => {
+    render(<SceneLoadErrorNotice />);
+    await act(async () => { fireEvent.click(action()); });
+    await act(async () => { handleTransformEvent('SCENE_LOADED', { name: 'Incoming' }, useEditorStore.setState, useEditorStore.getState); });
+    await act(async () => { fireEvent.click(within(modal()).getByRole('button', { name: 'Confirm' })); });
+    expect(dispatch).not.toHaveBeenCalledWith('new_scene', expect.anything());
+  });
+
+  it('rejects a pending cloud-only check after accepted raw scene replacement', async () => {
+    let resolve!: (value: boolean) => void;
+    vi.mocked(isOpenSceneOnlyHere).mockReturnValueOnce(new Promise(r => { resolve = r; }));
+    useEditorStore.setState({ sceneModified: false, openSceneModified: false, projectId: 'project' });
+    render(<SceneLoadErrorNotice />);
+    fireEvent.click(action());
+    expect(resolve).toBeDefined();
+    act(() => { getCommandDispatcher()!('import_scene_json', { json: '{}' }); });
+    dispatch.mockClear();
+    await act(async () => { resolve(false); });
+    expect(dispatch).not.toHaveBeenCalledWith('new_scene', expect.anything());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
 });

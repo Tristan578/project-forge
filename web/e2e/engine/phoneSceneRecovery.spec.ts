@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { emptySceneFile } from '../../src/lib/scenes/sceneValidation';
 import { E2E_HYDRATION_TIMEOUT_MS } from '../../src/lib/config/timeouts';
+import { save } from '../lib/saveScene';
 import { E2E_TIMEOUT_ENGINE_FULL_MS, E2E_TIMEOUT_LOAD_MS, E2E_TIMEOUT_TEST_MS } from '../constants';
 
 type Store = typeof useEditorStore;
@@ -98,5 +99,38 @@ test.describe('Compact scene lockout recovery [substituted: project server] @eng
     await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount)).toBeGreaterThan(before);
     await expect.poll(containsCube).toBe(false);
     expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadError)).toBeNull();
+
+    // An old confirmation cannot authorize removal of a raw-imported scene.
+    // Save only the synthetic local marker, then force the real lockout again.
+    const marker = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', 'Incoming recovery marker'));
+    expect(marker).toBeTruthy();
+    const containsMarker = () => page.evaluate(id => Object.hasOwn((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, id!), marker);
+    await expect.poll(containsMarker).toBe(true);
+    const incoming = await save(page);
+    const outgoing = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', 'Unsaved after marker save'));
+    expect(outgoing).toBeTruthy();
+    await expect.poll(() => page.evaluate(id => {
+      const s = (window.__EDITOR_STORE as Store).getState();
+      return Object.hasOwn(s.sceneGraph.nodes, id!) && (s.sceneModified || s.openSceneModified);
+    }, outgoing)).toBe(true);
+    expect(await page.evaluate(json => (window.__EDITOR_STORE as Store).getState().loadScene(json, { projectSet: 'ignore' }), malformed)).toBe(false);
+    await expect(notice).toBeVisible();
+    await action.tap();
+    await expect(confirm).toBeVisible();
+    const beforeImport = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount);
+    expect(await page.evaluate(json => window.__FORGE_DISPATCH?.('import_scene_json', { json }), incoming)).toBe(true);
+    await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount)).toBeGreaterThan(beforeImport);
+    await expect.poll(containsMarker).toBe(true);
+    await expect.poll(() => page.evaluate(id => Object.hasOwn((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, id!), outgoing)).toBe(false);
+    const imported = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount);
+    await confirm.tap();
+    await expect(question).toHaveCount(0);
+    // Observe multiple actual engine frame opportunities after Confirm.
+    await page.evaluate(async () => {
+      for (let i = 0; i < 6; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    });
+    expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount)).toBe(imported);
+    expect(await containsMarker()).toBe(true);
+    await expect(notice).toBeVisible();
   });
 });

@@ -322,6 +322,14 @@ function reportCommandRejected(
  */
 const SCENE_REPLACING_COMMANDS: ReadonlySet<string> = new Set(['load_scene', 'new_scene', 'import_scene_json']);
 
+// Monotonic authorization boundary for async actions that belong to one
+// scene. Unlike a receipt count, this changes immediately when a tracked
+// replacement was accepted or may have been applied. Clean refusals retain it.
+let sceneReplacementRevision = 0;
+export function getSceneReplacementRevision(): number {
+  return sceneReplacementRevision;
+}
+
 /**
  * Does the caller of this answer report it to the user itself, so the generic
  * toast would be a second notice for one event?
@@ -437,6 +445,8 @@ type CommandDispatcher = (command: string, payload: unknown) => CommandResponse 
 let _dispatchCommand: CommandDispatcher | null = null;
 
 export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
+  // A newly bound engine cannot inherit an old scene authorization.
+  sceneReplacementRevision += 1;
   // Wrap dispatcher to emit Vercel analytics + Sentry breadcrumb for every
   // engine command. Tracking is fire-and-forget and never blocks dispatch.
   const tracked: CommandDispatcher = (command, payload) => {
@@ -471,6 +481,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
       // (`engine/src/bridge/mod.rs`).
       if (!isEngineRefusal(response)) invalidateCameraWrite(command, payload);
       if (SCENE_REPLACING_COMMANDS.has(command) && !isEngineRefusal(response)) {
+        sceneReplacementRevision += 1;
         invalidateCameraSceneAuthority();
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
@@ -573,6 +584,7 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
         if (outcomeUnknown || result?.results[i]?.success === true) invalidateCameraWrite(command, payload);
       }
       if (replaced) {
+        sceneReplacementRevision += 1;
         invalidateCameraSceneAuthority();
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
