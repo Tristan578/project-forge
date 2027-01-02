@@ -51,6 +51,7 @@ describe('tilemaps', () => {
   const layer = {
     name: 'Ground', tiles: [3, null, 7], visible: false, opacity: 0.5, isCollision: true,
     collisionShapes: ['full', 'none', 'slopeLeft'],
+    autotileRuleSets: [{ id: 'grass', name: 'Grass', neighbors: 'eight', rules: [{ mask: 255, tile: 4 }], defaultTile: null }],
   };
   const tilemap = { tilesetAssetId: 'tiles', tileSize: [16, 24], mapSize: [3, 1], origin: 'Center', layers: [layer] };
 

@@ -28,6 +28,7 @@
 // import of `@/stores/` drags the client-only store into a server graph and breaks
 // `next build` (see `.claude/rules/gotchas.md` → the RSC-boundary entry).
 import type {
+  AutotileRuleSet,
   CollisionShape,
   SpriteData,
   SpriteAnchor,
@@ -253,6 +254,8 @@ export function parseTilemapWire(source: unknown): TilemapData | null {
       opacity: finite(raw.opacity, 1),
       isCollision: raw.isCollision === true,
       ...readCollisionShapes(raw.collisionShapes),
+      // As the engine sent them: its own type has checked every field.
+      ...(Array.isArray(raw.autotileRuleSets) ? { autotileRuleSets: raw.autotileRuleSets as AutotileRuleSet[] } : {}),
     });
   }
 

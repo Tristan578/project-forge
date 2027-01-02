@@ -1158,6 +1158,13 @@ mod scene_round_trip_tests {
                     CollisionShape::SlopeLeft,
                     CollisionShape::None,
                 ],
+                autotile_rule_sets: vec![crate::core::tilemap::AutotileRuleSet {
+                    id: "grass".to_string(),
+                    name: "Grass".to_string(),
+                    neighbors: crate::core::tilemap::AutotileNeighbors::Eight,
+                    rules: vec![crate::core::tilemap::AutotileRule { mask: 255, tile: 7 }],
+                    default_tile: Some(9),
+                }],
             }],
             origin: TilemapOrigin::Center,
         }

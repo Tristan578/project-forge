@@ -341,6 +341,21 @@ export interface TilemapLayer {
    * does not generate runtime colliders yet (#9814).
    */
   collisionShapes?: CollisionShape[];
+  /** How the terrains of this layer look at their edges. A layer without any has no key. */
+  autotileRuleSets?: AutotileRuleSet[];
+}
+
+/**
+ * The tiles of one terrain, by what lies around a cell. `terrain_bitmask` in
+ * `engine/src/core/tilemap.rs` says which number stands for which neighbors.
+ */
+export interface AutotileRuleSet {
+  id: string;
+  name: string;
+  neighbors: 'four' | 'eight';
+  rules: { mask: number; tile: number }[];
+  /** For a cell that no rule describes. */
+  defaultTile: number | null;
 }
 
 export interface TilemapData {
