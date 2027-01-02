@@ -6,6 +6,8 @@
  * @vitest-environment jsdom
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { SceneSettings } from '../SceneSettings';
@@ -155,6 +157,15 @@ describe('SceneSettings', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  // This fails when the engine learns to draw it, so that the note goes away then.
+  it('says that the strength of the sky light does not show as long as the engine does not draw it', () => {
+    const isDrawn = ['core/environment.rs', 'bridge/material.rs'].some((file) =>
+      readFileSync(join(process.cwd(), '../engine/src', file), 'utf8').includes('EnvironmentMapLight'));
+    setupStore({ environment: { ...defaultState.environment, skyboxPreset: 'sunset' } });
+    render(<SceneSettings />);
+    expect(screen.queryAllByText(/does not light the scene yet/)).toHaveLength(isDrawn ? 0 : 1);
   });
 
   // ── Basic rendering ───────────────────────────────────────────────────

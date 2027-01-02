@@ -323,6 +323,10 @@ export function SceneSettings() {
             </div>
           )}
 
+          {(environment.skyboxPreset ?? environment.skyboxAssetId) && (
+            <p className="text-xs text-[var(--sf-text-secondary)]">IBL is saved, but does not light the scene yet.</p>
+          )}
+
           {/* IBL Rotation (shown when skybox active) */}
           {/* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- used only for its truthiness (is a skybox configured at all); ?? cannot substitute this OR */}
           {(environment.skyboxPreset || environment.skyboxAssetId) && (

@@ -723,6 +723,7 @@ export const MaterialInspector = memo(function MaterialInspector() {
         <CollapsibleSection title="Clearcoat">
           <SliderRow label="Intensity" value={primaryMaterial.clearcoat ?? 0} onChange={(v) => handleUpdate({ clearcoat: v })} tooltipTerm="clearcoatIntensity" />
           <SliderRow label="Roughness" value={primaryMaterial.clearcoatPerceptualRoughness ?? 0.5} onChange={(v) => handleUpdate({ clearcoatPerceptualRoughness: v })} tooltipTerm="clearcoatRoughness" />
+          <p className="text-xs text-[var(--sf-text-secondary)]">These three maps are saved with the object, but do not show yet.</p>
           <TextureSlot label="Coat Map" slot="clearcoat" textureRef={primaryMaterial.clearcoatTexture} entityId={primaryId} tooltipTerm="clearcoatMap" />
           <TextureSlot label="Rough Map" slot="clearcoat_roughness" textureRef={primaryMaterial.clearcoatRoughnessTexture} entityId={primaryId} tooltipTerm="clearcoatRoughMap" />
           <TextureSlot label="Normal Map" slot="clearcoat_normal" textureRef={primaryMaterial.clearcoatNormalTexture} entityId={primaryId} tooltipTerm="clearcoatNormal" />

@@ -5,6 +5,8 @@
  * @vitest-environment jsdom
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { MaterialInspector } from '../MaterialInspector';
@@ -350,6 +352,16 @@ describe('MaterialInspector', () => {
     expect(screen.getByText('Offset X').textContent).toBe('Offset X');
     expect(screen.getByText('Scale X').textContent).toBe('Scale X');
     expect(screen.getByText('Rotation').textContent).toBe('Rotation');
+  });
+
+  // This fails when the engine learns to draw them, so that the note goes away then.
+  it('says that the clearcoat maps do not show as long as the engine does not draw them', () => {
+    const engine = readFileSync(join(process.cwd(), '../engine/src/core/material.rs'), 'utf8');
+    const isDrawn = /material\.clearcoat_(normal_|roughness_)?texture = /.test(engine);
+    setupStore();
+    render(<MaterialInspector />);
+    fireEvent.click(screen.getByText('Clearcoat'));
+    expect(screen.queryAllByText(/do not show yet/)).toHaveLength(isDrawn ? 0 : 1);
   });
 
   it('Clearcoat section expands on click', () => {
