@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { useScrollLock } from '@spawnforge/ui';
 import { ArrowRight, X } from 'lucide-react';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { TUTORIALS, TutorialStep } from '@/data/tutorials';
@@ -21,6 +22,7 @@ export function TutorialOverlay() {
 
   const tutorial = TUTORIALS.find(t => t.id === activeTutorial);
   const currentStep: TutorialStep | undefined = tutorial?.steps[tutorialStep];
+  useScrollLock(currentStep !== undefined);
 
   const updatePosition = useCallback(() => {
     if (!currentStep?.target) return;

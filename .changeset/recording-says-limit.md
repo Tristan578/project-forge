@@ -2,4 +2,4 @@
 "web": patch
 ---
 
-The Playtest panel says that a recording of your input ends by itself after 120 ticks, which is two seconds at 60 frames a second, and tells you when that has happened. It used to stop without a word.
+The Playtest panel explains both existing recording limits (120 ticks or 30 seconds since recording started), tells you which limit ended the recording automatically, and reports the actual captured ticks and duration. Input after the recorded portion is not included.

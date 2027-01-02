@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
+import { useDialogPresence } from '@spawnforge/ui';
 import { MousePointerClick, RotateCw, Keyboard, Sparkles, BookOpen, GraduationCap, Clock, Lightbulb } from 'lucide-react';
 import { TemplateGallery } from './TemplateGallery';
 import { IdeaGeneratorModal } from './IdeaGeneratorModal';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useChatStore } from '@/stores/chatStore';
@@ -27,7 +29,8 @@ export function WelcomeModal() {
     () => false,
   );
   const [dismissed, setDismissed] = useState(false);
-  const visible = shouldShow && !dismissed;
+  const visible = useMessageTurn('welcome', shouldShow && !dismissed);
+  useDialogPresence(visible);
   const [dontShowAgain, setDontShowAgain] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showIdeaGenerator, setShowIdeaGenerator] = useState(false);

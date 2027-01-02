@@ -10,7 +10,11 @@ describe('materialSlice — custom WGSL', () => {
   beforeEach(() => {
     mockDispatch = createMockDispatch();
     setMaterialDispatcher(mockDispatch);
-    store = createSliceStore(createMaterialSlice);
+    store = createSliceStore<MaterialSlice & { primaryId: string | null; describedId: string | null }>((...args) => ({
+      ...createMaterialSlice(...args),
+      primaryId: null,
+      describedId: null,
+    }));
   });
 
   afterEach(() => {

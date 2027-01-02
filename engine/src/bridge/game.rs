@@ -18,7 +18,7 @@ use crate::core::{
     game_components::{build_game_component, StagedGameComponents},
 };
 #[cfg(not(feature = "runtime"))]
-use crate::bridge::{log, Selection, SelectionChangedEvent};
+use crate::bridge::{log, Selection, SelectionReported};
 use crate::core::character_controller::{
     CharacterControllerDiagnostics, CharacterMotionState, DiagnosticsMirror, GroundedMirror,
 };
@@ -327,13 +327,17 @@ pub(super) fn emit_character_controller_diagnostics_system(
 pub(super) fn emit_game_camera_on_selection(
     selection: Res<Selection>,
     camera_query: Query<(&EntityId, Option<&GameCameraData>, Option<&ActiveGameCamera>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     for _event in selection_events.read() {
         if let Some(primary) = selection.primary {
             if let Ok((eid, cam_data, active)) = camera_query.get(primary) {
                 if let Some(data) = cam_data {
                     events::emit_game_camera_changed(&eid.0, &data.mode, &data.target_entity);
+                } else {
+                    // A selected non-camera is an authoritative absence, not
+                    // permission to infer absence from a missing browser map.
+                    events::emit_game_camera_removed(&eid.0);
                 }
                 if active.is_some() {
                     events::emit_active_game_camera_changed(Some(&eid.0));

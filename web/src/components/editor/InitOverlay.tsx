@@ -1,6 +1,7 @@
 'use client';
 
 import { Button, InlineAlert } from '@spawnforge/ui';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useEngineStatus, PHASE_LABELS, type PhaseStatus } from '@/hooks/useEngineStatus';
 import { copyInitLogToClipboard } from '@/lib/initLog';
 import { setPreferredBackend } from '@/hooks/useEngine';
@@ -179,6 +180,8 @@ export function InitOverlay() {
   } = useEngineStatus();
 
   const [copied, setCopied] = useState(false);
+  // Always seen, and the others wait for it.
+  useMessageTurn('engine', !isReady && (isTimedOut || Boolean(error)));
 
   // Don't render if ready
   if (isReady) {

@@ -84,6 +84,7 @@ const mockSetRightPanelTab = vi.fn();
 
 function setupStore(overrides: {
   primaryId?: string | null;
+  describedId?: string | null;
   primaryName?: string | null;
   primaryTransform?: { position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] } | null;
   primaryLight?: unknown;
@@ -91,11 +92,13 @@ function setupStore(overrides: {
   projectType?: '2d' | '3d';
   sceneGraph?: { nodes: Record<string, { components: string[] }>; rootIds: string[] };
   skeletons2d?: Record<string, unknown>;
+  engineMode?: 'edit' | 'play' | 'paused';
 } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
     const state = {
       primaryId: 'primaryId' in overrides ? overrides.primaryId : 'ent-1',
+      describedId: 'describedId' in overrides ? overrides.describedId : ('primaryId' in overrides ? overrides.primaryId : 'ent-1'),
       primaryName: overrides.primaryName ?? 'MyCube',
       primaryTransform: 'primaryTransform' in overrides ? overrides.primaryTransform : {
         position: [0, 0, 0] as [number, number, number],
@@ -109,6 +112,7 @@ function setupStore(overrides: {
       projectType: overrides.projectType ?? '3d',
       sceneGraph: overrides.sceneGraph ?? { nodes: { 'ent-1': { components: [] } }, rootIds: ['ent-1'] },
       skeletons2d: overrides.skeletons2d ?? {},
+      engineMode: overrides.engineMode ?? 'edit',
     };
     return selector(state);
   });
@@ -205,6 +209,21 @@ describe('InspectorPanel', () => {
     expect(screen.getByTestId('vec3-Scale')).toBeInTheDocument();
   });
 
+  it.each(['play', 'paused'] as const)('says when the details come back, and shows no empty parts, in %s', (engineMode) => {
+    setupStore({ primaryTransform: null, engineMode });
+    render(<InspectorPanel />);
+    expect(screen.getByText('MyCube')).toBeInTheDocument();
+    expect(screen.getByText(/come back when you press Stop/)).toBeInTheDocument();
+    expect(screen.queryByText('PhysicsInspector')).toBeNull();
+    expect(screen.queryByText(/Waiting for engine/)).toBeNull();
+  });
+
+  it('shows the details that are known while a game runs', () => {
+    setupStore({ engineMode: 'play' });
+    render(<InspectorPanel />);
+    expect(screen.getByText('PhysicsInspector')).toBeInTheDocument();
+  });
+
   // ── Loading skeleton ──────────────────────────────────────────────────
 
   it('shows loading skeleton when no transform yet', () => {
@@ -212,6 +231,17 @@ describe('InspectorPanel', () => {
     render(<InspectorPanel />);
     const skeletons = document.querySelectorAll('.animate-pulse');
     expect(skeletons.length).toBeGreaterThan(0);
+    expect(screen.queryByText('PhysicsInspector')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(/Waiting for engine data/);
+  });
+
+  it('hides stale Edit inspector controls until the selected object is described', () => {
+    setupStore({ primaryId: 'ent-2', describedId: 'ent-1' });
+    render(<InspectorPanel />);
+    expect(screen.getByRole('status')).toHaveTextContent(/Waiting for engine data/);
+    expect(screen.queryByText('PhysicsInspector')).toBeNull();
+    expect(screen.queryByText('MaterialInspector')).toBeNull();
+    expect(screen.queryByTestId('vec3-Position')).toBeNull();
   });
 
   // ── 3D project sections ───────────────────────────────────────────────

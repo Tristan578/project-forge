@@ -1,11 +1,24 @@
 import { test, expect, waitForEditorHydration } from '../fixtures/editor.fixture';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   E2E_TIMEOUT_SHORT_MS,
   E2E_TIMEOUT_ELEMENT_MS,
   E2E_TIMEOUT_INTERACTION_MS,
   E2E_TIMEOUT_TEST_MS,
 } from '../constants';
+
+/** Blank Project renders synchronously, the eleven registered templates do not.
+ *  Respect the existing interaction budget and retain the original >=12
+ *  requirement instead of observing the transient blank-only state or skipping.
+ */
+async function waitForTemplateCards(page: Page, gallery: Locator) {
+  const cards = gallery.locator('button').filter({ has: page.locator('h3') });
+  await expect.poll(() => cards.count(), {
+    timeout: E2E_TIMEOUT_INTERACTION_MS,
+    message: 'Waiting for the Blank Project and at least eleven real template cards',
+  }).toBeGreaterThanOrEqual(12);
+  return cards;
+}
 
 /**
  * Template gallery and starter bundle onboarding flow tests.
@@ -57,7 +70,7 @@ test.describe('Template Gallery @ui @dev', () => {
 
     // There must be at least the "Blank Project" card plus real template cards
     // TEMPLATE_REGISTRY has 11 entries + 1 Blank card = 12 total
-    const templateCards = galleryDialog.locator('button').filter({ has: page.locator('h3') });
+    const templateCards = await waitForTemplateCards(page, galleryDialog);
     const cardCount = await templateCards.count();
     expect(cardCount).toBeGreaterThanOrEqual(12);
   });
@@ -84,9 +97,9 @@ test.describe('Template Gallery @ui @dev', () => {
     await expect(galleryDialog).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
 
     // Every card must have a non-empty <h3> (name) and a <p> (description)
-    const cards = galleryDialog.locator('button').filter({ has: page.locator('h3') });
+    const cards = await waitForTemplateCards(page, galleryDialog);
     const count = await cards.count();
-    expect(count).toBeGreaterThan(0);
+    expect(count).toBeGreaterThanOrEqual(12);
 
     for (let i = 0; i < count; i++) {
       const card = cards.nth(i);
@@ -117,9 +130,11 @@ test.describe('Template Gallery @ui @dev', () => {
 
     const galleryDialog = page.locator('[role="dialog"][aria-labelledby="template-gallery-title"]');
     await expect(galleryDialog).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
+    const cards = await waitForTemplateCards(page, galleryDialog);
 
     // Difficulty badges are rendered as spans with 'capitalize' class
-    const difficultyBadges = galleryDialog.locator('span.capitalize');
+    // Check a real template rather than the synchronously rendered blank card.
+    const difficultyBadges = cards.nth(1).locator('span.capitalize');
     const badgeCount = await difficultyBadges.count();
     expect(badgeCount).toBeGreaterThan(0);
 
@@ -128,7 +143,7 @@ test.describe('Template Gallery @ui @dev', () => {
     expect(['beginner', 'intermediate', 'advanced']).toContain(firstBadge?.toLowerCase().trim());
 
     // "entities" text appears on non-blank cards
-    const entityLabels = galleryDialog.getByText(/\d+ entities/i);
+    const entityLabels = cards.nth(1).getByText(/\d+ entities/i);
     const labelCount = await entityLabels.count();
     expect(labelCount).toBeGreaterThan(0);
   });
@@ -239,14 +254,7 @@ test.describe('Template selection flow @ui @dev', () => {
     const galleryDialog = page.locator('[role="dialog"][aria-labelledby="template-gallery-title"]');
 
     // Pick the first real template card (not Blank Project)
-    const templateCards = galleryDialog.locator('button').filter({ has: page.locator('h3') });
-    const count = await templateCards.count();
-
-    // Skip if no template cards loaded yet (async import delay)
-    if (count < 2) {
-      test.skip(true, 'Template cards not loaded — async import may be slow in this environment');
-      return;
-    }
+    const templateCards = await waitForTemplateCards(page, galleryDialog);
 
     // Second card is the first real template (after Blank Project)
     const firstTemplate = templateCards.nth(1);
@@ -264,12 +272,7 @@ test.describe('Template selection flow @ui @dev', () => {
     await openTemplateGallery(page);
 
     const galleryDialog = page.locator('[role="dialog"][aria-labelledby="template-gallery-title"]');
-    const templateCards = galleryDialog.locator('button').filter({ has: page.locator('h3') });
-
-    if ((await templateCards.count()) < 2) {
-      test.skip(true, 'Template cards not available');
-      return;
-    }
+    const templateCards = await waitForTemplateCards(page, galleryDialog);
 
     await templateCards.nth(1).click();
     await expect(galleryDialog.getByRole('alert')).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });

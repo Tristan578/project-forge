@@ -1,6 +1,7 @@
 'use client';
 
 import { X, CheckCircle2, Circle, Lock } from 'lucide-react';
+import { useScrollLock } from '@spawnforge/ui';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { TUTORIALS } from '@/data/tutorials';
@@ -58,6 +59,7 @@ export function OnboardingPanel() {
   const { projectType } = useProjectType();
 
   const dialogRef = useDialogA11y(() => setShowOnboardingPanel(false));
+  useScrollLock(showOnboardingPanel);
   if (!showOnboardingPanel) return null;
 
   const filteredTasks = getTasksForProjectType(ONBOARDING_TASKS, (projectType ?? '3d') as ProjectType);

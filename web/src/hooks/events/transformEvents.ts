@@ -72,10 +72,14 @@ export function handleTransformEvent(
   switch (type) {
     case 'SELECTION_CHANGED': {
       const payload = castPayload<{ selectedIds: string[]; primaryId: string | null; primaryName: string | null }>(data);
-      useEditorStore.getState().setSelection(
+      const state = useEditorStore.getState();
+      const ownName = payload.primaryId === null ? undefined : state.sceneGraph?.nodes[payload.primaryId]?.name;
+      state.setSelection(
         payload.selectedIds,
         payload.primaryId,
-        payload.primaryName
+        // The engine sends no name after a delete, and the name of the object that was
+        // clicked away after a Ctrl+click.
+        ownName ?? payload.primaryName
       );
       // When selection becomes empty the inspector must not show stale transform
       // data for the previously-selected entity. This covers the delete flow:
@@ -329,6 +333,13 @@ export function handleTransformEvent(
       sceneOpened();
       useEditorStore.setState({
         sceneName: payload.name,
+        // A late receipt from the outgoing project cannot authorize it while
+        // the new project has not dispatched a replacement of its own.
+        cameraScenePending: useEditorStore.getState().cameraSceneAwaitingRequest,
+        cameraSelectionReport: null,
+        // The next engine description, even with the same entity ID, must
+        // belong to this opened scene. Old primary fields prove nothing.
+        cameraSceneDescriptionFloor: useEditorStore.getState().descriptionRevision,
         sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).
