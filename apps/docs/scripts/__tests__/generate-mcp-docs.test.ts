@@ -167,18 +167,19 @@ describe('generateMcpDocs', () => {
     expect(result.errors[0]).toMatch(/missing \.commands/i);
   });
 
-  // Partial-generation errors are deliberately tolerated — only a manifest-level
-  // failure is fatal, so a single bad command must never fail the whole deploy.
+  // A valid complete manifest remains nonfatal. Invalid or partial generation
+  // fails closed; it cannot establish a trustworthy public collection.
   it('does not mark a readable manifest fatal', () => {
     fs.writeFileSync(manifestPath, makeManifest([publicCommand]));
     expect(generateMcpDocs(manifestPath, outputDir).fatal).toBeFalsy();
   });
 
-  it('returns zero count when all commands are internal', () => {
+  it('fails closed rather than publishing an empty public command collection', () => {
     fs.writeFileSync(manifestPath, makeManifest([internalCommand]));
     const result = generateMcpDocs(manifestPath, outputDir);
 
-    expect(result.errors).toHaveLength(0);
+    expect(result.fatal).toBe(true);
+    expect(result.errors[0]).toMatch(/no public commands/i);
     expect(result.generatedCount).toBe(0);
     const files = fs.readdirSync(outputDir).filter(f => f.endsWith('.mdx') && f !== 'index.mdx');
     expect(files).toHaveLength(0);
@@ -260,7 +261,7 @@ describe('YAML frontmatter injection prevention', () => {
     expect(result.errors[0]).toContain('invalid category');
   });
 
-  it('escapes HTML special chars in param type in table', () => {
+  it('rejects HTML-bearing invalid param type before creating any table', () => {
     const cmdWithHtmlType = {
       ...publicCommand,
       name: 'test_cmd',
@@ -273,11 +274,11 @@ describe('YAML frontmatter injection prevention', () => {
       },
     };
     fs.writeFileSync(manifestPath, makeManifest([cmdWithHtmlType]));
-    generateMcpDocs(manifestPath, outputDir);
-
-    const content = fs.readFileSync(path.join(outputDir, 'test_cmd.mdx'), 'utf-8');
-    expect(content).not.toContain('<script>');
-    expect(content).toContain('&lt;script&gt;');
+    const result = generateMcpDocs(manifestPath, outputDir);
+    expect(result.fatal).toBe(true);
+    expect(result.generatedCount).toBe(0);
+    expect(result.errors[0]).toContain('Invalid command metadata');
+    expect(fs.existsSync(path.join(outputDir, 'test_cmd.mdx'))).toBe(false);
   });
 
   it('escapes HTML in enum values in table', () => {

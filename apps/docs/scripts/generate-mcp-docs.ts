@@ -15,6 +15,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { execFileSync } from 'child_process';
+import { randomUUID } from 'node:crypto';
+import { GENERATED_BY, sealGeneratedPage, classifyCommandPage, readExactUtf8, expectedCommandNames, legacyMatchesCurrentTemplate, scanCommandPages, verifyOwnedPaths } from './mcp-doc-ownership.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -55,17 +57,7 @@ interface CommandManifest {
 export interface GenerateResult {
   generatedCount: number;
   errors: string[];
-  /**
-   * The manifest itself could not be read or parsed, so NOTHING could be
-   * generated. Distinct from the per-command entries in `errors`, which are
-   * partial-generation failures the build deliberately tolerates. A fatal
-   * result must fail the build: this generator's contract is the MDX under
-   * `content/mcp`, and without the flag an unreadable manifest is a green
-   * build that silently ships zero command pages (the sitemap, the search
-   * index and every per-command URL go with them). The `/mcp` routes are not
-   * at stake here — `apps/docs/lib/commands.ts` imports the manifest
-   * statically, so for them a missing file is already a `next build` failure.
-   */
+  /** Failure makes the build unusable; partial generation must not be published. */
   fatal?: boolean;
 }
 
@@ -107,11 +99,6 @@ function htmlEscape(value: unknown): string {
     .replace(/[\r\n]/g, ' ');
 }
 
-/** Validate category format (alphanumeric + hyphens/underscores only). */
-function isValidCategory(category: string): boolean {
-  return /^[a-z0-9_-]+$/.test(category);
-}
-
 /** Validate visibility is an expected value. */
 function isValidVisibility(v: unknown): v is 'public' | 'internal' {
   return v === 'public' || v === 'internal';
@@ -141,11 +128,6 @@ function getGitMetadata(filePath: string): { date: string; author: string | null
   } catch {
     return null;
   }
-}
-
-/** Validate that a command name matches the expected safe format. */
-function isValidCommandName(name: string): boolean {
-  return /^[a-z_][a-z0-9_]*$/.test(name);
 }
 
 /** Build the parameters table for a command. */
@@ -220,9 +202,10 @@ function generateCommandMdx(cmd: Command, metadata: { date: string; author: stri
     `commandName: "${escapedName}"`,
     `category: "${escapedCategory}"`,
     `visibility: "${isValidVisibility(cmd.visibility) ? cmd.visibility : 'internal'}"`,
-    `description: "${escapedDesc}"`,
-    ...(metadata ? [`lastUpdated: "${metadata.date}"`] : []),
-    ...(metadata?.author ? [`lastUpdatedBy: "${metadata.author}"`] : []),
+    `description: ${JSON.stringify(escapedDesc)}`,
+    `generatedBy: "${GENERATED_BY}"`,
+    ...(metadata ? [`lastUpdated: ${JSON.stringify(metadata.date)}`] : []),
+    ...(metadata?.author ? [`lastUpdatedBy: ${JSON.stringify(metadata.author)}`] : []),
     '---',
   ].join('\n');
 
@@ -240,7 +223,7 @@ function generateCommandMdx(cmd: Command, metadata: { date: string; author: stri
     '',
   ].join('\n');
 
-  return frontmatter + '\n' + body;
+  return sealGeneratedPage(frontmatter + '\n' + body);
 }
 
 /**
@@ -256,7 +239,7 @@ export function generateMcpDocs(manifestPath: string, outputDir: string): Genera
   // Read manifest
   let manifest: CommandManifest;
   try {
-    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as CommandManifest;
+    manifest = JSON.parse(readExactUtf8(manifestPath)) as CommandManifest;
   } catch (err) {
     return {
       generatedCount: 0,
@@ -265,47 +248,84 @@ export function generateMcpDocs(manifestPath: string, outputDir: string): Genera
     };
   }
 
-  if (!manifest.commands || !Array.isArray(manifest.commands)) {
-    return {
-      generatedCount: 0,
-      errors: [`Manifest missing .commands array: ${manifestPath}`],
-      fatal: true,
-    };
-  }
-
-  // Get git metadata once for the manifest file
-  const metadata = getGitMetadata(manifestPath);
-
-  // Ensure output dir exists
-  fs.mkdirSync(outputDir, { recursive: true });
-
-  const includeInternal = process.env.INCLUDE_INTERNAL === 'true';
-  const publicCommands = manifest.commands.filter(
-    cmd => includeInternal || cmd.visibility === 'public'
-  );
-
   let generatedCount = 0;
+  try {
+    // Validate all entries and render every expected page before changing the
+    // output at all, including internal entries that are filtered today.
+    const expected = expectedCommandNames(manifest, process.env.INCLUDE_INTERNAL === 'true');
+    const allowed = new Set(expected);
+    const metadata = getGitMetadata(manifestPath);
+    const rendered = new Map(manifest.commands.filter(cmd => allowed.has(cmd.name))
+      .map(cmd => [cmd.name, generateCommandMdx(cmd, metadata)]));
+    for (const [name, mdx] of rendered) {
+      // Validate the exact text that will reach disk. JSON may contain an
+      // escaped unpaired UTF-16 surrogate; UTF-8 encoding replaces it.
+      const serialized = Buffer.from(mdx, 'utf8').toString('utf8');
+      if (serialized !== mdx || classifyCommandPage(`${name}.mdx`, serialized) !== 'owned') {
+        throw new Error(`Generated command frontmatter or ownership is invalid: ${name}.mdx`);
+      }
+    }
+    fs.mkdirSync(outputDir, { recursive: true });
+    const previous = scanCommandPages(outputDir);
+    for (const [name, page] of previous) {
+      if (page.ownership !== 'legacy') continue;
+      const command = manifest.commands.find(cmd => cmd.name === name);
+      if (!command || !legacyMatchesCurrentTemplate(page.text, generateCommandMdx(command, null))) {
+        throw new Error(`Unverified legacy command page preserved: ${name}.mdx`);
+      }
+      // The current manifest and complete template establish ownership.
+      previous.set(name, { ...page, ownership: 'owned' });
+    }
+    for (const name of expected) {
+      if (previous.get(name)?.ownership === 'handwritten') {
+        throw new Error(`Hand-authored command path collision preserved: ${name}.mdx`);
+      }
+    }
 
-  for (const cmd of publicCommands) {
-    if (!isValidCommandName(cmd.name)) {
-      errors.push(`Skipping command with invalid name format: "${cmd.name}" (must match /^[a-z_][a-z0-9_]*$/)`);
-      continue;
+    // Only replace explicitly owned paths (or new paths); individual writes
+    // are atomic, and a partial write failure never enters pruning.
+    for (const [name, mdx] of rendered) {
+      const target = path.join(outputDir, `${name}.mdx`);
+      const staged = path.join(outputDir, `.${name}.${randomUUID()}.tmp`);
+      try {
+        fs.writeFileSync(staged, mdx, { encoding: 'utf8', flag: 'wx' });
+        const old = previous.get(name);
+        if (old) {
+          if (!fs.lstatSync(target).isFile() || readExactUtf8(target) !== old.text) {
+            throw new Error(`Command page changed during generation: ${name}.mdx`);
+          }
+        } else {
+          // lstat also detects a dangling symlink, unlike existsSync.
+          try {
+            fs.lstatSync(target);
+            throw new Error(`Command path appeared during generation: ${name}.mdx`);
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+          }
+        }
+        fs.renameSync(staged, target);
+        generatedCount++;
+      } finally {
+        if (fs.existsSync(staged)) fs.unlinkSync(staged);
+      }
     }
-    if (!isValidCategory(cmd.category)) {
-      errors.push(`Skipping command "${cmd.name}" with invalid category: "${cmd.category}" (must match /^[a-z0-9_-]+$/)`);
-      continue;
+
+    const obsolete = [...previous].filter(([name, page]) => page.ownership === 'owned' && !allowed.has(name));
+    // Recheck ownership and bytes before pruning any previously owned file.
+    for (const [name, page] of obsolete) {
+      const file = path.join(outputDir, `${name}.mdx`);
+      if (!fs.lstatSync(file).isFile() || readExactUtf8(file) !== page.text) {
+        throw new Error(`Obsolete command page changed during generation: ${name}.mdx`);
+      }
     }
-    try {
-      const mdx = generateCommandMdx(cmd, metadata);
-      const filePath = path.join(outputDir, `${cmd.name}.mdx`);
-      fs.writeFileSync(filePath, mdx, 'utf-8');
-      generatedCount++;
-    } catch (err) {
-      errors.push(`Failed to generate ${cmd.name}: ${err}`);
-    }
+    for (const [name] of obsolete) fs.unlinkSync(path.join(outputDir, `${name}.mdx`));
+    const generated = [...scanCommandPages(outputDir)]
+      .filter(([, page]) => page.ownership === 'owned').map(([name]) => name);
+    verifyOwnedPaths(expected, generated);
+    return { generatedCount, errors };
+  } catch (err) {
+    return { generatedCount, errors: [`MCP docs generation failed: ${err}`], fatal: true };
   }
-
-  return { generatedCount, errors };
 }
 
 // ---- CLI wrapper ----
@@ -327,25 +347,10 @@ if (isMainModule) {
 
   console.log(`Generated ${result.generatedCount} MCP command pages.`);
 
-  // The manifest was unreadable — this is the generator's build-time gate.
-  // Without it the build goes green having written zero MDX pages, and the
-  // per-command reference disappears from the live site with nothing red
-  // anywhere. (`lib/commands.ts` imports the manifest statically and fails
-  // `next build` on its own if the file is missing; this gate protects the
-  // MDX output, which that import does not cover.)
-  if (result.fatal) {
-    console.error(
-      `Fatal: the MCP commands manifest at ${manifestPath} could not be read. ` +
-        `It must exist inside the deploy root (rootDirectory: apps/docs) — a ` +
-        `path above apps/docs/ resolves locally but not on Vercel. ` +
-        `Run scripts/check-manifest-sync.ts to verify the in-root copy.`,
-    );
+  // A dirty/partial generation cannot be safely indexed as a public build.
+  if (result.fatal || result.errors.length > 0) {
+    console.error(`Fatal: MCP docs generation incomplete for ${manifestPath}. ` +
+      'Run scripts/check-manifest-sync.ts and resolve any reported ownership collision before rebuilding.');
     process.exit(1);
-  }
-
-  if (result.errors.length > 0) {
-    console.warn(`${result.errors.length} commands had generation errors (non-fatal).`);
-    // Don't exit(1) — partial generation is acceptable for deployment.
-    // CI gate script (ci-gate-check.ts) enforces strict error checking separately.
   }
 }
