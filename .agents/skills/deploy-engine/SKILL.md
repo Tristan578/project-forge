@@ -11,7 +11,7 @@ Build both WASM variants and upload to the `spawnforge-engine` R2 bucket.
 ## Steps
 
 1. **Build WASM** — `bash "${CLAUDE_SKILL_DIR}/scripts/build-and-upload.sh"`
-2. **Verify** — the script checks `https://engine.spawnforge.ai/<sha>/engine-pkg-*/forge_engine_bg.wasm` and the same under `/latest/` for HTTP 200 and `content-type: application/wasm`, and exits 1 on any miss. Those are the only prefixes the client loads (`getWasmBasePaths` in `web/src/hooks/useEngine.ts`).
+2. **Verify** — the script checks `https://engine.spawnforge.ai/<sha>/engine-pkg-*/forge_engine_bg.wasm` and the same under `/latest/` for HTTP 200 and `content-type: application/wasm`, and exits 1 on any miss. Those are the only CDN prefixes the client loads (`getWasmBasePaths` in `web/src/hooks/useEngine.ts`, which also falls back to the same-origin `/engine-pkg-<backend>/`).
 
 ## Prerequisites
 - Rust stable + `wasm32-unknown-unknown` target

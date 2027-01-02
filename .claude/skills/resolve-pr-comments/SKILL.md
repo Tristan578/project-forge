@@ -26,31 +26,39 @@ REPO="Tristan578/project-forge"
 PR_BRANCH=$(gh pr view "$PR" --json headRefName --jq .headRefName)
 
 # 2. Use a dedicated worktree for the PR branch. Never stash or switch the checkout
-#    you are in — it may hold someone else's uncommitted work. Reuse the branch's
-#    worktree if one exists; otherwise add one next to the main checkout (never nested)
-#    and let `gh pr checkout` fetch the head. That also works for a PR from a fork,
-#    whose branch does not exist on origin.
+#    you are in — it may hold someone else's uncommitted work. The worktree is found
+#    by PR number. If there is none, reuse the one that has the branch checked out,
+#    because git allows a branch in only one — but never for a PR from a fork, whose
+#    branch can share its name (`main`) with an unrelated one here.
 MAIN_ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/$PR_BRANCH" '/^worktree /{p=substr($0,10)} $0==b{print p}')
-if [ -z "$WT" ]; then
-  WT="$MAIN_ROOT/.worktrees/pr-$PR"
+WT="$MAIN_ROOT/.worktrees/pr-$PR"
+if [ ! -e "$WT" ] && [ "$(gh pr view "$PR" --json isCrossRepository --jq .isCrossRepository)" = "false" ]; then
+  BRANCH_WT=$(git worktree list --porcelain | awk -v b="branch refs/heads/$PR_BRANCH" '/^worktree /{p=substr($0,10)} $0==b{print p}')
+  WT="${BRANCH_WT:-$WT}"
+fi
+if [ ! -e "$WT" ]; then
   git fetch origin
-  git worktree add --detach "$WT" origin/HEAD
-  (cd "$WT" && gh pr checkout "$PR")
+  git worktree add --detach "$WT" origin/main
 fi
 
-# 3. Work from that worktree for every later step, and bring the branch up to
-#    date. `gh pr checkout` fast-forwards from whichever remote holds the PR
-#    head, so it also works for a fork (a plain `git pull origin` would not).
+# 3. Work from that worktree for every later step, on the up-to-date branch.
+#    `gh pr checkout` fetches the head from whichever remote holds it, so it also
+#    works for a fork. It can fail on uncommitted changes, so a worktree that is
+#    already on the branch is only fast-forwarded.
 cd "$WT"
-gh pr checkout "$PR"
+if [ "$(git branch --show-current)" = "$PR_BRANCH" ]; then
+  git pull --ff-only
+else
+  gh pr checkout "$PR"
+fi
 
 # 4. VERIFY — print both and confirm they match
 echo "PR branch:      $PR_BRANCH"
 echo "Current branch: $(git branch --show-current)"
 ```
 
-**If these don't match, STOP. Do not proceed to Step 1.**
+**If these don't match, STOP. Do not proceed to Step 1.** (For a fork, `gh` may put the
+owner in front: `someone/main` for the branch `main`. That is a match.)
 
 This is not optional. This is not skippable. Every file you read in Steps 3-4 MUST
 come from this branch. If you read a file and it seems shorter or different than the
