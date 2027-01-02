@@ -419,6 +419,27 @@ assert_output "empty diff leaves deps false" "" deps false
 assert_output "empty diff leaves agentic false" "" agentic false
 assert_output "empty diff leaves hooks false" "" hooks false
 
+# ---- The engine's commands against the web lists (#10733) --------------------
+# Web Tests does not run for a change of the engine alone. The smoke gate does, and it
+# has to run the tests that read the commands from the Rust source.
+echo "--- command comparison for engine-only changes ---"
+assert_output "a new engine command fires engine" "engine/src/core/commands/scene.rs" engine true
+assert_output "…and not web, so Web Tests does not see it" "engine/src/core/commands/scene.rs" web false
+smoke_job="$(awk '/^  test-e2e-engine-smoke:$/{f=1; print; next} f && /^  [a-z]/{exit} f' "$CI_YML")"
+if grep -qF "needs.ci-gate.outputs.needs-engine == 'true'" <<<"$smoke_job" \
+  && grep -qxF "        run: grep -rlZ --include='*.test.ts' engineCommandArms src | xargs -0 npx vitest run" <<<"$smoke_job"; then
+  pass "the engine smoke gate runs the tests that compare the commands"
+else
+  fail "the engine smoke gate does not run the tests that compare the engine's commands with the web lists"
+fi
+for name in commandArmParity scriptAllowlistParity; do
+  if grep -rq --include="$name.test.ts" engineCommandArms "$REPO_ROOT/web/src"; then
+    pass "$name.test.ts is one of them"
+  else
+    fail "$name.test.ts no longer uses the shared helper, so the smoke gate does not run it"
+  fi
+done
+
 echo ""
 if [ "$FAILURES" -eq 0 ]; then
   echo "ci-gate path filters: all checks passed"

@@ -2318,6 +2318,13 @@ jobs:
       - name: Build @spawnforge/ui
         run: cd packages/ui && npm run build
 
+      # The tests that compare the engine's commands with the lists in web/ (#10733).
+      # Web Tests runs them too, but not for a pull request that changes only the
+      # engine, which is where a new command comes from. They all use one helper.
+      - name: Compare the engine's commands with the lists in web
+        working-directory: web
+        run: grep -rlZ --include='*.test.ts' engineCommandArms src | xargs -0 npx vitest run
+
       # --- WASM (WebGL2 only) -------------------------------------------------
       # SwiftShader cannot drive WebGPU, so we build ONLY the webgl2 variant —
       # not the 4 variants cd.yml/quality-gates.yml produce — to keep the cargo
