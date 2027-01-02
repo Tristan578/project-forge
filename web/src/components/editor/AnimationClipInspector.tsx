@@ -187,6 +187,7 @@ export const AnimationClipInspector = memo(function AnimationClipInspector() {
                 <InfoTooltip term="clipDuration" />
               </div>
               <input
+                aria-label="Duration (s)"
                 type="number"
                 value={primaryAnimationClip.duration}
                 onChange={(e) => handleDurationChange(parseFloat(e.target.value))}
@@ -233,6 +234,7 @@ export const AnimationClipInspector = memo(function AnimationClipInspector() {
 
             <div className="flex items-center gap-2">
               <input
+                aria-label="Autoplay"
                 type="checkbox"
                 checked={primaryAnimationClip.autoplay}
                 onChange={(e) => handleAutoplayChange(e.target.checked)}
@@ -302,6 +304,7 @@ export const AnimationClipInspector = memo(function AnimationClipInspector() {
                       {track.keyframes.map((kf, idx) => (
                         <div key={idx} className="flex items-center gap-2 text-xs">
                           <input
+                            aria-label={`${track.target} keyframe ${idx + 1} time`}
                             type="number"
                             value={kf.time}
                             readOnly
@@ -309,6 +312,7 @@ export const AnimationClipInspector = memo(function AnimationClipInspector() {
                             placeholder="Time"
                           />
                           <input
+                            aria-label={`${track.target} keyframe ${idx + 1} value`}
                             type="number"
                             value={kf.value}
                             onChange={(e) => handleUpdateKeyframeValue(track.target, kf.time, parseFloat(e.target.value))}
@@ -339,6 +343,7 @@ export const AnimationClipInspector = memo(function AnimationClipInspector() {
                       {addingKeyframeTrack === track.target ? (
                         <div className="flex items-center gap-2 text-xs border-t border-zinc-700 pt-2">
                           <input
+                            aria-label={`New ${track.target} keyframe time`}
                             type="number"
                             value={newKeyframeData.time}
                             onChange={(e) => setNewKeyframeData({ ...newKeyframeData, time: parseFloat(e.target.value) })}
@@ -348,6 +353,7 @@ export const AnimationClipInspector = memo(function AnimationClipInspector() {
                             placeholder="Time"
                           />
                           <input
+                            aria-label={`New ${track.target} keyframe value`}
                             type="number"
                             value={newKeyframeData.value}
                             onChange={(e) => setNewKeyframeData({ ...newKeyframeData, value: parseFloat(e.target.value) })}

@@ -301,6 +301,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-300">Game Title</label>
             <input
+              aria-label="Game Title"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -517,6 +518,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
                 <div>
                   <label className="mb-1 block text-xs font-medium text-zinc-300">Loading Title</label>
                   <input
+                    aria-label="Loading Title"
                     type="text"
                     value={loadingConfig.title ?? ''}
                     onChange={(e) => setLoadingConfig({ ...loadingConfig, title: e.target.value || undefined })}
@@ -529,6 +531,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
                 <div>
                   <label className="mb-1 block text-xs font-medium text-zinc-300">Loading Subtitle</label>
                   <input
+                    aria-label="Loading Subtitle"
                     type="text"
                     value={loadingConfig.subtitle ?? ''}
                     onChange={(e) => setLoadingConfig({ ...loadingConfig, subtitle: e.target.value || undefined })}

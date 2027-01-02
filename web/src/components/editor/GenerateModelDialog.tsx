@@ -130,6 +130,7 @@ export function GenerateModelDialog({ isOpen, onClose }: GenerateModelDialogProp
               Prompt <span className="text-zinc-400">(3-500 chars)</span>
             </label>
             <textarea
+              aria-label="Prompt"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               disabled={isSubmitting || gate.blocked}
@@ -195,6 +196,7 @@ export function GenerateModelDialog({ isOpen, onClose }: GenerateModelDialogProp
               Negative Prompt <span className="text-zinc-400">(optional)</span>
             </label>
             <input
+              aria-label="Negative Prompt"
               type="text"
               value={negativePrompt}
               onChange={(e) => setNegativePrompt(e.target.value)}

@@ -120,6 +120,7 @@ export function LayoutMenu() {
           {showSaveInput ? (
             <div className="flex items-center gap-1 px-2 py-1">
               <input
+                aria-label="Preset name"
                 autoFocus
                 value={saveName}
                 onChange={(e) => setSaveName(e.target.value)}

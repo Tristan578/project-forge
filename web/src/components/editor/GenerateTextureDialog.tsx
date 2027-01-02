@@ -129,6 +129,7 @@ export function GenerateTextureDialog({ isOpen, onClose, entityId }: GenerateTex
               Prompt <span className="text-zinc-400">(3-500 chars)</span>
             </label>
             <textarea
+              aria-label="Prompt"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               disabled={isSubmitting || gate.blocked}
@@ -175,13 +176,13 @@ export function GenerateTextureDialog({ isOpen, onClose, entityId }: GenerateTex
           <div className="flex items-center gap-2">
             <input
               type="checkbox"
-              id="tiling"
+              id={fieldId('tiling')}
               checked={tiling}
               onChange={(e) => setTiling(e.target.checked)}
               disabled={isSubmitting || gate.blocked}
               className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 text-blue-500 focus:ring-1 focus:ring-blue-500 focus:ring-offset-0"
             />
-            <label htmlFor="tiling" className="text-xs text-zinc-300">
+            <label htmlFor={fieldId('tiling')} className="text-xs text-zinc-300">
               Seamless tiling
             </label>
           </div>

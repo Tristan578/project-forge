@@ -40,6 +40,7 @@ export function NodePalette({ onClose }: NodePaletteProps) {
         <div className="relative">
           <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-zinc-400" />
           <input
+            aria-label="Search nodes"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

@@ -284,6 +284,7 @@ export function AssetDetailModal({ assetId, onClose }: AssetDetailModalProps) {
                   ))}
                 </div>
                 <textarea
+                  aria-label="Your review"
                   value={reviewContent}
                   onChange={(e) => setReviewContent(e.target.value)}
                   placeholder="Share your experience with this asset..."

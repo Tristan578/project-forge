@@ -216,11 +216,11 @@ export function LevelGeneratorPanel() {
 
         {/* Description input */}
         <div>
-          <label htmlFor="level-desc" className="block text-xs text-zinc-400 mb-1">
+          <label htmlFor={fieldId('level-desc')} className="block text-xs text-zinc-400 mb-1">
             Describe your level
           </label>
           <textarea
-            id="level-desc"
+            id={fieldId('level-desc')}
             className="w-full rounded bg-zinc-800 border border-zinc-700 px-2 py-1.5 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
             rows={3}
             placeholder="e.g. Underground cave with 3 rooms connected by tunnels, treasure in the deepest room"

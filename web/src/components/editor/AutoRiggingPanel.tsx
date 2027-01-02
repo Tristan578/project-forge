@@ -273,11 +273,11 @@ export function AutoRiggingPanel() {
 
         {/* Description input */}
         <div>
-          <label htmlFor="rig-description" className="mb-1 block text-xs text-zinc-400">
+          <label htmlFor={fieldId('rig-description')} className="mb-1 block text-xs text-zinc-400">
             Model Description
           </label>
           <textarea
-            id="rig-description"
+            id={fieldId('rig-description')}
             className="w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
             rows={2}
             placeholder="e.g. a medieval knight in armor"

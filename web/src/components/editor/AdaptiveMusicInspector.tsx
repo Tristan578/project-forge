@@ -225,6 +225,7 @@ export default function AdaptiveMusicInspector() {
           <div key={stem} className="flex items-center gap-2">
             <label className="text-xs text-zinc-400 w-16 capitalize">{stem}</label>
             <input
+              aria-label={`${stem} asset ID`}
               type="text"
               value={stems[stem] ?? ''}
               onChange={(e) => handleStemChange(stem, e.target.value)}
@@ -236,6 +237,7 @@ export default function AdaptiveMusicInspector() {
         <div className="flex items-center gap-2">
           <label className="text-xs text-zinc-400 w-16">BPM</label>
           <input
+            aria-label="BPM"
             type="number"
             value={stems.bpm}
             onChange={(e) => handleStemChange('bpm', parseInt(e.target.value) || 120)}
@@ -277,6 +279,7 @@ export default function AdaptiveMusicInspector() {
         <h4 className="text-xs font-semibold text-zinc-400">Audio Snapshots</h4>
         <div className="flex gap-2">
           <input
+            aria-label="Snapshot name"
             type="text"
             value={snapshotName}
             onChange={(e) => setSnapshotName(e.target.value)}

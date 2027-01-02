@@ -349,6 +349,7 @@ export function SceneToolbar() {
       {/* Scene name (click to edit) */}
       {editing ? (
         <input
+          aria-label="Scene name"
           ref={inputRef}
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}

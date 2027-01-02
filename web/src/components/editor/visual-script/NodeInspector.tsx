@@ -50,6 +50,7 @@ export function NodeInspector({ node, onNodeDataChange }: NodeInspectorProps) {
                 <label className="w-16 shrink-0 text-[10px] text-zinc-400">{port.name}</label>
                 {port.type === 'bool' ? (
                   <input
+                    aria-label={port.name}
                     type="checkbox"
                     checked={Boolean(value)}
                     onChange={(e) => handleChange(port.id, e.target.checked)}
@@ -57,6 +58,7 @@ export function NodeInspector({ node, onNodeDataChange }: NodeInspectorProps) {
                   />
                 ) : port.type === 'float' || port.type === 'int' ? (
                   <input
+                    aria-label={port.name}
                     type="number"
                     value={Number(value) || 0}
                     step={port.type === 'float' ? 0.1 : 1}
@@ -65,6 +67,7 @@ export function NodeInspector({ node, onNodeDataChange }: NodeInspectorProps) {
                   />
                 ) : (
                   <input
+                    aria-label={port.name}
                     type="text"
                     value={String(value)}
                     onChange={(e) => handleChange(port.id, e.target.value)}

@@ -193,6 +193,7 @@ function TaskCard({ task, onDragStart, onDragEnd, onRemove }: TaskCardProps) {
           onClick={(e) => e.stopPropagation()}
         >
           <textarea
+            aria-label={`Description of ${task.title}`}
             value={localDesc}
             onChange={handleDescriptionChange}
             onBlur={handleDescriptionBlur}

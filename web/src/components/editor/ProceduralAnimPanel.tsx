@@ -248,11 +248,11 @@ export const ProceduralAnimPanel = memo(function ProceduralAnimPanel() {
         {/* Custom bone input (visible when no skeleton detected) */}
         {boneSource !== 'skeleton' && (
           <div className="mt-2">
-            <label htmlFor="proc-anim-custom-bones" className="mb-1 block text-[10px] text-zinc-500">
+            <label htmlFor={fieldId('proc-anim-custom-bones')} className="mb-1 block text-[10px] text-zinc-500">
               Custom bones (comma or newline separated)
             </label>
             <textarea
-              id="proc-anim-custom-bones"
+              id={fieldId('proc-anim-custom-bones')}
               value={customBoneInput}
               onChange={(e) => setCustomBoneInput(e.target.value)}
               placeholder="hips, spine, head, left_arm, ..."

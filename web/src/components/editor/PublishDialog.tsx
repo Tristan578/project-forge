@@ -175,7 +175,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
             )}
             <div>
               <label className="mb-1 block text-xs text-zinc-400">Title</label>
-              <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
+              <input aria-label="Title" type="text" value={title} onChange={(e) => setTitle(e.target.value)}
                 className="w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-300 focus:border-blue-500 focus:outline-none"
                 placeholder="My Awesome Game" />
             </div>
@@ -183,7 +183,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
             <div>
               <label className="mb-1 block text-xs text-zinc-400">URL Slug</label>
               <div className="flex items-center gap-2">
-                <input type="text" value={slug} onChange={(e) => handleSlugChange(e.target.value)}
+                <input aria-label="URL Slug" type="text" value={slug} onChange={(e) => handleSlugChange(e.target.value)}
                   className="flex-1 rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-300 focus:border-blue-500 focus:outline-none"
                   placeholder="my-awesome-game" />
                 {slugAvailable === true && <Check size={16} className="text-green-400" />}
@@ -196,7 +196,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
 
             <div>
               <label className="mb-1 block text-xs text-zinc-400">Description (optional)</label>
-              <textarea value={description} onChange={(e) => setDescription(e.target.value)}
+              <textarea aria-label="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)}
                 className="w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-300 focus:border-blue-500 focus:outline-none"
                 rows={2} placeholder="A brief description of your game" />
             </div>
@@ -208,6 +208,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
               </label>
               <div className="flex gap-2">
                 <input
+                  aria-label="Tags (up to 5)"
                   type="text"
                   value={tagInput}
                   onChange={(e) => setTagInput(e.target.value)}

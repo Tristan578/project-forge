@@ -19,6 +19,7 @@ function CheckboxRow({ label, checked, onChange }: CheckboxRowProps) {
     <div className="flex items-center gap-2">
       <label className="w-20 shrink-0 text-xs text-zinc-400">{label}</label>
       <input
+        aria-label={label}
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
@@ -42,6 +43,7 @@ function Vec2Input({ label, value, onChange, step = 0.1 }: Vec2InputProps) {
       <label className="w-20 shrink-0 text-xs text-zinc-400">{label}</label>
       <div className="flex flex-1 gap-1">
         <input
+          aria-label={`${label} X`}
           type="number"
           value={value[0]}
           onChange={(e) => onChange([parseFloat(e.target.value) || 0, value[1]])}
@@ -50,6 +52,7 @@ function Vec2Input({ label, value, onChange, step = 0.1 }: Vec2InputProps) {
             focus:ring-1 focus:ring-blue-500"
         />
         <input
+          aria-label={`${label} Y`}
           type="number"
           value={value[1]}
           onChange={(e) => onChange([value[0], parseFloat(e.target.value) || 0])}
@@ -196,6 +199,7 @@ export function Physics2dInspector() {
               <div className="flex items-center gap-2">
                 <label className="w-20 shrink-0 text-xs text-zinc-400">Radius</label>
                 <input
+                  aria-label="Radius"
                   type="number"
                   value={physics2d.radius}
                   onChange={(e) => handleUpdate({ radius: parseFloat(e.target.value) || 0 })}

@@ -103,6 +103,7 @@ export function MarketplacePage() {
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
               <input
+                aria-label="Search assets"
                 type="text"
                 placeholder="Search assets..."
                 value={searchQuery}
@@ -112,6 +113,7 @@ export function MarketplacePage() {
             </div>
 
             <select
+              aria-label="Sort by"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               className="px-3 py-2 bg-zinc-800 border border-zinc-700 rounded text-sm text-zinc-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -125,6 +127,7 @@ export function MarketplacePage() {
             </select>
 
             <select
+              aria-label="Price"
               value={priceFilter}
               onChange={(e) => setPriceFilter(e.target.value as typeof priceFilter)}
               className="px-3 py-2 bg-zinc-800 border border-zinc-700 rounded text-sm text-zinc-200 focus:outline-none focus:ring-2 focus:ring-blue-500"

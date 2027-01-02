@@ -166,6 +166,7 @@ function AddProfileForm({
         </select>
       ) : (
         <input
+          aria-label="Speaker name"
           type="text"
           value={customSpeaker}
           onChange={(e) => {
@@ -179,6 +180,7 @@ function AddProfileForm({
 
       {speaker === '__custom__' && unmappedSpeakers.length > 0 && (
         <input
+          aria-label="Speaker name"
           type="text"
           value={customSpeaker}
           onChange={(e) => setCustomSpeaker(e.target.value)}

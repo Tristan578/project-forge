@@ -43,7 +43,9 @@ export function colourRangeSelect(root: ParentNode): HTMLElement[] {
  */
 export function staticControlCount(fileName: string): number {
   const file = path.join(EDITOR_DIR, fileName);
-  return scanControls(fileName, readFileSync(file, 'utf8')).length;
+  return scanControls(fileName, readFileSync(file, 'utf8')).filter((f) =>
+    ['input[type=color]', 'input[type=range]', 'select'].includes(f.kind),
+  ).length;
 }
 
 /** Assert every labelable control has a non-empty accessible name. */

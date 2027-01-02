@@ -400,6 +400,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
         <label className="text-sm font-medium block mb-1">Create Bone</label>
         <div className="flex gap-2">
           <input
+            aria-label="Bone name"
             type="text"
             value={newBoneName}
             onChange={(e) => setNewBoneName(e.target.value)}
@@ -431,6 +432,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
               <label className="text-xs text-zinc-400">Position</label>
               <div className="flex gap-2">
                 <input
+                  aria-label="Position X"
                   type="number"
                   value={selectedBoneData.localPosition[0]}
                   onChange={(e) => handleUpdateBone(selectedBoneData.name, 'position', [
@@ -441,6 +443,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
                   step="0.1"
                 />
                 <input
+                  aria-label="Position Y"
                   type="number"
                   value={selectedBoneData.localPosition[1]}
                   onChange={(e) => handleUpdateBone(selectedBoneData.name, 'position', [
@@ -456,6 +459,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
             <div>
               <label className="text-xs text-zinc-400">Rotation (deg)</label>
               <input
+                aria-label="Rotation (deg)"
                 type="number"
                 value={selectedBoneData.localRotation}
                 onChange={(e) => handleUpdateBone(selectedBoneData.name, 'rotation', parseFloat(e.target.value))}
@@ -468,6 +472,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
               <label className="text-xs text-zinc-400">Scale</label>
               <div className="flex gap-2">
                 <input
+                  aria-label="Scale X"
                   type="number"
                   value={selectedBoneData.localScale[0]}
                   onChange={(e) => handleUpdateBone(selectedBoneData.name, 'scale', [
@@ -478,6 +483,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
                   step="0.1"
                 />
                 <input
+                  aria-label="Scale Y"
                   type="number"
                   value={selectedBoneData.localScale[1]}
                   onChange={(e) => handleUpdateBone(selectedBoneData.name, 'scale', [
@@ -493,6 +499,7 @@ function EntitySkeletonInspector({ entityId }: { entityId: string }) {
             <div>
               <label className="text-xs text-zinc-400">Length</label>
               <input
+                aria-label="Length"
                 type="number"
                 value={selectedBoneData.length}
                 onChange={(e) => handleUpdateBone(selectedBoneData.name, 'length', parseFloat(e.target.value))}
