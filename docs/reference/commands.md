@@ -1238,7 +1238,7 @@ Scope: `rendering:read` | Token cost: 0
 
 ### `set_quality_preset`
 
-Set a rendering quality preset that adjusts MSAA, shadows, bloom, sharpening, and particle density all at once
+Set how much of the lights and effects of the scene is drawn. Low: no shadows, bloom, chromatic aberration or sharpening. Medium: shadows of directional lights only, no chromatic aberration or sharpening. High and ultra: all that the scene has turned on. The settings of the lights and effects stay as they are
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

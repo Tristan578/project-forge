@@ -48,7 +48,7 @@ Controls the base fill light that affects all surfaces evenly.
 | Fog Far | Distance at which fog is fully opaque |
 
 ### Quality Preset
-The quick-access **Quality Preset** dropdown (Low / Medium / High / Ultra) adjusts MSAA, shadow quality, bloom, sharpening, and particle density as a group.
+The quick-access **Quality Preset** dropdown (Low / Medium / High / Ultra) sets how much of the lights and effects of the scene is drawn. Low leaves out shadows, bloom, chromatic aberration and sharpening. Medium keeps bloom and the shadows of directional lights. High and Ultra draw everything that is turned on. Your own settings stay as they are, so a higher preset brings everything back.
 
 ## AI Skybox Generation
 
