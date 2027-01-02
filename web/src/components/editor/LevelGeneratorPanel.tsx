@@ -13,6 +13,7 @@ import {
   type TemplateId,
   type RoomType,
 } from '@/lib/ai/levelGenerator';
+import { waitForEngineFrame } from '@/lib/game-creation/executors/engineDispatch';
 import { getCommandDispatcher } from '@/stores/editorStore';
 
 // ===== Room type colors for minimap =====
@@ -183,17 +184,21 @@ export function LevelGeneratorPanel() {
     [roomCount, enemyDensity, difficulty],
   );
 
-  const handleApplyToScene = useCallback(() => {
+  const handleApplyToScene = useCallback(async () => {
     if (!layout) return;
     const dispatch = getCommandDispatcher();
     if (!dispatch) return;
 
-    // Use levelToCommands to generate all engine commands, then dispatch them
-    // sequentially. This avoids the race condition of reading primaryId
-    // synchronously after an async spawnEntity call.
+    // Use levelToCommands to generate all engine commands. This avoids the race
+    // condition of reading primaryId synchronously after an async spawnEntity call.
     const commands = levelToCommands(layout);
     for (const cmd of commands) {
-      dispatch(cmd.command, cmd.payload);
+      if (cmd.command === 'spawn_entity') dispatch(cmd.command, cmd.payload);
+    }
+    // A scale in the frame of its spawn finds no object and is lost.
+    await waitForEngineFrame();
+    for (const cmd of commands) {
+      if (cmd.command !== 'spawn_entity') dispatch(cmd.command, cmd.payload);
     }
   }, [layout]);
 

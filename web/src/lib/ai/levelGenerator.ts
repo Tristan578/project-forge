@@ -518,6 +518,7 @@ function adjustPathLength(layout: LevelLayout, pathMultiplier: number): LevelLay
 
 // ===== Level to Engine Commands =====
 
+/** The scales need the objects they name, so send them a frame after the spawns (`waitForEngineFrame`). */
 export function levelToCommands(layout: LevelLayout): EngineCommand[] {
   const commands: EngineCommand[] = [];
 
@@ -533,9 +534,11 @@ export function levelToCommands(layout: LevelLayout): EngineCommand[] {
 
   for (const room of layout.rooms) {
     // Create floor plane for each room
+    const floorId = crypto.randomUUID();
     commands.push({
       command: 'spawn_entity',
       payload: {
+        id: floorId,
         entityType: 'plane',
         name: `${room.name} Floor`,
         position: [room.position.x, 0, room.position.y],
@@ -546,28 +549,29 @@ export function levelToCommands(layout: LevelLayout): EngineCommand[] {
     commands.push({
       command: 'update_transform',
       payload: {
-        // entityId will be resolved at execution time
-        name: `${room.name} Floor`,
+        entityId: floorId,
         scale: [room.width / 2, 1, room.height / 2],
       },
     });
 
-    // Add room walls (4 walls per room)
+    // Add room walls (4 walls per room; a cube is 1x1x1, so its scale is its size)
     const halfW = room.width / 2;
     const halfH = room.height / 2;
     const wallHeight = 3;
 
     const walls = [
-      { name: 'N Wall', pos: [room.position.x, wallHeight / 2, room.position.y - halfH], scale: [halfW, wallHeight / 2, 0.15] },
-      { name: 'S Wall', pos: [room.position.x, wallHeight / 2, room.position.y + halfH], scale: [halfW, wallHeight / 2, 0.15] },
-      { name: 'E Wall', pos: [room.position.x + halfW, wallHeight / 2, room.position.y], scale: [0.15, wallHeight / 2, halfH] },
-      { name: 'W Wall', pos: [room.position.x - halfW, wallHeight / 2, room.position.y], scale: [0.15, wallHeight / 2, halfH] },
+      { name: 'N Wall', pos: [room.position.x, wallHeight / 2, room.position.y - halfH], scale: [room.width, wallHeight, 0.3] },
+      { name: 'S Wall', pos: [room.position.x, wallHeight / 2, room.position.y + halfH], scale: [room.width, wallHeight, 0.3] },
+      { name: 'E Wall', pos: [room.position.x + halfW, wallHeight / 2, room.position.y], scale: [0.3, wallHeight, room.height] },
+      { name: 'W Wall', pos: [room.position.x - halfW, wallHeight / 2, room.position.y], scale: [0.3, wallHeight, room.height] },
     ];
 
     for (const wall of walls) {
+      const wallId = crypto.randomUUID();
       commands.push({
         command: 'spawn_entity',
         payload: {
+          id: wallId,
           entityType: 'cube',
           name: `${room.name} ${wall.name}`,
           position: wall.pos,
@@ -576,7 +580,7 @@ export function levelToCommands(layout: LevelLayout): EngineCommand[] {
       commands.push({
         command: 'update_transform',
         payload: {
-          name: `${room.name} ${wall.name}`,
+          entityId: wallId,
           scale: wall.scale,
         },
       });
@@ -621,10 +625,12 @@ export function levelToCommands(layout: LevelLayout): EngineCommand[] {
 
       const midX = (room.position.x + target.position.x) / 2;
       const midY = (room.position.y + target.position.y) / 2;
+      const corridorId = crypto.randomUUID();
 
       commands.push({
         command: 'spawn_entity',
         payload: {
+          id: corridorId,
           entityType: 'plane',
           name: `Corridor ${room.name}-${target.name}`,
           position: [midX, 0.01, midY],
@@ -639,7 +645,7 @@ export function levelToCommands(layout: LevelLayout): EngineCommand[] {
       commands.push({
         command: 'update_transform',
         payload: {
-          name: `Corridor ${room.name}-${target.name}`,
+          entityId: corridorId,
           scale: isHorizontal
             ? [corridorLength / 2, 1, 1.5]
             : [1.5, 1, corridorLength / 2],

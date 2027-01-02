@@ -113,4 +113,17 @@ describe('LevelGeneratorPanel', () => {
       );
     });
   });
+
+  it('sends the sizes a frame after the objects, because the engine drops a size without an object', async () => {
+    const spawn = (id: string) => ({ command: 'spawn_entity', payload: { id, entityType: 'plane' } });
+    const resize = (entityId: string) => ({ command: 'update_transform', payload: { entityId, scale: [5, 1, 5] } });
+    vi.mocked(levelToCommands).mockReturnValueOnce([spawn('a'), resize('a'), spawn('b'), resize('b')]);
+    render(<LevelGeneratorPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /use linear template/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /apply generated level to scene/i }));
+
+    const sent = () => mockDispatch.mock.calls.map(([command, payload]) => ({ command, payload }));
+    expect(sent()).toEqual([spawn('a'), spawn('b')]);
+    await waitFor(() => expect(sent()).toEqual([spawn('a'), spawn('b'), resize('a'), resize('b')]));
+  });
 });

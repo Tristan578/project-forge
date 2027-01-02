@@ -358,6 +358,25 @@ describe('levelToCommands', () => {
     expect(walls.length).toBe(layout.rooms.length * 4);
   });
 
+  // The engine refuses an update_transform without the id of an object.
+  it.each(Object.keys(LEVEL_TEMPLATES) as TemplateId[])('gives every size of "%s" to an object that it makes', (id) => {
+    const commands = levelToCommands(LEVEL_TEMPLATES[id].generate());
+    const spawned = commands.filter((c) => c.command === 'spawn_entity').map((c) => c.payload.id).filter(Boolean);
+    const sized = commands.filter((c) => c.command === 'update_transform').map((c) => c.payload.entityId);
+    expect(sized.length).toBeGreaterThan(0);
+    expect(new Set(spawned).size).toBe(spawned.length);
+    expect(sized).toEqual(spawned);
+  });
+
+  it('makes walls as long as the sides of the room, standing on its floor', () => {
+    const commands = levelToCommands(LEVEL_TEMPLATES.linear.generate());
+    const wall = commands.find((c) => c.payload.name === 'Combat Arena N Wall')!;
+    const { scale } = commands.find((c) => c.payload.entityId === wall.payload.id)!.payload;
+    // A cube of the engine is 1x1x1, and the room 14 wide.
+    expect(scale).toEqual([14, 3, 0.3]);
+    expect((wall.payload.position as number[])[1]).toBe(1.5);
+  });
+
   it('generates light for each room', () => {
     const layout = LEVEL_TEMPLATES.linear.generate();
     const commands = levelToCommands(layout);
