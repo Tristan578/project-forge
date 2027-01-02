@@ -27,9 +27,13 @@ export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'attach_script_to_entity',
   'clear_tiles',
   'clear_world',
+  'combine_meshes',
   'configure_game_mechanics',
   'create_scene_from_description',
   'create_script',
+  'csg_intersect',
+  'csg_subtract',
+  'csg_union',
   'delete_asset',
   'delete_audio_bus',
   'delete_checkpoint',
@@ -64,7 +68,19 @@ export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'update_library_script',
 ]);
 
-/** Whether a tool name is gated server-side and must never run unapproved. */
-export function isDestructiveCommand(name: string): boolean {
+/** These make one object out of others, and delete the others unless `deleteSources` is false (#10842). */
+export const DELETES_ITS_SOURCES: ReadonlySet<string> = new Set([
+  'combine_meshes',
+  'csg_intersect',
+  'csg_subtract',
+  'csg_union',
+]);
+
+/**
+ * Whether a call is gated server-side and must never run unapproved. The server asks the same
+ * function (`AGENT_TOOL_APPROVAL`), so both agree about the calls that depend on their input.
+ */
+export function isDestructiveCommand(name: string, input?: unknown): boolean {
+  if (DELETES_ITS_SOURCES.has(name) && (input as { deleteSources?: unknown } | null | undefined)?.deleteSources === false) return false;
   return DESTRUCTIVE_COMMANDS.has(name);
 }

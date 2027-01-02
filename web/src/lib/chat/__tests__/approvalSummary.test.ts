@@ -57,6 +57,16 @@ describe('describeToolAction', () => {
     expect(describeToolAction('load_scene', { json: '{}' }, noNames)).not.toMatch(replaced);
   });
 
+  it('names the objects that go when others are made from them (#10842)', () => {
+    const lookup = (id: string) => ({ a: 'Wall', b: 'Door' })[id];
+    const pair = { entityIdA: 'a', entityIdB: 'b' };
+    expect(describeToolAction('combine_meshes', { entityIds: ['a', 'b'] }, lookup)).toBe('Combine "Wall", "Door" into one object. The originals are deleted');
+    expect(describeToolAction('csg_union', pair, lookup)).toBe('Join "Wall" and "Door" into one object. The originals are deleted');
+    expect(describeToolAction('csg_subtract', pair, lookup)).toBe('Cut "Door" out of "Wall". The originals are deleted');
+    expect(describeToolAction('csg_intersect', pair, lookup)).toBe('Keep only what "Wall" and "Door" share. The originals are deleted');
+    expect(describeToolAction('csg_subtract', { ...pair, deleteSources: false }, lookup)).toBe('Cut "Door" out of "Wall", and keep the originals');
+  });
+
   it('says whether code will run, and on what', () => {
     const lookup = (id: string) => (id === 'e1' ? 'Door' : undefined);
     const describeCall = (name: string, input: Record<string, unknown>) => describeToolAction(name, input, lookup);

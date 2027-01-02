@@ -73,7 +73,8 @@ describe('AGENT_TOOL_APPROVAL', () => {
     const destructive = advertised.filter((c) => c.destructive === true).map((c) => c.name);
     expect(destructive.length).toBeGreaterThan(0);
     for (const name of destructive) {
-      expect(AGENT_TOOL_APPROVAL[name], `${name} must be gated`).toBe('user-approval');
+      const status = AGENT_TOOL_APPROVAL[name];
+      expect(typeof status === 'function' ? status({}) : status, `${name} must be gated`).toBe('user-approval');
     }
   });
 

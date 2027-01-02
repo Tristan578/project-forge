@@ -488,6 +488,24 @@ describe('chatStore — server-side tool approval (PF-8860)', () => {
     expect(call?.error).toMatch(/requires approval/i);
   });
 
+  it('executes a merge that keeps the originals without a question, and no other (#10842)', async () => {
+    const pair = { entityIdA: '1', entityIdB: '2' };
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(mockSSEResponse(makeChatSSEEvents({ toolCalls: [
+        { id: 'tc-keep', name: 'csg_union', input: { ...pair, deleteSources: false } },
+        { id: 'tc-delete', name: 'csg_union', input: pair },
+      ] })))
+      .mockResolvedValue(mockSSEResponse(makeChatSSEEvents({ text: 'Done.' })));
+
+    const { useChatStore: store } = await import('../chatStore');
+    store.setState(INITIAL);
+
+    await store.getState().sendMessage('join them');
+
+    expect(executeToolCall).toHaveBeenCalledExactlyOnceWith('csg_union', { ...pair, deleteSources: false }, expect.any(Object));
+    expect(store.getState().messages[1].toolCalls?.map((t) => [t.id, t.status])).toEqual([['tc-keep', 'success'], ['tc-delete', 'error']]);
+  });
+
   it('still executes a NON-destructive call on a complete ungated stream', async () => {
     // The counterweight: fail-closed must not become fail-always. Without this
     // the two tests above would pass against a drain that refuses everything.
