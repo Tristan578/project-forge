@@ -1228,6 +1228,27 @@ fn scene_changes_invalidate_the_performance_sample_before_despawn() {
     }
 }
 
+/// The measured core collector is platform-neutral; bridge heap measurement
+/// follows the same fresh collection and queries observe the completed pair.
+#[test]
+fn performance_sampling_keeps_platform_interop_in_the_ordered_bridge() {
+    let core = include_str!("lod.rs");
+    assert!(!core.contains("wasm_bindgen::"), "WASM interop escaped the bridge");
+    assert!(!core.contains("js_sys::"), "JS interop escaped the bridge");
+    assert!(!core.contains("web_sys::"), "web interop escaped the bridge");
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(
+        "(crate::core::lod::collect_performance_metrics,performance::collect_platform_heap,).chain()"
+    ), "the platform heap must follow the shared core collector");
+    assert!(code.contains(
+        "performance::apply_performance_budget_commands.after(performance::collect_platform_heap)"
+    ), "the answer must observe the completed sample");
+    let body = bridge_system_body("performance.rs", "collect_platform_heap");
+    let cadence = body.find("if!metrics.platform_sample_due(){return;}").expect("core cadence guard");
+    let interop = body.find("wasm_bindgen::memory()").expect("platform heap read");
+    assert!(cadence < interop, "heap must be read only on a valid collection frame");
+}
+
 /// A Stop and a Play can be drained together. The restore is still queued then, so
 /// a new snapshot would hold what the game left.
 #[test]
@@ -1314,7 +1335,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
             "render_errors::emit_render_error_reports", "render_errors::emit_command_error_reports", "scripts::emit_play_tick_system", "game::emit_game_events_system",
             "game::emit_character_grounded_system", "game::emit_character_controller_diagnostics_system",
             "query::emit_quality_on_change", "skeleton2d::emit_skeletal_animation2d_changes", "audio::apply_audio_playback",
-            "lod::collect_performance_metrics", "edit_mode::emit_edit_mode_selection",
+            "edit_mode::emit_edit_mode_selection",
             "core_systems::emit_scene_graph_updates", "core_systems::emit_history_updates",
             "animation::poll_animation_state", "core_systems::process_pick_buffer", "core_systems::emit_selection_events",
             "core_systems::emit_transform_on_selection", "material::emit_material_on_selection",
@@ -1327,6 +1348,10 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
             "observability_bridge::begin_transform_apply_timing", "observability_bridge::end_transform_apply_timing",
             "observability_bridge::begin_physics_timing", "observability_bridge::end_physics_timing",
         ],
+    ),
+    (
+        "measures engine state without editing the authored scene",
+        &["lod::collect_performance_metrics", "performance::collect_platform_heap"],
     ),
     (
         "derives what is drawn from the authored components, and writes none of them",

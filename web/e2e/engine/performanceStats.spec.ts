@@ -1,9 +1,12 @@
 import type { useEditorStore } from '@/stores/editorStore';
+import type { useChatStore } from '@/stores/chatStore';
 import { test, expect } from '../fixtures/editor.fixture';
 import { E2E_TIMEOUT_INTERACTION_MS } from '../constants';
 import { save } from '../lib/saveScene';
 
-test('visible Performance panel receives correlated real engine counts after edits and replacement @engine-smoke', async ({ page, editor }) => {
+test('visible Performance panel receives correlated real engine counts after edits and replacement [substituted: AI generation] @engine-smoke', {
+  annotation: { type: 'substitution', description: 'AI generation' },
+}, async ({ page, editor }) => {
   await editor.load();
   const count = page.getByTestId('performance-entity-count');
   await page.keyboard.press('Control+Shift+P');
@@ -78,6 +81,36 @@ test('visible Performance panel receives correlated real engine counts after edi
     return 'performance_count_fixture' in nodes && 'performance_count_fixture_2' in nodes;
   })).toBe(true);
   await expect.poll(measuredCount, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(populated);
+  // Substitute only the model's proposed read-only tool call. The client
+  // approval action, executor, correlation and WASM bridge all remain real.
+  // The restored scene must have a positive page-aligned WASM heap reading.
+  const tool = await page.evaluate(async () => {
+    const chat = window.__CHAT_STORE as typeof useChatStore;
+    const messageId = 'performance-heap-fixture';
+    chat.setState((state) => ({
+      messages: [...state.messages, {
+        id: messageId,
+        role: 'assistant',
+        content: 'Read the current engine performance snapshot.',
+        timestamp: Date.now(),
+        toolCalls: [{
+          id: 'performance-heap-tool',
+          name: 'get_performance_stats',
+          status: 'preview',
+          undoable: false,
+          input: {},
+        }],
+      }],
+    }));
+    await chat.getState().approveToolCalls(messageId);
+    return chat.getState().messages.find((message) => message.id === messageId)?.toolCalls?.[0];
+  });
+  expect(tool?.status, tool?.error).toBe('success');
+  const stats = (tool?.result as { stats: { wasmHeapSize: number; entityCount: number } } | undefined)?.stats;
+  expect(stats?.entityCount).toBe(populated);
+  expect(Number.isSafeInteger(stats?.wasmHeapSize)).toBe(true);
+  expect(stats?.wasmHeapSize).toBeGreaterThanOrEqual(65536);
+  expect((stats?.wasmHeapSize ?? -1) % 65536).toBe(0);
   await page.getByRole('button', { name: 'Close performance panel' }).click();
   await expect(count).not.toBeVisible();
 });

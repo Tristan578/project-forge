@@ -135,6 +135,7 @@ export const useEditorStore = create<EditorState>()((...args) => ({
 // Scene/project transitions can begin before the engine publishes its new graph.
 // Subscribe once, synchronously, so captures need no lazy-store-import window.
 useEditorStore.subscribe((state, previous) => {
+  if (state.projectId !== previous.projectId) invalidateCameraSceneAuthority(true);
   if (state.projectId !== previous.projectId ||
       state.projectRevision !== previous.projectRevision ||
       state.sceneOperationRevision !== previous.sceneOperationRevision ||
@@ -386,6 +387,27 @@ function forgetOutgoingSceneScripts(): void {
   if (primaryScript || Object.keys(allScripts).length > 0) useEditorStore.setState({ allScripts: {}, primaryScript: null });
 }
 
+/** A queued replacement can reuse the outgoing selected entity's ID.
+ * Revoke only the camera selection authority, not incoming hydrated maps. */
+function invalidateCameraSceneAuthority(awaitingRequest = false): void {
+  useEditorStore.setState(state => ({
+    cameraScenePending: true,
+    cameraSceneAwaitingRequest: awaitingRequest,
+    cameraSelectionReport: null,
+    cameraSceneDescriptionFloor: state.descriptionRevision,
+  }));
+}
+
+/** Camera writes can be queued ahead of their own report. */
+function invalidateCameraWrite(command: string, payload: unknown): void {
+  if (command !== 'set_game_camera' && command !== 'remove_game_camera') return;
+  const report = useEditorStore.getState().cameraSelectionReport;
+  if (report && payload && typeof payload === 'object' &&
+      (payload as { entityId?: unknown }).entityId === report.entityId) {
+    useEditorStore.setState({ cameraSelectionReport: null });
+  }
+}
+
 /**
  * Did the engine itself, or a guard in front of it, refuse the command?
  *
@@ -449,8 +471,10 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
       // the replacement before it serializes its answer, and the `Err` it
       // returns after dispatching comes from that serialization
       // (`engine/src/bridge/mod.rs`).
+      if (!isEngineRefusal(response)) invalidateCameraWrite(command, payload);
       if (SCENE_REPLACING_COMMANDS.has(command) && !isEngineRefusal(response)) {
         retirePerformanceContext();
+        invalidateCameraSceneAuthority();
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
       }
@@ -548,8 +572,12 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
       const outcomeUnknown = result === undefined || result.threw === true;
       const replaced = commands.some(({ command }, i) => SCENE_REPLACING_COMMANDS.has(command)
         && (outcomeUnknown || result?.results[i]?.success === true));
+      for (const [i, { command, payload }] of commands.entries()) {
+        if (outcomeUnknown || result?.results[i]?.success === true) invalidateCameraWrite(command, payload);
+      }
       if (replaced) {
         retirePerformanceContext();
+        invalidateCameraSceneAuthority();
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
       }

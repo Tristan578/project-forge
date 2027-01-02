@@ -256,3 +256,19 @@ pub(super) fn update_lod_levels(
         }
     }
 }
+
+
+// Read platform heap size at exactly the same cadence as the shared core
+// collector. Keep all JavaScript interop in the bridge, and leave the measured
+// field unavailable (zero) if memory inspection fails.
+pub(super) fn collect_platform_heap(mut metrics: ResMut<PerformanceMetrics>) {
+    if !metrics.platform_sample_due() {
+        return;
+    }
+    let memory = wasm_bindgen::memory();
+    metrics.wasm_heap_bytes = js_sys::Reflect::get(&memory, &wasm_bindgen::JsValue::from_str("buffer"))
+        .ok()
+        .and_then(|buffer| js_sys::Reflect::get(&buffer, &wasm_bindgen::JsValue::from_str("byteLength")).ok())
+        .and_then(|byte_length| byte_length.as_f64())
+        .map_or(0, |len| len as u64);
+}

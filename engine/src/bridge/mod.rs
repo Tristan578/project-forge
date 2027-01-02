@@ -747,7 +747,10 @@ impl Plugin for SelectionPlugin {
             // LOD runtime: distance-based LOD level switching + performance metrics
             .add_systems(Update, performance::update_lod_levels.in_set(AnimationStepSet))
             .add_systems(Update, performance::regenerate_missing_lod_meshes)
-            .add_systems(Update, crate::core::lod::collect_performance_metrics)
+            .add_systems(Update, (
+                crate::core::lod::collect_performance_metrics,
+                performance::collect_platform_heap,
+            ).chain())
             // Script-facing command drains must stay active in exported games.
             .add_systems(Update, (
                 core_systems::apply_pending_transforms,
@@ -1025,7 +1028,7 @@ impl Plugin for SelectionPlugin {
                 .add_systems(Update, skeleton2d::render_skeleton_bones)
                 .add_systems(Update, (
                     performance::apply_lod_commands,
-                    performance::apply_performance_budget_commands,
+                    performance::apply_performance_budget_commands.after(performance::collect_platform_heap),
                 ).in_set(PlayCommandSet))
                 .add_systems(Update, sprite::render_2d_grid)
                 // `.after(build_scene_graph)` is load-bearing, not tidiness.

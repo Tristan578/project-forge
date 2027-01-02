@@ -124,6 +124,17 @@ impl PerformanceMetrics {
     pub fn invalidate_scene_sample(&mut self) {
         self.scene_sample_valid = false;
         self.frame_counter = 0;
+        self.wasm_heap_bytes = 0;
+    }
+
+    /// The shared cadence used by core measurements and the platform bridge.
+    pub(crate) fn collection_frame(&self) -> bool {
+        self.frame_counter != 0 && self.frame_counter % METRICS_COLLECTION_INTERVAL == 0
+    }
+
+    /// The bridge may sample platform memory only after a fresh core collection.
+    pub(crate) fn platform_sample_due(&self) -> bool {
+        self.scene_sample_valid && self.collection_frame()
     }
 }
 
@@ -157,7 +168,7 @@ pub(crate) fn collect_performance_metrics(
     metrics.frame_counter += 1;
 
     // Expensive stats every N frames
-    if metrics.frame_counter % METRICS_COLLECTION_INTERVAL != 0 {
+    if !metrics.collection_frame() {
         return;
     }
 
@@ -187,19 +198,6 @@ pub(crate) fn collect_performance_metrics(
     metrics.triangle_count = total_triangles;
     metrics.draw_call_estimate = draw_calls;
 
-    // Read WASM heap size
-    #[cfg(target_arch = "wasm32")]
-    {
-        let memory = wasm_bindgen::memory();
-        if let Ok(buffer) = js_sys::Reflect::get(&memory, &wasm_bindgen::JsValue::from_str("buffer")) {
-            if let Ok(byte_length) = js_sys::Reflect::get(&buffer, &wasm_bindgen::JsValue::from_str("byteLength")) {
-                if let Some(len) = byte_length.as_f64() {
-                    metrics.wasm_heap_bytes = len as u64;
-                }
-            }
-        }
-    }
-
     // Estimate mesh memory from all mesh assets
     let mut mesh_mem: u64 = 0;
     for (_id, mesh) in mesh_assets.iter() {
@@ -227,12 +225,16 @@ mod scene_sample_tests {
             .add_systems(Update, collect_performance_metrics);
         let a = app.world_mut().spawn(EntityId("outgoing-a".into())).id();
         let b = app.world_mut().spawn(EntityId("outgoing-b".into())).id();
-        for _ in 0..METRICS_COLLECTION_INTERVAL {
+        assert!(!app.world().resource::<PerformanceMetrics>().platform_sample_due());
+        for _ in 1..METRICS_COLLECTION_INTERVAL {
             app.update();
+            assert!(!app.world().resource::<PerformanceMetrics>().platform_sample_due());
         }
+        app.update();
         let measured = app.world().resource::<PerformanceMetrics>();
         assert!(current_scene_sample_available(measured, false));
         assert_eq!(measured.entity_count, 2);
+        assert!(measured.platform_sample_due());
 
         let mut pending_new = PendingCommands::default();
         pending_new.queue_new_scene();
@@ -242,16 +244,27 @@ mod scene_sample_tests {
         assert!(!current_scene_sample_available(measured, scene_replacement_pending(&pending_load)));
         assert!(!scene_replacement_pending(&PendingCommands::default()));
 
-        app.world_mut().resource_mut::<PerformanceMetrics>().invalidate_scene_sample();
+        app.update();
+        assert!(!app.world().resource::<PerformanceMetrics>().platform_sample_due());
+        {
+            let mut metrics = app.world_mut().resource_mut::<PerformanceMetrics>();
+            metrics.wasm_heap_bytes = 65536;
+            metrics.invalidate_scene_sample();
+            assert_eq!(metrics.wasm_heap_bytes, 0, "a reset must not retain the previous platform sample");
+            assert!(!metrics.platform_sample_due());
+        }
         app.world_mut().despawn(a);
         app.world_mut().despawn(b);
         for _ in 1..METRICS_COLLECTION_INTERVAL {
             app.update();
-            assert!(!current_scene_sample_available(app.world().resource::<PerformanceMetrics>(), false));
+            let metrics = app.world().resource::<PerformanceMetrics>();
+            assert!(!current_scene_sample_available(metrics, false));
+            assert!(!metrics.platform_sample_due());
         }
         app.update();
         let measured = app.world().resource::<PerformanceMetrics>();
         assert!(current_scene_sample_available(measured, false));
         assert_eq!(measured.entity_count, 0, "a measured empty scene is not unavailable");
+        assert!(measured.platform_sample_due());
     }
 }
