@@ -319,55 +319,6 @@ describe('Sentry Session 2026-03-20: specific bug regressions', () => {
     // the case `??` is there to serve, and it must keep working.
     expect(audioManager.getBusVolume('no-such-bus')).toBe(1.0);
   });
-
-  /**
-   * Regression for `load_scene_with_transition` replacing an explicit
-   * `duration: 0` (instant) with 500ms.
-   *
-   * This pair also asserted a lambda declared in its own body, and its docblock
-   * still pointed at `sceneManagementHandlers.ts line ~237: duration || 500` —
-   * a line that has read `?? 500` since :264. A fossil of a bug that no longer
-   * exists, pinning the buggy value. It now drives the real handler (#9564).
-   */
-  it('load_scene_with_transition preserves an explicit duration of 0', async () => {
-    const { sceneManagementHandlers } = await import(
-      '@/lib/chat/handlers/sceneManagementHandlers'
-    );
-
-    const startSceneTransition = vi.fn().mockResolvedValue(undefined);
-    const ctx = { store: { startSceneTransition } } as unknown as Parameters<
-      typeof sceneManagementHandlers.load_scene_with_transition
-    >[1];
-
-    await sceneManagementHandlers.load_scene_with_transition(
-      { sceneName: 'Level 2', duration: 0 },
-      ctx,
-    );
-
-    expect(startSceneTransition).toHaveBeenCalledWith(
-      'Level 2',
-      expect.objectContaining({ duration: 0 }),
-    );
-  });
-
-  it('load_scene_with_transition still defaults duration when it is omitted', async () => {
-    const { sceneManagementHandlers } = await import(
-      '@/lib/chat/handlers/sceneManagementHandlers'
-    );
-
-    const startSceneTransition = vi.fn().mockResolvedValue(undefined);
-    const ctx = { store: { startSceneTransition } } as unknown as Parameters<
-      typeof sceneManagementHandlers.load_scene_with_transition
-    >[1];
-
-    await sceneManagementHandlers.load_scene_with_transition({ sceneName: 'Level 3' }, ctx);
-
-    // The 500ms fallback is the behaviour `??` exists to preserve.
-    expect(startSceneTransition).toHaveBeenCalledWith(
-      'Level 3',
-      expect.objectContaining({ duration: 500 }),
-    );
-  });
 });
 
 // ---------------------------------------------------------------------------

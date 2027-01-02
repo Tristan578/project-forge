@@ -596,7 +596,7 @@ Scope: `scene:read` | Token cost: 0
 
 ### `load_scene_with_transition`
 
-Load a different scene with a visual transition effect. Can be used during play mode for level changes.
+Open another scene of the project in the editor, with a visual transition. A change of level in a game is made by a script, with forge.scene.load.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

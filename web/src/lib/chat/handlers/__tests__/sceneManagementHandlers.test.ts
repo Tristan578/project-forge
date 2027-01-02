@@ -1231,42 +1231,39 @@ describe('checkpoint shared-action wiring', () => {
 // ---------------------------------------------------------------------------
 
 describe('load_scene_with_transition', () => {
-  it('calls startSceneTransition with defaults when optional params are omitted', async () => {
-    const { result, store } = await invokeHandler(
-      sceneManagementHandlers,
-      'load_scene_with_transition',
-      { sceneName: 'Level 3' }
-    );
+  const scenes = [{ id: 's1', name: 'Main', isStartScene: true }, { id: 's3', name: 'Boss', isStartScene: false }];
+  const open = (args: Record<string, unknown>) => {
+    mockCaptureActiveScene.mockResolvedValue({ status: 'unavailable' });
+    mockLoadProjectScenes.mockReturnValue(baseProject);
+    mockGetSceneByName.mockReturnValue(undefined);
+    mockSwitchScene.mockReturnValue({ project: baseProject, sceneToLoad: null });
+    return invokeHandler(sceneManagementHandlers, 'load_scene_with_transition', args, { scenes, activeSceneId: 's1', newScene: vi.fn(() => true) });
+  };
 
-    expect(result.success).toBe(true);
-    expect((result.result as Record<string, unknown>).message).toContain('Level 3');
-    expect(store.startSceneTransition).toHaveBeenCalledWith('Level 3', {
-      type: 'fade',
-      duration: 500,
-      color: '#000000',
-      direction: 'left',
-    });
+  it.each([
+    [{}, { type: 'fade', duration: 500, color: '#000000', direction: 'left' }],
+    [{ transitionType: 'wipe', duration: 30, color: '#ffffff', direction: 'right' }, { type: 'wipe', duration: 30, color: '#ffffff', direction: 'right' }],
+  ])('covers the scene with %j and opens the other one', async (options, transition) => {
+    const { result, store } = await open({ sceneName: 'Boss', ...options });
+    expect(result).toEqual({ success: true, result: { message: 'Opened scene "Boss"' } });
+    expect(store.startSceneTransition).toHaveBeenCalledExactlyOnceWith('Boss', transition);
+    expect(mockSwitchScene).toHaveBeenLastCalledWith(expect.anything(), 's3');
   });
 
-  it('passes explicit transition config to startSceneTransition', async () => {
-    const { store } = await invokeHandler(
-      sceneManagementHandlers,
-      'load_scene_with_transition',
-      {
-        sceneName: 'Boss',
-        transitionType: 'wipe',
-        duration: 750,
-        color: '#ffffff',
-        direction: 'right',
-      }
-    );
+  // `duration || 500` once made half a second of an explicit 0.
+  it.each([{ transitionType: 'instant' }, { duration: 0 }])('opens it at once with %j', async (options) => {
+    const { result, store } = await open({ sceneName: 's3', ...options });
+    expect(result.success).toBe(true);
+    expect(store.startSceneTransition).not.toHaveBeenCalled();
+  });
 
-    expect(store.startSceneTransition).toHaveBeenCalledWith('Boss', {
-      type: 'wipe',
-      duration: 750,
-      color: '#ffffff',
-      direction: 'right',
-    });
+  it.each([['Bos', '"Main", "Boss"'], ['Main', 'open already']])('says why it cannot open %s', async (sceneName, reason) => {
+    mockSwitchScene.mockClear();
+    const { result, store } = await open({ sceneName });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain(reason);
+    expect(store.startSceneTransition).not.toHaveBeenCalled();
+    expect(mockSwitchScene).not.toHaveBeenCalled();
   });
 });
 

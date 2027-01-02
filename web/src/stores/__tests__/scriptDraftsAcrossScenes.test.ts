@@ -12,6 +12,8 @@ import '@/lib/scripting/scriptDrafts';
 import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
 import { SCENE_CAPTURE_TIMEOUT_MS, SCENE_EXPORTED_EVENT } from '@/lib/scenes/captureScene';
+import { SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
+import { SCENE_APPLIED_TIMEOUT_MS } from '@/lib/scenes/sceneApplied';
 import { loadProjectScenes, saveProjectScenes } from '@/lib/scenes/sceneManager';
 import { sceneManagementHandlers } from '@/lib/chat/handlers/sceneManagementHandlers';
 import type { ToolCallContext } from '@/lib/chat/handlers/types';
@@ -48,6 +50,7 @@ function frame() {
     if (command === 'set_script') live = level(payload.source as string);
     if (command === 'load_scene') live = JSON.parse(payload.json as string) as Level;
     if (command === 'new_scene') live = { ...level(''), entities: [] };
+    if (command === 'load_scene' || command === 'new_scene') window.dispatchEvent(new CustomEvent(SCENE_LOADED_EVENT));
   }
 }
 
@@ -103,6 +106,31 @@ describe('a script draft and a change of scene', () => {
     frame();
     expect(live.entities[0].scriptData.source).toBe('old');
     expect(showInfo).not.toHaveBeenCalled();
+  });
+
+  // It used to show the transition alone, and to answer that the scene was loaded (#10820).
+  it('opens the scene that the assistant names, with a transition, before it answers', async () => {
+    const [from, to] = loadProjectScenes().scenes;
+    const answer = await sceneManagementHandlers.load_scene_with_transition({ sceneName: to.name, duration: 40 }, { store: useEditorStore.getState() } as unknown as ToolCallContext);
+    expect(answer).toMatchObject({ success: true });
+    expect(live.entities[0].scriptData.source, 'the engine has the other scene').toBe('old');
+    expect([loadProjectScenes().activeSceneId, useEditorStore.getState().activeSceneId]).toEqual([to.id, to.id]);
+    expect(sourceIn(from.id), 'unsaved work stays in the scene it was made in').toBe('edited in Level 1');
+  });
+
+  it('does not say that a scene is open while the engine has not applied it', async () => {
+    clearInterval(clock);
+    vi.useFakeTimers();
+    clock = setInterval(() => {
+      queue = queue.filter(({ command }) => command !== 'load_scene');
+      frame();
+    }, 5);
+    let answer: object | undefined;
+    void sceneManagementHandlers.switch_scene({ sceneId: copy }, { store: useEditorStore.getState() } as unknown as ToolCallContext).then((result) => { answer = result; });
+    await vi.advanceTimersByTimeAsync(SCENE_APPLIED_TIMEOUT_MS - 1000);
+    expect(answer).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(answer).toMatchObject({ success: false, error: expect.stringContaining('did not show it') });
   });
 
   it('answers the assistant while the tab is hidden, stays in the scene and keeps the code', async () => {
