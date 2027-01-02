@@ -9,6 +9,8 @@ import { notifyCaptureWorkloadChange, observeCaptureCommand } from '@/lib/perf/c
 import { create } from 'zustand';
 import { trackCommandDispatched } from '@/lib/analytics/events';
 import { addBreadcrumb, captureException } from '@/lib/monitoring/sentry-client';
+import { CLOSED_GENERATION_PROJECT } from '@/lib/scenes/generationProjectConfirmation';
+import { newRequestId } from '@/lib/engine/requestId';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { showError, showInfo } from '@/lib/toast';
 import { dropScriptDrafts, useScriptDraftStore } from './scriptDraftStore';
@@ -63,6 +65,7 @@ import {
   SceneSlice,
   createSceneSlice,
   setSceneDispatcher,
+  hasDeferredSceneLoad,
   AssetSlice,
   createAssetSlice,
   setAssetDispatcher,
@@ -411,11 +414,27 @@ function withEditorMode(command: string, payload: unknown): unknown {
 // a `=> void` parameter), which is why widening this needed no call-site churn.
 type CommandDispatcher = (command: string, payload: unknown) => CommandResponse | void;
 let _dispatchCommand: CommandDispatcher | null = null;
+let onDispatcherRevoked: (() => void) | undefined;
 
-export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
+/** Install a command owner and return a release function for that owner only. */
+export function setCommandDispatcher(dispatcher: CommandDispatcher, onRevoked?: () => void): () => void {
+  // Close the previous attachment before installing any new slices or replaying
+  // a deferred load. Do not detach the scene slice here: a valid deferred load
+  // belongs to the project opening this attachment and must survive to replay.
+  onDispatcherRevoked?.();
+  _dispatchCommand = null;
+  _dispatchCommandBatch = null;
+  onDispatcherRevoked = onRevoked;
+  invalidateGenerationProjectConfirmation();
   // Wrap dispatcher to emit Vercel analytics + Sentry breadcrumb for every
   // engine command. Tracking is fire-and-forget and never blocks dispatch.
   const tracked: CommandDispatcher = (command, payload) => {
+    if (_dispatchCommand !== tracked) return { success: false, error: 'Engine attachment is no longer active' };
+    const project = useEditorStore.getState();
+    if (command === 'export_scene' && project.generationRecoverySaveRevision === project.projectRevision) {
+      return { success: false, error: 'Wait for the recovered project scene before saving' };
+    }
+    const sceneReplacement = SCENE_REPLACING_COMMANDS.has(command) || command === 'import_scene_json';
     if (command === 'load_scene' || command === 'new_scene') {
       // A new scene starts a new user session for rejection notifications.
       _reportedRejections.clear();
@@ -432,9 +451,32 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
       reportCommandRejected(command, tooBig);
       return { success: false, error: tooBig };
     }
+    // Close before dispatch, so a subscriber cannot import against an outgoing
+    // graph while a replacement is being accepted. The engine queues these
+    // commands and echoes the id asynchronously from its actual load event.
+    const before = useEditorStore.getState();
+    const requestId = sceneReplacement && before.projectId !== null ? newRequestId() : null;
+    if (sceneReplacement) useEditorStore.setState(CLOSED_GENERATION_PROJECT);
+    if (_dispatchCommand !== tracked) return { success: false, error: 'Engine attachment is no longer active' };
     let response: CommandResponse | void = undefined;
     try {
-      response = dispatcher(command, withEditorMode(command, payload));
+      const correlated = requestId === null ? payload : { ...(payload as object | null | undefined), requestId };
+      response = dispatcher(command, withEditorMode(command, correlated));
+      if (requestId !== null) {
+        const current = useEditorStore.getState();
+        if (_dispatchCommand === tracked && current.projectRevision === before.projectRevision && current.projectId === before.projectId
+            && current.generationEngineAttachRevision === before.generationEngineAttachRevision) {
+          if (isEngineRefusal(response)) {
+            // A clean non-replacing refusal can keep a previously established
+            // confirmation. Never revive an unconfirmed pending request.
+            useEditorStore.setState({ confirmedGenerationProjectRevision: before.confirmedGenerationProjectRevision,
+              confirmedGenerationSceneRequestId: before.confirmedGenerationSceneRequestId });
+          } else if (response?.success !== false) {
+            useEditorStore.setState({ pendingGenerationProjectRevision: before.projectRevision,
+              pendingGenerationSceneRequestId: requestId });
+          }
+        }
+      }
     } finally {
       // Anything but the engine's own refusal may have replaced the scene, and
       // a marker on a scene that may be gone is the false report this must not
@@ -445,7 +487,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
       // the replacement before it serializes its answer, and the `Err` it
       // returns after dispatching comes from that serialization
       // (`engine/src/bridge/mod.rs`).
-      if (SCENE_REPLACING_COMMANDS.has(command) && !isEngineRefusal(response)) {
+      if (_dispatchCommand === tracked && SCENE_REPLACING_COMMANDS.has(command) && !isEngineRefusal(response)) {
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
       }
@@ -483,10 +525,37 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
   });
   setSpriteDispatcher(tracked);
   setHistoryDispatcher(tracked);
-  setSceneDispatcher(tracked);
   setAssetDispatcher(tracked);
   setEditModeDispatcher(tracked);
+  // Installing the scene dispatcher may synchronously replay a deferred load.
+  // All slices and the new attachment revision must already be installed.
+  setSceneDispatcher(tracked, () => {
+    if (_dispatchCommand !== tracked) return;
+    _dispatchCommand = null;
+    _dispatchCommandBatch = null;
+    onDispatcherRevoked?.();
+    onDispatcherRevoked = undefined;
+    invalidateGenerationProjectConfirmation();
+  });
+  return () => {
+    if (_dispatchCommand === tracked) setSceneDispatcher(null);
+  };
 }
+
+function invalidateGenerationProjectConfirmation(): void {
+  useEditorStore.setState(state => ({ ...CLOSED_GENERATION_PROJECT, generationEngineAttachRevision: state.generationEngineAttachRevision + 1 }));
+}
+
+// Engine reset is a real detach even when React retains the editor store.
+try { engineModule.setEngineResetListener?.(() => {
+  const project = useEditorStore.getState();
+  if (hasDeferredSceneLoad() && project.projectId !== null) {
+    useEditorStore.setState({ generationRecoverySaveRevision: project.projectRevision });
+  }
+  // Startup recovery is not a page close. The page still owns its held open
+  // and cancels on cleanup; the next attachment replays it once.
+  setSceneDispatcher(null, undefined, true);
+}); } catch { /* Partial test mock. */ }
 
 /** Get the raw command dispatcher for direct engine communication. */
 export function getCommandDispatcher(): CommandDispatcher | null {
@@ -502,7 +571,14 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
     _dispatchCommandBatch = null;
     return;
   }
-  _dispatchCommandBatch = (commands) => {
+  const tracked: BatchCommandDispatcher = (commands) => {
+    if (_dispatchCommandBatch !== tracked) return {
+      success: false, results: commands.map(() => ({ success: false, error: 'Engine attachment is no longer active' })),
+    };
+    const project = useEditorStore.getState();
+    if (project.generationRecoverySaveRevision === project.projectRevision && commands.some(({ command }) => command === 'export_scene')) {
+      return { success: false, results: commands.map(() => ({ success: false, error: 'Wait for the recovered project scene before saving' })) };
+    }
     for (const { command } of commands) {
       trackCommandDispatched(command);
       recordCommand(command);
@@ -522,6 +598,14 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
         results: commands.map(() => ({ success: false, error: tooBig })),
       };
     }
+    // A batched/raw replacement has no editor-owned correlated receipt. Do
+    // not leave a previously confirmed project open while its graph changes.
+    if (commands.some(({ command }) => SCENE_REPLACING_COMMANDS.has(command) || command === 'import_scene_json')) {
+      useEditorStore.setState(CLOSED_GENERATION_PROJECT);
+    }
+    if (_dispatchCommandBatch !== tracked) return {
+      success: false, results: commands.map(() => ({ success: false, error: 'Engine attachment is no longer active' })),
+    };
     let result: BatchResult | undefined;
     try {
       result = dispatcher(commands.map((item) => ({ ...item, payload: withEditorMode(item.command, item.payload) })));
@@ -543,12 +627,13 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
       const outcomeUnknown = result === undefined || result.threw === true;
       const replaced = commands.some(({ command }, i) => SCENE_REPLACING_COMMANDS.has(command)
         && (outcomeUnknown || result?.results[i]?.success === true));
-      if (replaced) {
+      if (_dispatchCommandBatch === tracked && replaced) {
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
       }
     }
   };
+  _dispatchCommandBatch = tracked;
 }
 
 export function getCommandBatchDispatcher(): BatchCommandDispatcher | null {

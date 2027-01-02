@@ -7,7 +7,7 @@ use crate::core::pending::scene::{
     queue_scene_export_from_bridge, queue_scene_load_from_bridge, queue_new_scene_from_bridge,
     queue_gltf_import_from_bridge, queue_texture_load_from_bridge, queue_place_asset_from_bridge,
     queue_delete_asset_from_bridge, queue_remove_texture_from_bridge, queue_audio_import_from_bridge,
-    SceneExportRequest, SceneLoadRequest, GltfImportRequest, TextureLoadRequest, RemoveTextureRequest,
+    SceneExportRequest, SceneLoadRequest, NewSceneRequest, GltfImportRequest, TextureLoadRequest, RemoveTextureRequest,
     PlaceAssetRequest, DeleteAssetRequest, AudioImportRequest,
 };
 use crate::core::pending::audio::{queue_script_change_from_bridge, ScriptChange};
@@ -136,7 +136,8 @@ fn handle_load_scene(payload: serde_json::Value) -> super::CommandResult {
         .to_string();
 
     crate::core::scene_file::parse_scene_file(&json)?;
-    if queue_scene_load_from_bridge(SceneLoadRequest { json }) {
+    let request_id = parse_request_id(&payload, "load_scene")?;
+    if queue_scene_load_from_bridge(SceneLoadRequest { json, request_id }) {
         tracing::info!("Queued scene load");
         Ok(())
     } else {
@@ -145,8 +146,9 @@ fn handle_load_scene(payload: serde_json::Value) -> super::CommandResult {
 }
 
 /// Handle new_scene command — clears everything to defaults.
-fn handle_new_scene(_payload: serde_json::Value) -> super::CommandResult {
-    if queue_new_scene_from_bridge() {
+fn handle_new_scene(payload: serde_json::Value) -> super::CommandResult {
+    let request_id = parse_request_id(&payload, "new_scene")?;
+    if queue_new_scene_from_bridge(NewSceneRequest { request_id }) {
         tracing::info!("Queued new scene");
         Ok(())
     } else {
@@ -730,6 +732,30 @@ mod tests {
         let result = dispatch(command, &payload)
             .expect("scene dispatch returned None for known command");
         (result, pending)
+    }
+
+    #[test]
+    fn load_scene_retains_the_optional_request_id() {
+        let json = crate::core::scene_file::test_scene_json();
+        let pending = run_with_queue("load_scene", json!({"json": json, "requestId": "named-open-1"}));
+        assert_eq!(pending.scene_load_requests[0].request_id.as_deref(), Some("named-open-1"));
+        let (result, invalid) = run_with_queue_result(
+            "load_scene",
+            json!({"json": crate::core::scene_file::test_scene_json(), "requestId": "x".repeat(65)}),
+        );
+        assert!(result.is_err());
+        assert!(invalid.scene_load_requests.is_empty());
+    }
+
+    #[test]
+    fn new_scene_retains_the_optional_request_id() {
+        let pending = run_with_queue("new_scene", json!({"requestId": "scene-recovery-1"}));
+        assert_eq!(pending.new_scene_requests[0].request_id.as_deref(), Some("scene-recovery-1"));
+        let legacy = run_with_queue("new_scene", json!({}));
+        assert_eq!(legacy.new_scene_requests[0].request_id, None);
+        let (result, invalid) = run_with_queue_result("new_scene", json!({"requestId": "bad\nvalue"}));
+        assert!(result.is_err());
+        assert!(invalid.new_scene_requests.is_empty());
     }
 
     #[test]

@@ -556,7 +556,7 @@ pub(super) fn apply_scene_load(
     }
 
     // 10. Emit events
-    events::emit_scene_loaded(&scene_name.0);
+    events::emit_scene_loaded(&scene_name.0, request.request_id.as_deref());
     events::emit_environment_changed(&env);
     events::emit_post_processing_changed(&post_processing_settings);
     events::emit_input_bindings_changed(&input_map);
@@ -590,10 +590,9 @@ pub(super) fn apply_new_scene(
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
 ) {
-    if pending.new_scene_requests.is_empty() {
+    let Some(request) = pending.new_scene_requests.drain(..).last() else {
         return;
-    }
-    pending.new_scene_requests.clear();
+    };
 
     // 1. Despawn all existing entities
     for entity in existing_entities.iter() {
@@ -631,7 +630,7 @@ pub(super) fn apply_new_scene(
     scene_name.0 = "Untitled".to_string();
 
     // 5. Emit events
-    events::emit_scene_loaded(&scene_name.0);
+    events::emit_scene_loaded(&scene_name.0, request.request_id.as_deref());
     events::emit_environment_changed(&env);
     events::emit_post_processing_changed(&post_processing_settings);
     events::emit_input_bindings_changed(&input_map);

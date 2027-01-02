@@ -3,6 +3,7 @@ import { notifyCaptureWorkloadChange, observeCaptureGraph } from '@/lib/perf/cap
  * Event handlers for transform/scene graph/selection/history/snap/mode.
  */
 
+import { CLOSED_GENERATION_PROJECT } from '@/lib/scenes/generationProjectConfirmation';
 import { useEditorStore, type SceneGraph, type TransformData, type SnapSettings, type CameraPreset, type CoordinateMode, type EngineMode } from '@/stores/editorStore';
 import { saveAutoSave } from '@/lib/sceneFile';
 import { settleReparent } from '@/lib/engine/reparentResults';
@@ -107,6 +108,16 @@ export function handleTransformEvent(
       }
       useEditorStore.getState().setFullGraph(payload);
       useEditorStore.getState().recomputeLightState(payload);
+      const project = useEditorStore.getState();
+      if (typeof project.projectId === 'string' && project.pendingGenerationProjectRevision === project.projectRevision
+          && typeof project.pendingGenerationSceneRequestId === 'string'
+          && project.generationSceneLoadedRequestId === project.pendingGenerationSceneRequestId
+          && !project.sceneLoadError && project.isEngineAttached()) {
+        // The bridge emits its full graph in PostUpdate, after the scene
+        // commands and graph rebuild. The matching load receipt came first.
+        useEditorStore.setState({ ...CLOSED_GENERATION_PROJECT, confirmedGenerationProjectRevision: project.projectRevision,
+          confirmedGenerationSceneRequestId: project.pendingGenerationSceneRequestId, generationRecoverySaveRevision: null });
+      }
       // Mark scene as modified and trigger debounced auto-save
       useEditorStore.setState({ sceneModified: true });
       scheduleAutoSave();
@@ -328,11 +339,28 @@ export function handleTransformEvent(
     }
 
     case 'SCENE_LOADED': {
-      const payload = castPayload<{ name: string }>(data);
+      const payload = castPayload<{ name: string; requestId?: string }>(data);
+      const project = useEditorStore.getState();
+      const matched = typeof payload.requestId === 'string'
+        && payload.requestId === project.pendingGenerationSceneRequestId
+        && project.pendingGenerationProjectRevision === project.projectRevision
+        && project.projectId !== null
+        && project.isEngineAttached();
+      // Once our receipt has arrived, a different later scene supersedes it.
+      // Retire the pending id too, rather than allowing a repeat of the old
+      // receipt to reopen confirmation against the newer graph.
+      const superseded = typeof project.generationSceneLoadedRequestId === 'string' && !matched;
       recoverySceneLoaded();
       sceneOpened();
       useEditorStore.setState({
         sceneName: payload.name,
+        // An outgoing/unversioned event cannot claim a pending project. If
+        // another load follows a matching receipt, discard that receipt before
+        // the graph arrives; the actual graph then belongs to the later event.
+        ...(superseded && { pendingGenerationProjectRevision: null, pendingGenerationSceneRequestId: null }),
+        generationSceneLoadedRequestId: matched ? payload.requestId! : null,
+        confirmedGenerationProjectRevision: null,
+        confirmedGenerationSceneRequestId: null,
         sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).

@@ -267,14 +267,16 @@ pub fn emit_scene_exported(json: &str, name: &str, request_id: Option<&str>) {
 }
 
 /// Emit a scene loaded event.
-pub fn emit_scene_loaded(name: &str) {
+pub fn emit_scene_loaded(name: &str, request_id: Option<&str>) {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct SceneLoadedPayload<'a> {
         name: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        request_id: Option<&'a str>,
     }
 
-    emit_event("SCENE_LOADED", &SceneLoadedPayload { name });
+    emit_event("SCENE_LOADED", &SceneLoadedPayload { name, request_id });
 }
 
 /// Emit an asset imported event.

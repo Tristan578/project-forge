@@ -92,7 +92,13 @@ describe('the selected object', () => {
     ['clicked in the view', () => {}],
     ['clicked in the hierarchy', () => useEditorStore.getState().selectEntity('bare', 'replace')],
   ])('shows nothing of the last object when it has none of it, %s', async (_name, click) => {
+    const initialState = useEditorStore.getInitialState();
+    const attachedRevision = useEditorStore.getState().generationEngineAttachRevision;
+    // The fixture attaches an engine before selection. This project-level revision
+    // must change on attachment, but never as a result of object descriptions.
+    expect(attachedRevision).toBeGreaterThan(initialState.generationEngineAttachRevision);
     await engineSelects('full', everyReport('full'));
+    expect(useEditorStore.getState().generationEngineAttachRevision).toBe(attachedRevision);
     for (const [key, value] of Object.entries(values())) {
       expect(value, `the first object must show its ${key}, or this test proves nothing`).not.toEqual(EMPTY[key]);
     }
@@ -104,7 +110,8 @@ describe('the selected object', () => {
     expect(useEditorStore.getState().describedId).toBe('bare');
     // Whatever its name: nothing else in the store may still hold what the reports wrote,
     // except the records that keep a value for each object by its id.
-    const initial = useEditorStore.getInitialState() as unknown as Record<string, unknown>;
+    expect(useEditorStore.getState().generationEngineAttachRevision).toBe(attachedRevision);
+    const initial = { ...initialState, generationEngineAttachRevision: attachedRevision } as unknown as Record<string, unknown>;
     const left = Object.entries(useEditorStore.getState())
       .filter(([key, value]) => typeof value !== 'function' && JSON.stringify(value) !== JSON.stringify(initial[key]))
       .map(([key]) => key);

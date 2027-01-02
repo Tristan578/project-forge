@@ -80,6 +80,7 @@ export function SceneToolbar() {
   // silent refusal from a button press reads as a broken button — this is what
   // turns the store's data guard into an answer for the user (#10056).
   const sceneLoadError = useEditorStore((s) => s.sceneLoadError);
+  const awaitingRecovery = useEditorStore((s) => s.generationRecoverySaveRevision != null && s.generationRecoverySaveRevision === s.projectRevision);
   const scenes = useEditorStore((s) => s.scenes);
   const activeSceneId = useEditorStore((s) => s.activeSceneId);
 
@@ -146,6 +147,7 @@ export function SceneToolbar() {
   }, [projectId, setCloudSaveStatus, setLastCloudSave, setCloudModified, setOpenSceneModified]);
 
   const handleSave = useCallback(() => {
+    if (awaitingRecovery) { showError('Wait for the recovered project scene before saving.'); return; }
     if (sceneLoadError) {
       showError(`${sceneLoadError.reason} Saving is disabled until a scene loads successfully.`);
       return;
@@ -156,7 +158,7 @@ export function SceneToolbar() {
     // not whatever it holds when the answer lands (scene.FR-1 N1 BUG-3).
     stagePrefabInstancesForExport(requestId, loadPrefabInstances());
     saveScene(requestId);
-  }, [saveScene, sceneLoadError]);
+  }, [saveScene, sceneLoadError, awaitingRecovery]);
 
   /**
    * Trigger a cloud save. Records the request id so the matching
@@ -164,6 +166,7 @@ export function SceneToolbar() {
    */
   const handleCloudSave = useCallback(() => {
     if (!projectId) return;
+    if (awaitingRecovery) { showError('Wait for the recovered project scene before saving.'); return; }
     if (sceneLoadError) {
       // Same refusal as `handleSave`, and the consequential one: without it the
       // pending-ref would be armed for an export the store never dispatches, so
@@ -176,7 +179,7 @@ export function SceneToolbar() {
     // Same request-time staging as `handleSave` — see its comment.
     stagePrefabInstancesForExport(requestId, loadPrefabInstances());
     saveToCloud(requestId);
-  }, [projectId, saveToCloud, sceneLoadError]);
+  }, [projectId, saveToCloud, sceneLoadError, awaitingRecovery]);
 
   const handleReplaceNewer = () => {
     if (!conflict) return;

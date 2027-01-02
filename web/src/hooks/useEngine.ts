@@ -178,6 +178,7 @@ function setEngineCrashed(message: string): void {
   _engineCrashMessage = message;
   wasmModule = null;
   engineWasmMemory = null;
+  notifyEngineReset();
   for (const listener of _crashListeners) {
     try { listener(message); } catch { /* prevent listener errors from breaking the loop */ }
   }
@@ -205,6 +206,11 @@ function signalRecoveryComplete(): void {
 export function onEngineRecovered(listener: RecoveryListener): () => void {
   _recoveryListeners.add(listener);
   return () => { _recoveryListeners.delete(listener); };
+}
+
+/** Recovery can reinitialize the same cached module object, so its identity is not a lifetime. */
+export function getEngineRecoveryCount(): number {
+  return _recoveryCount;
 }
 
 /**
@@ -613,8 +619,28 @@ async function loadWasm(): Promise<WasmModule> {
   return initPromise;
 }
 
+// Editor ownership must be revoked when the engine is reset in-place.
+let engineResetListener: (() => void) | null = null;
+const engineResetSubscribers = new Set<() => void>();
+
+/** Observe reset even before the event hub has installed a command dispatcher. */
+export function onEngineReset(listener: () => void): () => void {
+  engineResetSubscribers.add(listener);
+  return () => { engineResetSubscribers.delete(listener); };
+}
+export function setEngineResetListener(listener: (() => void) | null): void {
+  engineResetListener = listener;
+}
+function notifyEngineReset(): void {
+  try { engineResetListener?.(); } catch { /* Keep engine recovery independent of UI subscriber errors. */ }
+  for (const listener of engineResetSubscribers) {
+    try { listener(); } catch { /* Isolate lifecycle subscribers. */ }
+  }
+}
+
 // Reset for retry
 export function resetEngine(): void {
+  notifyEngineReset();
   notifyCaptureWorkloadChange();
   if (loadAbortController) {
     loadAbortController.abort();

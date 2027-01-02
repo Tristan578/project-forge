@@ -5,7 +5,7 @@
  * translating Rust events into React state updates.
  */
 
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useSyncExternalStore } from 'react';
 import { useEditorStore, setCommandDispatcher, setCommandBatchDispatcher } from '@/stores/editorStore';
 import {
   handleTransformEvent,
@@ -27,7 +27,7 @@ import { createSelectionBatcher, type SelectionPayload } from './selectionBatche
 import { createPlayModeThrottle } from '@/lib/throttle/playModeThrottle';
 import { ENGINE_GLOBAL_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { captureMessage } from '@/lib/monitoring/sentry-client';
-import type { BatchResult, CommandResponse } from './useEngine';
+import { getEngineRecoveryCount, onEngineRecovered, onEngineReset, type BatchResult, type CommandResponse } from './useEngine';
 
 /**
  * Coerce whatever `handle_command` returned into a `CommandResponse`.
@@ -74,11 +74,14 @@ function engineTakesCommands(engine: EngineModule): boolean {
   }
 }
 
+let activeEngineEventOwner: { release?: () => void } | null = null;
+
 /**
  * Hook that connects WASM events to the Zustand store.
  * Should be called once at the app level after WASM is loaded.
  */
 export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
+  const recovery = useSyncExternalStore(onEngineRecovered, getEngineRecoveryCount, () => 0);
   // Create command dispatcher.
   //
   // The engine answers every command with a CommandResponse and rejects a
@@ -130,42 +133,21 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
     [wasmModule],
   );
 
-  // Register command dispatchers with the store, once the engine takes commands.
-  // Attaching replays the scene load of a project that was opened by its address,
-  // and that load is sent only once: an engine that has not started refuses it (#10659).
+  // The callback, the readiness wait and the installed command dispatcher share
+  // one lifetime. A later mount replaces the owner even if its older cleanup
+  // runs later (for example replacing the module or overlapping editor mounts).
   useEffect(() => {
     if (!wasmModule) return;
-    const attach = () => {
-      setCommandDispatcher(dispatchCommand);
-      setCommandBatchDispatcher(wasmModule.handle_command_batch ? dispatchCommandBatch : undefined);
+    // A second mounted editor may start waiting for its own engine before the
+    // first editor's React cleanup fires. Retire that previous attachment now.
+    const previousOwner = activeEngineEventOwner;
+    const owner: { release?: () => void } = {};
+    activeEngineEventOwner = owner;
+    previousOwner?.release?.();
+    const isCurrent = () => activeEngineEventOwner === owner;
+    const retire = () => {
+      if (isCurrent()) activeEngineEventOwner = null;
     };
-    if (engineTakesCommands(wasmModule)) {
-      attach();
-      return;
-    }
-    let frame = requestAnimationFrame(function ask() {
-      if (engineTakesCommands(wasmModule)) {
-        clearTimeout(late);
-        attach();
-      } else {
-        frame = requestAnimationFrame(ask);
-      }
-    });
-    // `InitOverlay` tells the person. This tells us.
-    const late = setTimeout(() => {
-      captureMessage('The engine still refuses commands long after init_engine', 'warning');
-    }, ENGINE_GLOBAL_TIMEOUT_MS);
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(late);
-    };
-  }, [wasmModule, dispatchCommand, dispatchCommandBatch]);
-
-  // Register event callback with WASM
-  useEffect(() => {
-    if (!wasmModule?.set_event_callback) {
-      return;
-    }
 
     // Batch rapid SELECTION_CHANGED events into a single store update.
     // When an entity is selected, the Rust bridge emits SELECTION_CHANGED
@@ -173,6 +155,7 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
     // Each WASM→JS call crosses the boundary synchronously, so we coalesce
     // them with queueMicrotask and only apply the final payload.
     const selectionBatcher = createSelectionBatcher((batchedPayload: SelectionPayload) => {
+      if (!isCurrent()) return;
       const set = useEditorStore.setState;
       const get = useEditorStore.getState;
       handleTransformEvent('SELECTION_CHANGED', batchedPayload as unknown as Record<string, unknown>, set, get);
@@ -184,6 +167,7 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
     const playThrottle = createPlayModeThrottle(100);
 
     const handleEvent = (rawEvent: unknown) => {
+      if (!isCurrent()) return;
       const parsedEvent = rawEvent as { type: string; payload: Record<string, unknown> };
       const { type, payload } = parsedEvent;
       const wasAwaited = offerEngineAnswer(type, payload);
@@ -254,10 +238,48 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
     // A callback registered against a (re)initialised engine starts from no
     // frame: the engine's delta cache is empty after `init_engine` and a
     // re-initialisation emits no mode event, so nothing else would drop a
-    // snapshot left from before (#10375). `resetEngine` does the same on the
-    // recovery path, which keeps the module identity and so does not re-run
-    // this effect; this is the hub's own guard for when it does re-run.
+    // snapshot left from before (#10375). `resetEngine` also clears it, and
+    // the recovery revision re-runs this effect even for a cached module.
     resetPlayTickSnapshot();
-    wasmModule.set_event_callback(handleEvent);
-  }, [wasmModule]);
+    wasmModule.set_event_callback?.(handleEvent);
+
+    // Attaching replays a deferred scene once, after the engine accepts commands.
+    // Register the event callback first, so startup and replay use this owner.
+    let release: (() => void) | undefined;
+    let frame: number | undefined;
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const attach = () => {
+      if (!isCurrent()) return;
+      release = setCommandDispatcher(dispatchCommand, retire);
+      owner.release = release;
+      if (isCurrent()) setCommandBatchDispatcher(wasmModule.handle_command_batch ? dispatchCommandBatch : undefined);
+    };
+    if (engineTakesCommands(wasmModule)) {
+      attach();
+    } else {
+      frame = requestAnimationFrame(function ask() {
+        if (!isCurrent()) return;
+        if (engineTakesCommands(wasmModule)) {
+          clearTimeout(late);
+          attach();
+        } else {
+          frame = requestAnimationFrame(ask);
+        }
+      });
+      late = setTimeout(() => {
+        if (isCurrent()) captureMessage('The engine still refuses commands long after init_engine', 'warning');
+      }, ENGINE_GLOBAL_TIMEOUT_MS);
+    }
+    const dispose = () => {
+      retire();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      clearTimeout(late);
+      release?.();
+      // WASM accepts a function (not a nullable callback); all callbacks,
+      // including already queued selection microtasks, are inert after retire.
+      // Do not overwrite the callback here: it may belong to a newer mount.
+    };
+    const unsubscribeReset = onEngineReset(dispose);
+    return () => { unsubscribeReset(); dispose(); };
+  }, [wasmModule, dispatchCommand, dispatchCommandBatch, recovery]);
 }
