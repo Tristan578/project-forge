@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef, useId, useSyncExternalStore } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useId, useSyncExternalStore } from 'react';
 import { X, ChevronRight, Trophy } from 'lucide-react';
 import { useDialogPresence } from '@spawnforge/ui';
 import { useMessageTurn } from '@/hooks/useMessageTurn';
@@ -85,7 +85,7 @@ export function TutorialOverlay() {
     advanceTutorial,
     retreatTutorial,
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     keyHandlerState.current = {
       isLastStep,
       currentStep,
@@ -97,8 +97,8 @@ export function TutorialOverlay() {
     };
   });
 
-  useEffect(() => {
-    if (!activeTutorialId) return;
+  useLayoutEffect(() => {
+    if (!isShown || !activeTutorialId) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       // The listener is window-wide, and action steps ask the user to type
@@ -130,11 +130,11 @@ export function TutorialOverlay() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTutorialId]);
+  }, [isShown, activeTutorialId]);
 
   // Update highlight position via DOM query
   useEffect(() => {
-    if (!currentStep?.target) return;
+    if (!isShown || !currentStep?.target) return;
 
     const updateHighlight = () => {
       const el = document.querySelector(currentStep.target!);
@@ -149,11 +149,20 @@ export function TutorialOverlay() {
     updateHighlight();
     window.addEventListener('resize', updateHighlight, { passive: true });
     return () => window.removeEventListener('resize', updateHighlight);
-  }, [currentStep?.target]);
+  }, [isShown, currentStep?.target]);
 
   // Action detection via subscription
-  useEffect(() => {
-    if (!currentStep?.actionRequired) return;
+  useLayoutEffect(() => {
+    if (!isShown || !currentStep?.actionRequired) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleAdvance = (delay = 500) => {
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        const current = useOnboardingStore.getState();
+        if (current.activeTutorial === activeTutorialId && current.tutorialStep === tutorialStep) advanceTutorial();
+      }, delay);
+    };
 
     const unsubscribe = useEditorStore.subscribe((state, prevState) => {
       const { type, value: _value } = currentStep.actionRequired!;
@@ -163,7 +172,7 @@ export function TutorialOverlay() {
           if (state.primaryId && !prevState.primaryId) {
             setActionCompleted(true);
             if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
+              scheduleAdvance();
             }
           }
           break;
@@ -175,7 +184,7 @@ export function TutorialOverlay() {
           ) {
             setActionCompleted(true);
             if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
+              scheduleAdvance();
             }
           }
           break;
@@ -187,7 +196,7 @@ export function TutorialOverlay() {
           ) {
             setActionCompleted(true);
             if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
+              scheduleAdvance();
             }
           }
           break;
@@ -197,7 +206,7 @@ export function TutorialOverlay() {
             // Check if correct entity type (simplified - just check count increase for now)
             setActionCompleted(true);
             if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
+              scheduleAdvance();
             }
           }
           break;
@@ -206,7 +215,7 @@ export function TutorialOverlay() {
           if (state.engineMode === 'play' && prevState.engineMode === 'edit') {
             setActionCompleted(true);
             if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), currentStep.delay ?? 500);
+              scheduleAdvance(currentStep.delay ?? 500);
             }
           }
           break;
@@ -215,7 +224,7 @@ export function TutorialOverlay() {
           if (state.engineMode === 'edit' && prevState.engineMode !== 'edit') {
             setActionCompleted(true);
             if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
+              scheduleAdvance();
             }
           }
           break;
@@ -227,15 +236,18 @@ export function TutorialOverlay() {
           ) {
             setActionCompleted(true);
             if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
+              scheduleAdvance();
             }
           }
           break;
       }
     });
 
-    return unsubscribe;
-  }, [currentStep, advanceTutorial]);
+    return () => {
+      unsubscribe();
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [isShown, activeTutorialId, tutorialStep, currentStep, advanceTutorial]);
 
   // Early return after all hooks
   if (!isShown || !activeTutorialId || !tutorial || !currentStep) return null;

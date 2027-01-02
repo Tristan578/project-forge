@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CookieConsent } from '@/components/CookieConsent';
 import { OnboardingGate } from '@/components/onboarding/OnboardingGate';
 import { emitStatusEvent } from '@/hooks/useEngineStatus';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { EngineCrashOverlay } from '../EngineCrashOverlay';
@@ -66,6 +67,90 @@ it('says one thing at a time on a phone, the most important first', async () => 
   expect(shown()).toEqual(['checklist']);
   fireEvent.click(screen.getByTitle('Dismiss checklist'));
   expect(shown()).toEqual([]);
+});
+
+it('shows the fallback welcome for a returning user without a legacy key', async () => {
+  useOnboardingStore.setState({ isNewUser: false });
+  act(() => { emitStatusEvent({ phase: 'ready', timestamp: 3 }); });
+  open(390);
+  await vi.waitFor(() => expect(shown()).toEqual(['welcome']));
+});
+
+it('a preempted tutorial cannot advance or dismiss when the foreground owns the keyboard', async () => {
+  useOnboardingStore.setState({ onboardingCompleted: true, activeTutorial: 'first-scene', tutorialStep: 0 });
+  act(() => { emitStatusEvent({ phase: 'ready', timestamp: 3 }); });
+  open(390);
+  expect(shown()).toEqual(['tutorial']);
+  act(() => { emitStatusEvent({ phase: 'error', timestamp: 4, error: 'No GPU' }); });
+  expect(shown()).toEqual(['error']);
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(useOnboardingStore.getState()).toMatchObject({ activeTutorial: 'first-scene', tutorialStep: 0 });
+  act(() => { emitStatusEvent({ phase: 'ready', timestamp: 5 }); });
+  expect(shown()).toEqual(['tutorial']);
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  expect(useOnboardingStore.getState().tutorialStep).toBe(1);
+});
+
+it('cancels a scheduled tutorial advance and ignores hidden editor actions while preempted', () => {
+  vi.useFakeTimers();
+  const before = useEditorStore.getState().sceneGraph;
+  try {
+    useEditorStore.setState({ sceneGraph: { ...before, nodes: {}, rootIds: [] } });
+    useOnboardingStore.setState({ onboardingCompleted: true, activeTutorial: 'first-scene', tutorialStep: 1 });
+    act(() => { emitStatusEvent({ phase: 'ready', timestamp: 6 }); });
+    open(390);
+    expect(shown()).toEqual(['tutorial']);
+    const cube = { entityId: 'native-cube', name: 'Cube', children: [], components: [] };
+    act(() => useEditorStore.setState({ sceneGraph: { ...before, nodes: { 'native-cube': cube } as never, rootIds: ['native-cube'] } }));
+    act(() => { emitStatusEvent({ phase: 'error', timestamp: 7, error: 'No GPU' }); });
+    expect(shown()).toEqual(['error']);
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(useOnboardingStore.getState().tutorialStep).toBe(1);
+    act(() => useEditorStore.setState({ sceneGraph: { ...before, nodes: { 'native-cube': cube, hidden: { ...cube, entityId: 'hidden' } } as never, rootIds: ['native-cube','hidden'] } }));
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(useOnboardingStore.getState().tutorialStep).toBe(1);
+    act(() => { emitStatusEvent({ phase: 'ready', timestamp: 8 }); });
+    expect(shown()).toEqual(['tutorial']);
+    expect(screen.getByRole('button', { name: /next/i })).not.toBeDisabled();
+  } finally {
+    vi.useRealTimers();
+    useEditorStore.setState({ sceneGraph: before });
+  }
+});
+
+it('same-priority active instances have one owner and cleanup hands off to the other', () => {
+  vi.stubGlobal('innerWidth', 390);
+  const Message = ({ label }: { label: string }) => useMessageTurn('welcome', true) ? <span>{label}</span> : null;
+  const Pair = ({ first }: { first: boolean }) => <>{first && <Message key="first" label="First welcome"/>}<Message key="second" label="Second welcome"/></>;
+  const mounted = render(<Pair first />);
+  expect(screen.getByText('First welcome')).toBeInTheDocument();
+  expect(screen.queryByText('Second welcome')).not.toBeInTheDocument();
+  mounted.rerender(<Pair first={false}/>);
+  expect(screen.getByText('Second welcome')).toBeInTheDocument();
+});
+
+it('hidden tutorial actions never mark an unfinished action complete', () => {
+  vi.useFakeTimers();
+  const before = useEditorStore.getState().sceneGraph;
+  try {
+    useEditorStore.setState({ sceneGraph: { ...before, nodes: {}, rootIds: [] } });
+    useOnboardingStore.setState({ onboardingCompleted: true, activeTutorial: 'first-scene', tutorialStep: 1 });
+    act(() => { emitStatusEvent({ phase: 'ready', timestamp: 9 }); });
+    open(390);
+    expect(shown()).toEqual(['tutorial']);
+    act(() => { emitStatusEvent({ phase: 'error', timestamp: 10, error: 'No GPU' }); });
+    const cube = { entityId: 'hidden-cube', name: 'Cube', children: [], components: [] };
+    act(() => useEditorStore.setState({ sceneGraph: { ...before, nodes: { 'hidden-cube': cube } as never, rootIds: ['hidden-cube'] } }));
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(useOnboardingStore.getState().tutorialStep).toBe(1);
+    act(() => { emitStatusEvent({ phase: 'ready', timestamp: 11 }); });
+    expect(shown()).toEqual(['tutorial']);
+    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
+  } finally {
+    vi.useRealTimers();
+    useEditorStore.setState({ sceneGraph: before });
+  }
 });
 
 it('counts what the page of a project has to say as well', async () => {

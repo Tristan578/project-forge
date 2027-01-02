@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useId, useLayoutEffect } from 'react';
 import { create } from 'zustand';
 import { useResponsiveLayout } from './useResponsiveLayout';
 
@@ -6,7 +6,15 @@ import { useResponsiveLayout } from './useResponsiveLayout';
 const ORDER = ['engine', 'crash', 'render', 'recovery', 'scene', 'remix', 'welcome', 'tutorial', 'celebration', 'toast', 'cookies', 'phone', 'checklist'] as const;
 export type Message = (typeof ORDER)[number];
 
-const useWaiting = create<Partial<Record<Message, boolean>>>(() => ({}));
+const useWaiting = create<Record<string, Message>>(() => ({}));
+
+function firstWaiting(waiting: Record<string, Message>): string | undefined {
+  for (const kind of ORDER) {
+    const match = Object.entries(waiting).find(([, value]) => value === kind);
+    if (match) return match[0];
+  }
+  return undefined;
+}
 
 /**
  * Whether a message may show. On a small screen they show one after the other (#10675), and a
@@ -14,11 +22,19 @@ const useWaiting = create<Partial<Record<Message, boolean>>>(() => ({}));
  * @param wants Whether it has something to say.
  */
 export function useMessageTurn(message: Message, wants: boolean): boolean {
+  const id = useId();
   const isSmall = useResponsiveLayout().mode === 'compact';
-  const isFirst = useWaiting((waiting) => ORDER.find((one) => waiting[one]) === message);
+  const isFirst = useWaiting((waiting) => firstWaiting(waiting) === id);
   useLayoutEffect(() => {
-    useWaiting.setState({ [message]: wants });
-    return () => useWaiting.setState({ [message]: false });
-  }, [message, wants]);
+    if (!wants) return;
+    // Registration belongs to the mounted instance, not to its message kind.
+    // A gate that does not want a turn cannot hide or unregister its child.
+    useWaiting.setState({ [id]: message });
+    return () => useWaiting.setState((waiting) => {
+      const next = { ...waiting };
+      delete next[id];
+      return next;
+    }, true);
+  }, [id, message, wants]);
   return wants && (isFirst || !isSmall);
 }

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { GraduationCap, Sparkles, Rocket } from 'lucide-react';
 import { useOnboardingStore } from '@/stores/onboardingStore';
+import { useScrollLock } from '@spawnforge/ui';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 
 interface WelcomeWizardProps {
@@ -15,6 +16,7 @@ export function WelcomeWizard({ onStartTutorial, onChooseTemplate, onSkip }: Wel
   const { isNewUser, recordVisit } = useOnboardingStore();
   const [dontShowAgain, setDontShowAgain] = useState(false);
   const dialogRef = useDialogA11y(onSkip);
+  useScrollLock(isNewUser);
 
   if (!isNewUser) return null;
 
