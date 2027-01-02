@@ -14,6 +14,7 @@ import manifest from '@/data/commands.json';
 import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
 import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { executeToolCall } from '../../executor';
+import { formatToolResultOutput } from '../../toolResultOutput';
 
 // It throws outside a browser, and with it every command.
 vi.mock('@vercel/analytics', () => ({ track: vi.fn() }));
@@ -343,6 +344,27 @@ describe('partial changes', () => {
     expect(success).toBe(false);
     expect(error).toBe('Object b has no physics, so nothing changed. Turn it on with toggle_physics first.');
     expect(sent).toEqual([]);
+  });
+});
+
+describe('what a tool says in `message`', () => {
+  const toModel = async (tool: string, args: Record<string, unknown>) =>
+    formatToolResultOutput((await executeToolCall(tool, args, useEditorStore.getState())).result);
+
+  it('reaches the model when the tool returns nothing else', async () => {
+    start();
+    expect(await toModel('set_loading_screen', { progressStyle: 'dots' })).toContain('dots style');
+    expect(await toModel('set_export_preset', { preset: 'web-optimized' })).toContain('individual export commands determine the actual output format');
+  });
+
+  it('reaches the model next to the data, and to the arguments that had no effect', async () => {
+    start();
+    const { result } = await executeToolCall('list_locales', { locale: 'de' }, useEditorStore.getState());
+    expect(result).toMatchObject({
+      message: expect.stringContaining('locale'),
+      ignoredParameters: { names: ['locale'] },
+    });
+    expect(Object.keys(result as object).length).toBeGreaterThan(2);
   });
 });
 
