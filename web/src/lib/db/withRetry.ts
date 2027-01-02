@@ -56,6 +56,16 @@ function isTransientDrizzleCause(wrapped: DrizzleQueryError): boolean {
         continue;
       }
       if (cause.cause === undefined) {
+        // Undici reports a peer closing its HTTP socket with this exact
+        // transport code; its human-readable message need not name a socket.
+        if (code === 'UND_ERR_SOCKET') return true;
+        // The installed Neon HTTP driver uses this exact prefix for non-400
+        // HTTP errors, without a SQLSTATE or separate status field. Inspect
+        // only its fixed status prefix, never the arbitrary response body.
+        if (cause instanceof NeonDbError) {
+          const httpStatus = /^Server error \(HTTP status ([0-9]{3})\): /.exec(cause.message)?.[1];
+          if (httpStatus !== undefined) return ['502', '503', '504'].includes(httpStatus);
+        }
         if (/syntax error|authentication failed|permission denied|constraint|duplicate key|invalid input syntax|does not exist/i.test(cause.message)) return false;
         return isRawTransientError(cause) || (cause instanceof TypeError && cause.message === 'fetch failed');
       }
