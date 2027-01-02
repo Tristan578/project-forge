@@ -25,7 +25,7 @@ use crate::core::{
     custom_wgsl::CustomWgslSource,
     entity_factory,
     entity_id::EntityId,
-    environment::EnvironmentSettings,
+    environment::{show_sky_of_opened_scene, EnvironmentSettings},
     history::{EntitySnapshot as HistEntitySnapshot, HistoryStack},
     input::InputMap,
     pending_commands::{EntityType, PendingCommands, SetProjectTypeRequest},
@@ -401,7 +401,9 @@ pub(super) fn apply_scene_load(
     });
 
     // 4. Apply environment settings
+    let last_own_sky = env.skybox_asset_id.clone();
     *env = scene_file.environment;
+    commands.queue(move |world: &mut World| show_sky_of_opened_scene(world, last_own_sky));
 
     // 5. Apply ambient light
     ambient.color = Color::linear_rgb(
@@ -612,7 +614,9 @@ pub(super) fn apply_new_scene(
     });
 
     // 4. Reset to defaults
+    let last_own_sky = env.skybox_asset_id.clone();
     *env = EnvironmentSettings::default();
+    commands.queue(move |world: &mut World| show_sky_of_opened_scene(world, last_own_sky));
     ambient.color = Color::WHITE;
     ambient.brightness = 300.0;
     *input_map = InputMap::default();

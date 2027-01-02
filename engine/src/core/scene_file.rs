@@ -200,7 +200,7 @@ pub fn parse_scene_file(json: &str) -> Result<SceneFile, String> {
     // `MaterialData::attenuation_distance` maps it back (#10267), so no
     // `Value` rewrite is needed here — and a rewrite would widen every f32 to
     // its f64 digits and re-sort keys on the way out.
-    let scene: SceneFile =
+    let mut scene: SceneFile =
         serde_json::from_str(json).map_err(|error| format!("Invalid scene file: {error}"))?;
     if !(1..=3).contains(&scene.format_version) {
         return Err(format!(
@@ -258,6 +258,13 @@ pub fn parse_scene_file(json: &str) -> Result<SceneFile, String> {
             states[index] = 2;
         }
     }
+    // The starter games, and all that was made from them, have a factor for the sky, where 1
+    // is the usual brightness. Drawn as it stands, such a sky is black.
+    let environment = &mut scene.environment;
+    if !environment.skybox_brightness_is_exact && environment.skybox_brightness <= 1.0 {
+        environment.skybox_brightness *= 1000.0;
+    }
+    environment.skybox_brightness_is_exact = true;
     Ok(scene)
 }
 
@@ -332,6 +339,26 @@ mod validation_tests {
         assert_eq!(restored.entities.len(), 1);
         assert_eq!(restored.entities[0].entity_id, "root");
         assert_eq!(restored.ambient_light.brightness, brightness_before);
+    }
+
+    /// Only a file from before `skyboxBrightnessIsExact` can hold a factor. What someone chose
+    /// since then comes back as it was, however low.
+    #[test]
+    fn only_an_old_file_has_a_factor_for_the_sky() {
+        let reopened = |brightness: f32, is_old: bool| {
+            let mut value: serde_json::Value = serde_json::from_str(&test_scene_json()).unwrap();
+            value["environment"]["skyboxBrightness"] = brightness.into();
+            if is_old {
+                value["environment"].as_object_mut().unwrap().remove("skyboxBrightnessIsExact");
+            }
+            let scene = parse_scene_file(&value.to_string()).unwrap();
+            // Saved and opened again, it must not be translated twice.
+            let again = parse_scene_file(&serde_json::to_string(&scene).unwrap()).unwrap();
+            assert_eq!(again.environment.skybox_brightness, scene.environment.skybox_brightness);
+            scene.environment.skybox_brightness
+        };
+        assert_eq!([0.0, 0.8, 1.0, 9.9, 100.0].map(|b| reopened(b, true)), [0.0, 800.0, 1000.0, 9.9, 100.0]);
+        assert_eq!([0.0, 0.8, 1.0, 9.9, 100.0].map(|b| reopened(b, false)), [0.0, 0.8, 1.0, 9.9, 100.0]);
     }
 
     /// Backward compatibility: a scene written before quality was persisted (no

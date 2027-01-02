@@ -6,6 +6,7 @@
 //! - Skybox cubemap rendering with 5 built-in presets
 //! - Image-based lighting (IBL)
 
+use bevy::light::Skybox;
 use bevy::prelude::*;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -18,6 +19,10 @@ use super::camera::EditorCamera;
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentSettings {
     pub skybox_brightness: f32,
+    /// False only in a scene file from before this field. A brightness up to 1 is a factor
+    /// there, which `parse_scene_file` translates.
+    #[serde(default)]
+    pub skybox_brightness_is_exact: bool,
     pub ibl_intensity: f32,
     pub ibl_rotation_degrees: f32,
     pub clear_color: [f32; 3],
@@ -33,6 +38,7 @@ impl Default for EnvironmentSettings {
     fn default() -> Self {
         Self {
             skybox_brightness: 1000.0,
+            skybox_brightness_is_exact: true,
             ibl_intensity: 900.0,
             ibl_rotation_degrees: 0.0,
             clear_color: [0.1, 0.1, 0.12],    // Dark grey-blue
@@ -283,6 +289,29 @@ fn half_to_f32(h: u16) -> f32 {
     f32::from_bits((sign << 31) | (f_exp << 23) | (mant << 13))
 }
 
+/// Show the sky that the settings of a scene that was just opened name.
+///
+/// The camera outlives the scene: without this it keeps the sky of the last one. The picture
+/// of a creator's own sky is not in the scene file. The one on the camera can stay only if it
+/// is the same sky, which `last_own_sky` tells.
+pub fn show_sky_of_opened_scene(world: &mut World, last_own_sky: Option<String>) {
+    let settings = world.resource::<EnvironmentSettings>().clone();
+    let Ok(camera) = world.query_filtered::<Entity, With<EditorCamera>>().single(world) else { return };
+    if let Some(preset) = settings.skybox_preset {
+        let image = world.resource::<SkyboxHandles>().handles.get(&preset).cloned().unwrap_or_else(|| {
+            let image = world.resource_mut::<Assets<Image>>().add(generate_preset_cubemap(&preset));
+            world.resource_mut::<SkyboxHandles>().handles.insert(preset, image.clone());
+            image
+        });
+        world.entity_mut(camera).insert(Skybox { image: Some(image), ..default() });
+    } else if settings.skybox_asset_id.is_none() || settings.skybox_asset_id != last_own_sky {
+        if let Some(own) = settings.skybox_asset_id {
+            tracing::warn!("The scene file does not hold the picture of its sky: {own}");
+        }
+        world.entity_mut(camera).remove::<Skybox>();
+    }
+}
+
 pub struct EnvironmentPlugin;
 
 impl Plugin for EnvironmentPlugin {
@@ -295,7 +324,20 @@ impl Plugin for EnvironmentPlugin {
         ));
         app.insert_resource(settings)
            .insert_resource(clear)
-           .add_systems(Update, sync_environment_settings);
+           .add_systems(Update, sync_environment_settings)
+           .add_systems(PostUpdate, light_and_turn_sky);
+    }
+}
+
+/// Give the sky the brightness and the rotation of the settings. It looks at the sky and not
+/// only for a change of the settings, because several systems put a new sky on the camera.
+fn light_and_turn_sky(settings: Res<EnvironmentSettings>, mut skies: Query<&mut Skybox, With<EditorCamera>>) {
+    let rotation = Quat::from_rotation_y(settings.ibl_rotation_degrees.to_radians());
+    let brightness = settings.skybox_brightness;
+    for mut sky in &mut skies {
+        if (sky.rotation, sky.brightness) != (rotation, brightness) {
+            (sky.rotation, sky.brightness) = (rotation, brightness);
+        }
     }
 }
 
@@ -348,6 +390,92 @@ pub fn sync_environment_settings(
         // Remove fog if present
         if let Ok((entity, _)) = fog_query.single_mut() {
             commands.entity(entity).remove::<DistanceFog>();
+        }
+    }
+}
+
+#[cfg(test)]
+mod sky_tests {
+    use super::*;
+
+    /// Open a scene with this sky while the camera shows another one. Returns the picture of
+    /// the preset, if there is one, and what the camera shows then.
+    fn open(preset: Option<&str>, own: Option<&str>, last_own: Option<&str>) -> (Option<Handle<Image>>, Option<Skybox>) {
+        let mut world = World::new();
+        world.init_resource::<SkyboxHandles>();
+        world.init_resource::<Assets<Image>>();
+        world.insert_resource(EnvironmentSettings {
+            skybox_preset: preset.map(Into::into),
+            skybox_asset_id: own.map(Into::into),
+            ..default()
+        });
+        let camera = world.spawn((EditorCamera, Skybox::default())).id();
+        show_sky_of_opened_scene(&mut world, last_own.map(Into::into));
+        let picture = preset.and_then(|name| world.resource::<SkyboxHandles>().handles.get(name).cloned());
+        (picture, world.get::<Skybox>(camera).cloned())
+    }
+
+    #[test]
+    fn an_opened_scene_shows_its_sky() {
+        let (picture, sky) = open(Some("sunset"), None, None);
+        assert!(picture.is_some() && sky.expect("the camera shows a sky").image == picture);
+    }
+
+    #[test]
+    fn the_sky_of_the_last_scene_goes() {
+        assert!(open(None, None, None).1.is_none());
+        assert!(open(None, None, Some("mine")).1.is_none());
+        assert!(open(None, Some("mine"), Some("other")).1.is_none());
+    }
+
+    #[test]
+    fn the_same_own_sky_stays() {
+        assert!(open(None, Some("mine"), Some("mine")).1.is_some());
+    }
+
+    /// The bridge is only built for the browser, so its source is read here.
+    #[test]
+    fn both_ways_to_open_a_scene_put_its_sky_on_the_camera() {
+        let source = include_str!("../bridge/scene_io.rs");
+        for (system, settings) in [("apply_scene_load", "*env = scene_file.environment;"), ("apply_new_scene", "*env = EnvironmentSettings::default();")] {
+            let body = source.split(&format!("fn {system}(")).nth(1).and_then(|rest| rest.split("\n}").next()).expect("the system exists");
+            let set = body.find(settings).unwrap_or_else(|| panic!("{system} sets the settings"));
+            assert!(
+                body[..set].contains("let last_own_sky = env.skybox_asset_id.clone();")
+                    && body[set..].contains("commands.queue(move |world: &mut World| show_sky_of_opened_scene(world, last_own_sky));"),
+                "{system} does not show the sky of the scene"
+            );
+        }
+    }
+
+    #[test]
+    fn the_sky_has_the_rotation_and_the_brightness_of_the_settings() {
+        let mut app = App::new();
+        app.add_plugins(EnvironmentPlugin);
+        let camera = app.world_mut().spawn((EditorCamera, Skybox::default())).id();
+        // What is seen in front with half a turn is what was behind.
+        let shown = |app: &App| {
+            let sky = app.world().get::<Skybox>(camera).unwrap();
+            ((sky.rotation * Vec3::NEG_Z).round(), sky.brightness)
+        };
+        app.update();
+        assert_eq!(shown(&app), (Vec3::NEG_Z, 1000.0));
+
+        let mut settings = app.world_mut().resource_mut::<EnvironmentSettings>();
+        (settings.ibl_rotation_degrees, settings.skybox_brightness) = (180.0, 100.0);
+        app.update();
+        assert_eq!(shown(&app), (Vec3::Z, 100.0));
+
+        // Another sky is chosen, or a scene is opened: the settings stay, the sky is new.
+        app.world_mut().entity_mut(camera).insert(Skybox::default());
+        app.update();
+        assert_eq!(shown(&app), (Vec3::Z, 100.0));
+
+        // A command can choose any brightness, also a very low one.
+        for chosen in [9.9, 0.8] {
+            app.world_mut().resource_mut::<EnvironmentSettings>().skybox_brightness = chosen;
+            app.update();
+            assert_eq!(shown(&app).1, chosen);
         }
     }
 }
