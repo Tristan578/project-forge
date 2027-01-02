@@ -11,6 +11,7 @@ export function expectedCommandNames(manifest, includeInternal = false) {
   if (!record(manifest) || !Array.isArray(manifest.commands)) {
     throw new Error('Manifest missing .commands array');
   }
+  if (manifest.commands.length === 0) throw new Error('Manifest has no commands');
   const seen = new Set();
   const allowed = [];
   for (const cmd of manifest.commands) {
@@ -21,11 +22,12 @@ export function expectedCommandNames(manifest, includeInternal = false) {
       throw new Error(`invalid category: ${JSON.stringify(cmd.category)}`);
     }
     if (!['internal', 'public'].includes(cmd.visibility) || typeof cmd.description !== 'string'
-      || !record(cmd.parameters) || !record(cmd.parameters.properties)
+      || !record(cmd.parameters) || cmd.parameters.type !== 'object' || !record(cmd.parameters.properties)
       || Object.values(cmd.parameters.properties).some(param => !record(param)
         || (param.enum !== undefined && !Array.isArray(param.enum)))
       || (cmd.parameters.required !== undefined &&
-        (!Array.isArray(cmd.parameters.required) || cmd.parameters.required.some(name => typeof name !== 'string')))
+        (!Array.isArray(cmd.parameters.required) || cmd.parameters.required.some(name =>
+          typeof name !== 'string' || !Object.hasOwn(cmd.parameters.properties, name))))
       || (cmd.example !== undefined && !record(cmd.example))) {
       throw new Error(`Invalid command metadata: ${cmd.name}`);
     }
@@ -33,6 +35,7 @@ export function expectedCommandNames(manifest, includeInternal = false) {
     seen.add(cmd.name);
     if (includeInternal || cmd.visibility === 'public') allowed.push(cmd.name);
   }
+  if (allowed.length === 0) throw new Error('Manifest has no public commands');
   return allowed.sort();
 }
 
@@ -55,7 +58,7 @@ export function classifyCommandPage(filename, text) {
   if (!/^(?:commandName|generatedBy):/m.test(front)) return 'handwritten';
   const shape = front.match(/^commandName: "([a-z_][a-z0-9_]*)"\ncategory: "([a-z0-9_-]+)"\nvisibility: "(public|internal)"\ndescription: "([^\n]*)"(?:\ngeneratedBy: "spawnforge-mcp-docs")?(?:\nlastUpdated: "[^\n]*")?(?:\nlastUpdatedBy: "[^\n]*")?$/);
   if (!shape || shape[1] !== basename) return 'ambiguous';
-  if (front.includes(`\ngeneratedBy: "${GENERATED_BY}"`)) return 'owned';
+  const marked = front.includes(`\ngeneratedBy: "${GENERATED_BY}"`);
 
   // The docs foundation's legacy generator also escapes literal MDX braces in
   // prose while preserving the raw escaped YAML description.
@@ -74,13 +77,41 @@ export function classifyCommandPage(filename, text) {
     const rows = parameters.slice(tableHeader.length).trimEnd().split('\n');
     if (!rows.length || rows.some(row => !row.startsWith('| `') || !row.endsWith(' |'))) return 'ambiguous';
   }
-  const example = rest.slice(exampleStart).match(/^\n## Example\n\n```json\n([\s\S]+?)\n```\n\nPart of the /);
+  const tail = rest.slice(exampleStart);
+  const examplePrefix = '\n## Example\n\n```json\n';
+  const exampleSuffix = '\n```\n\n' + `Part of the [${shape[2]}](/mcp/${shape[2]}) command group.\n`;
+  if (!tail.startsWith(examplePrefix) || !tail.endsWith(exampleSuffix)) return 'ambiguous';
   try {
-    const parsed = JSON.parse(example?.[1] ?? '');
+    // Parse the entire payload between the exact opening fence and final
+    // footer. A repeated footer or appended handwritten note cannot be
+    // hidden after a partially matched example.
+    const parsed = JSON.parse(tail.slice(examplePrefix.length, -exampleSuffix.length));
     if (parsed.command !== basename || !record(parsed.args) ||
         Object.keys(parsed).sort().join(',') !== 'args,command') return 'ambiguous';
-    return 'owned';
+    return marked ? 'owned' : 'legacy';
   } catch { return 'ambiguous'; }
+}
+
+/**
+ * A complete markerless shape is not yet proof of generated ownership.
+ * Compare with the currently known command's exact reconstructed template,
+ * ignoring optional historical git metadata and the compatible MDX-only
+ * brace escaping in prose/table cells. Unknown or differing legacy content
+ * stays untouched and makes the build fail rather than guessing ownership.
+ */
+export function legacyMatchesCurrentTemplate(legacy, generated) {
+  const normalize = text => {
+    const normalized = text.replace(/\r\n/g, '\n');
+    const fm = normalized.match(/^---\n([\s\S]*?)\n---\n/);
+    if (!fm) return normalized;
+    const front = fm[1].split('\n').filter(line => !/^(?:generatedBy|lastUpdated|lastUpdatedBy):/.test(line)).join('\n');
+    const body = normalized.slice(fm[0].length);
+    const example = body.indexOf('\n## Example\n');
+    if (example < 0) return normalized;
+    const prose = body.slice(0, example).replace(/&#123;/g, '{').replace(/&#125;/g, '}');
+    return `---\n${front}\n---\n${prose}${body.slice(example)}`;
+  };
+  return normalize(legacy) === normalize(generated);
 }
 
 /** Inspect only direct, regular MDX files; do not traverse symlinks. */

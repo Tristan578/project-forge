@@ -174,11 +174,12 @@ describe('generateMcpDocs', () => {
     expect(generateMcpDocs(manifestPath, outputDir).fatal).toBeFalsy();
   });
 
-  it('returns zero count when all commands are internal', () => {
+  it('fails closed rather than publishing an empty public command collection', () => {
     fs.writeFileSync(manifestPath, makeManifest([internalCommand]));
     const result = generateMcpDocs(manifestPath, outputDir);
 
-    expect(result.errors).toHaveLength(0);
+    expect(result.fatal).toBe(true);
+    expect(result.errors[0]).toMatch(/no public commands/i);
     expect(result.generatedCount).toBe(0);
     const files = fs.readdirSync(outputDir).filter(f => f.endsWith('.mdx') && f !== 'index.mdx');
     expect(files).toHaveLength(0);

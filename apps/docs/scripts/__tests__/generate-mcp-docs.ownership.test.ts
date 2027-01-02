@@ -79,7 +79,7 @@ describe('generated command ownership', () => {
     vi.stubEnv('INCLUDE_INTERNAL', 'true');
     expect(generateMcpDocs(manifest, output).errors).toEqual([]);
     const expected = expectedCommandNames({ commands }, false);
-    const owned = () => [...scanCommandPages(output)].filter(([, page]) => page.ownership === 'owned').map(([name]) => name);
+    const owned = () => [...scanCommandPages(output)].filter(([, page]) => page.ownership === 'owned' || page.ownership === 'legacy').map(([name]) => name);
     expect(() => verifyOwnedPaths(expected, owned())).toThrow(/unexpected internal_one/);
     vi.stubEnv('INCLUDE_INTERNAL', 'false');
     expect(generateMcpDocs(manifest, output).errors).toEqual([]);
@@ -134,7 +134,7 @@ describe('generated command ownership', () => {
     const internal = expectedCommandNames(parsed, true), publicNames = expectedCommandNames(parsed, false);
     expect(publicNames.length).toBeGreaterThan(0);
     expect(internal.length).toBeGreaterThan(publicNames.length);
-    const owned = () => [...scanCommandPages(output)].filter(([, page]) => page.ownership === 'owned').map(([name]) => name);
+    const owned = () => [...scanCommandPages(output)].filter(([, page]) => page.ownership === 'owned' || page.ownership === 'legacy').map(([name]) => name);
     vi.stubEnv('INCLUDE_INTERNAL', 'true');
     expect(generateMcpDocs(actual, output)).toMatchObject({ generatedCount: internal.length, errors: [] });
     for (const name of internal) {
@@ -148,6 +148,55 @@ describe('generated command ownership', () => {
     expect(generateMcpDocs(actual, output)).toMatchObject({ generatedCount: publicNames.length, errors: [] });
     expect(() => verifyOwnedPaths(publicNames, owned())).not.toThrow();
     expect(fs.readFileSync(path.join(output, 'handbook.mdx'), 'utf8')).toContain('Keep it.');
+  });
+
+  it.each([
+    { commands: [] },
+    { commands: [cmd('internal_only', 'internal')] },
+    { commands: [{ ...cmd('bad', 'public'), parameters: { type: 'string', properties: {} } }] },
+    { commands: [{ ...cmd('bad', 'public'), parameters: { type: 'object', properties: {}, required: ['unknown'] } }] },
+  ])('fails closed for an empty selected manifest or malformed parameter schema', ({ commands }) => {
+    write([cmd('keep', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const old = fs.readFileSync(path.join(output,'keep.mdx'),'utf8');
+    write(commands);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(fs.readFileSync(path.join(output,'keep.mdx'),'utf8')).toBe(old);
+  });
+
+  it.each([false, true])('preserves appended handwritten notes, even with repeated generated footer (legacy=%s)', legacy => {
+    write([cmd('keep', 'public'), cmd('other', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const file = path.join(output,'keep.mdx');
+    const original = fs.readFileSync(file,'utf8');
+    const notes = (legacy ? original.replace(/^generatedBy:.*\n/m, '') : original) +
+      '\n## Handwritten operator notes\nNever remove this original guidance.\n\nPart of the [scene](/mcp/scene) command group.\n';
+    fs.writeFileSync(file, notes);
+    write([cmd('other','public')]);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(fs.readFileSync(file,'utf8')).toBe(notes);
+  });
+
+  it('preserves a complete historical template when no current manifest entry establishes its provenance', () => {
+    write([cmd('keep', 'public'), cmd('other','public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const file = path.join(output,'keep.mdx');
+    const legacy = fs.readFileSync(file,'utf8').replace(/^generatedBy:.*\n/m,'');
+    fs.writeFileSync(file,legacy);
+    write([cmd('other','public')]);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(fs.readFileSync(file,'utf8')).toBe(legacy);
+  });
+
+  it('preserves a plausible historical command page whose complete content differs from the manifest', () => {
+    write([cmd('keep', 'public'), cmd('other','public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const file = path.join(output,'keep.mdx');
+    const legacy = fs.readFileSync(file,'utf8').replace(/^generatedBy:.*\n/m,'')
+      .replaceAll('A command','Manual prose');
+    fs.writeFileSync(file,legacy);
+    expect(generateMcpDocs(manifest,output).fatal).toBe(true);
+    expect(fs.readFileSync(file,'utf8')).toBe(legacy);
   });
 
 });

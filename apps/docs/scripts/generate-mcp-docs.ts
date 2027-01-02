@@ -16,7 +16,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { execFileSync } from 'child_process';
 import { randomUUID } from 'node:crypto';
-import { GENERATED_BY, expectedCommandNames, scanCommandPages, verifyOwnedPaths } from './mcp-doc-ownership.mjs';
+import { GENERATED_BY, expectedCommandNames, legacyMatchesCurrentTemplate, scanCommandPages, verifyOwnedPaths } from './mcp-doc-ownership.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -259,6 +259,15 @@ export function generateMcpDocs(manifestPath: string, outputDir: string): Genera
       .map(cmd => [cmd.name, generateCommandMdx(cmd, metadata)]));
     fs.mkdirSync(outputDir, { recursive: true });
     const previous = scanCommandPages(outputDir);
+    for (const [name, page] of previous) {
+      if (page.ownership !== 'legacy') continue;
+      const command = manifest.commands.find(cmd => cmd.name === name);
+      if (!command || !legacyMatchesCurrentTemplate(page.text, generateCommandMdx(command, null))) {
+        throw new Error(`Unverified legacy command page preserved: ${name}.mdx`);
+      }
+      // The current manifest and complete template establish ownership.
+      previous.set(name, { ...page, ownership: 'owned' });
+    }
     for (const name of expected) {
       if (previous.get(name)?.ownership === 'handwritten') {
         throw new Error(`Hand-authored command path collision preserved: ${name}.mdx`);
