@@ -85,7 +85,7 @@ describe('db/client', () => {
     it('passes retry options through to withRetry', async () => {
       process.env.DATABASE_URL = 'postgres://test:test@localhost/testdb';
       const operation = vi.fn().mockResolvedValue('ok');
-      const retryOpts = { maxAttempts: 5, baseDelayMs: 200 };
+      const retryOpts = { maxAttempts: 5, baseDelayMs: 200, retryWrappedTransientErrors: true };
 
       mockExecute.mockImplementation(async (fn: () => Promise<unknown>) => fn());
       mockWithRetry.mockImplementation(async (op: () => Promise<unknown>) => op());

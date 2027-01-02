@@ -344,7 +344,8 @@ export function handleTransformEvent(
       const matched = typeof payload.requestId === 'string'
         && payload.requestId === project.pendingGenerationSceneRequestId
         && project.pendingGenerationProjectRevision === project.projectRevision
-        && project.projectId !== null;
+        && project.projectId !== null
+        && project.isEngineAttached();
       // Once our receipt has arrived, a different later scene supersedes it.
       // Retire the pending id too, rather than allowing a repeat of the old
       // receipt to reopen confirmation against the newer graph.

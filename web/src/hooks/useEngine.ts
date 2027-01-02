@@ -208,6 +208,11 @@ export function onEngineRecovered(listener: RecoveryListener): () => void {
   return () => { _recoveryListeners.delete(listener); };
 }
 
+/** Recovery can reinitialize the same cached module object, so its identity is not a lifetime. */
+export function getEngineRecoveryCount(): number {
+  return _recoveryCount;
+}
+
 /**
  * Install a global interceptor for WASM panics.
  * After detecting a panic, sets engineCrashed state so components can react.
@@ -616,11 +621,21 @@ async function loadWasm(): Promise<WasmModule> {
 
 // Editor ownership must be revoked when the engine is reset in-place.
 let engineResetListener: (() => void) | null = null;
+const engineResetSubscribers = new Set<() => void>();
+
+/** Observe reset even before the event hub has installed a command dispatcher. */
+export function onEngineReset(listener: () => void): () => void {
+  engineResetSubscribers.add(listener);
+  return () => { engineResetSubscribers.delete(listener); };
+}
 export function setEngineResetListener(listener: (() => void) | null): void {
   engineResetListener = listener;
 }
 function notifyEngineReset(): void {
   try { engineResetListener?.(); } catch { /* Keep engine recovery independent of UI subscriber errors. */ }
+  for (const listener of engineResetSubscribers) {
+    try { listener(); } catch { /* Isolate lifecycle subscribers. */ }
+  }
 }
 
 // Reset for retry
