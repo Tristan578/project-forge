@@ -24,6 +24,7 @@ import {
   getTreeDepth,
 } from '@/lib/ai/behaviorTree';
 import { useEditorStore } from '@/stores/editorStore';
+import { useApplyScript } from '@/hooks/useApplyScript';
 
 // ---- Tree Node Visualization ----
 
@@ -113,7 +114,7 @@ export function BehaviorTreePanel() {
   const [showPresets, setShowPresets] = useState(false);
 
   const primaryId = useEditorStore((s) => s.primaryId);
-  const setScript = useEditorStore((s) => s.setScript);
+  const { applyScript, ConfirmDialogPortal } = useApplyScript();
 
   const handleGenerate = useCallback(async () => {
     if (!description.trim()) return;
@@ -145,8 +146,8 @@ export function BehaviorTreePanel() {
 
   const handleApplyToEntity = useCallback(() => {
     if (!primaryId || !generatedScript) return;
-    setScript(primaryId, generatedScript, true, 'behavior_tree');
-  }, [primaryId, generatedScript, setScript]);
+    void applyScript(primaryId, generatedScript, 'behavior_tree');
+  }, [primaryId, generatedScript, applyScript]);
 
   const handleCopyScript = useCallback(() => {
     if (!generatedScript) return;
@@ -157,6 +158,7 @@ export function BehaviorTreePanel() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
+      <ConfirmDialogPortal />
       {/* Header */}
       <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
         <TreePine size={14} className="text-teal-400" />

@@ -3,6 +3,7 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
 import { FileCode, Search, ToggleLeft, ToggleRight, Trash2, Plus, Library, Copy, Download, Upload } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
+import { useApplyScript } from '@/hooks/useApplyScript';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { loadScripts, saveScript, deleteScript as deleteLibraryScript, duplicateScript, exportScript, importScript, type LibraryScript } from '@/stores/scriptLibraryStore';
 import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
@@ -32,6 +33,7 @@ export function ScriptExplorerPanel() {
   const selectEntity = useEditorStore((s) => s.selectEntity);
   const setScript = useEditorStore((s) => s.setScript);
   const removeScript = useEditorStore((s) => s.removeScript);
+  const { applyScript, ConfirmDialogPortal } = useApplyScript();
   const openScriptEditor = useWorkspaceStore((s) => s.openScriptEditor);
 
   const filterRef = useRef<HTMLInputElement>(null);
@@ -187,13 +189,14 @@ export function ScriptExplorerPanel() {
     (e: React.MouseEvent, script: LibraryScript) => {
       e.stopPropagation();
       if (!primaryId) return;
-      setScript(primaryId, script.source, true);
+      void applyScript(primaryId, script.source);
     },
-    [primaryId, setScript]
+    [primaryId, applyScript]
   );
 
   return (
     <div className="flex h-full flex-col text-xs">
+      <ConfirmDialogPortal />
       {/* Header */}
       <div className="flex items-center justify-between border-b border-zinc-800 px-2 py-1.5">
         <div className="flex items-center gap-1.5">
