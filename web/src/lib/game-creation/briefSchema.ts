@@ -228,6 +228,8 @@ const zItemId = z.string().min(1).max(BRIEF_LIMITS.id);
  */
 const zBriefSystem = zGameSystem.extend({
   id: zItemId.optional(),
+  // Only what JSON can hold: `Infinity` or a function would be saved as something else.
+  config: z.record(z.string(), z.json()),
   dependsOn: zDependsOn.max(BRIEF_LIMITS.dependsOn).default([]),
 }).strict();
 
@@ -734,6 +736,48 @@ function fromZodIssue(issue: z.core.$ZodIssue): BriefIssue[] {
 }
 
 /**
+ * Zod's JSON union can report a nested invalid primitive at its enclosing
+ * array, and its recursive parser can retain a cyclic reference. Refuse
+ * these two non-JSON values before it parses system configs. The iterative
+ * ancestry walk permits repeated acyclic references, avoids recursive stack
+ * growth, and allocates a full path only when reporting an invalid value.
+ */
+function invalidConfigJson(input: unknown): BriefIssue | undefined {
+  if (!input || typeof input !== 'object') return;
+  const systems = (input as { systems?: unknown }).systems;
+  if (!Array.isArray(systems) || systems.length > BRIEF_LIMITS.systems) return;
+  interface PathLink { segment: string | number; parent: PathLink | null }
+  interface Visit { value: unknown; path: PathLink | null; leave?: boolean }
+  for (let i = 0; i < systems.length; i += 1) {
+    const system: unknown = systems[i];
+    if (!system || typeof system !== 'object') continue;
+    const config = (system as { config?: unknown }).config;
+    if (!config || typeof config !== 'object') continue;
+    const ancestors = new WeakSet<object>();
+    const completed = new WeakSet<object>();
+    const pending: Visit[] = [{ value: config, path: null }];
+    while (pending.length) {
+      const { value, path, leave } = pending.pop()!;
+      const object = value !== null && typeof value === 'object' ? value : null;
+      if (leave && object) { ancestors.delete(object); completed.add(object); continue; }
+      if (typeof value === 'bigint' || (object && ancestors.has(object))) {
+        const suffix: BriefIssuePath = [];
+        for (let link = path; link; link = link.parent) suffix.push(link.segment);
+        const location: BriefIssuePath = ['systems', i, 'config', ...suffix.reverse()];
+        return error(location, 'SCHEMA', `${fieldLabel(location)}: ${typeof value === 'bigint' ? 'BigInt is not JSON data' : 'cyclic references are not JSON data'}`);
+      }
+      if (!object || completed.has(object)) continue;
+      ancestors.add(object);
+      pending.push({ value: object, path, leave: true });
+      for (const key of Object.keys(object).reverse()) {
+        const segment = Array.isArray(object) && /^(0|[1-9]\d*)$/.test(key) ? Number(key) : key;
+        pending.push({ value: (object as Record<string, unknown>)[key], path: { segment, parent: path } });
+      }
+    }
+  }
+}
+
+/**
  * Validate anything as a game brief. Never throws.
  *
  * Shape first: a value that is not a brief gets `SCHEMA`, `LIMIT_EXCEEDED` or
@@ -747,6 +791,8 @@ export function validateBrief(input: unknown): BriefValidation {
   // detector once threw a RangeError on an oversized `dependsOn` from
   // OUTSIDE the catch, and "never throws" has to hold for every step.
   try {
+    const invalidJson = invalidConfigJson(input);
+    if (invalidJson) return { brief: null, issues: [invalidJson] };
     const parsed = zGameBrief.safeParse(input);
 
     if (!parsed.success) {
