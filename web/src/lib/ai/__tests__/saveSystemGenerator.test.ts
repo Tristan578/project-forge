@@ -12,6 +12,7 @@ import {
   type CheckpointConfig,
   type PersistedField,
 } from '../saveSystemGenerator';
+import { bundleScripts } from '@/lib/export/scriptBundler';
 import type { SceneGraph } from '@/stores/slices/types';
 
 // ---------------------------------------------------------------------------
@@ -220,12 +221,30 @@ describe('validateCheckpoint', () => {
 });
 
 describe('saveSystemToScript', () => {
-  it('generates script with localStorage calls', () => {
-    const system = makeSystem();
-    const script = saveSystemToScript(system);
-    expect(script).toContain('localStorage.setItem');
-    expect(script).toContain('localStorage.getItem');
-    expect(script).toContain('localStorage.removeItem');
+  // An exported game runs its scripts in the page. `saveSystemInWorker.test.ts` has the other case.
+  it('keeps saves in the local storage of an exported game', () => {
+    const config = makeConfig({ persistedData: [{ path: 'score', type: 'score' }] });
+    const saves = saveSystemToScript(makeSystem({ config }));
+    localStorage.clear();
+    /** Opens the game as a player does, and calls this in its first frame. */
+    const open = (onUpdate: string) => {
+      const { code } = bundleScripts({
+        saves: { source: saves, enabled: true },
+        hero: { source: `function onUpdate() { ${onUpdate} }`, enabled: true },
+      });
+      const page = {} as { __forgeScriptStart: () => void; __forgeScriptUpdate: (dt: number) => void };
+      new Function('window', code)(page);
+      page.__forgeScriptStart();
+      page.__forgeScriptUpdate(0.1);
+    };
+    open(`forge.state.set('score', 7); forge.state.get('save')(0);`);
+    expect(JSON.parse(localStorage.getItem('forge_save_0')!).score).toBe(7);
+
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    open(`forge.state.get('load')(0); forge.log(forge.state.get('score')); forge.state.get('deleteSave')(0);`);
+    expect(log).toHaveBeenCalledWith('[Script] 7');
+    expect(localStorage.getItem('forge_save_0')).toBeNull();
+    log.mockRestore();
   });
 
   it('includes slot count constant', () => {
