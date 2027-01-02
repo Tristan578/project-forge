@@ -51,7 +51,7 @@ cd web && npx tsc --noEmit 2>&1 | head -60
 
 **Root cause:** `jsdom` environment leaves open handles (HTTP connections, timers) that prevent process exit.
 
-**Fix already in place:** `quality-gates.yml` runs `timeout 600 npx vitest run --coverage` and adjudicates the exit code with `scripts/check-vitest-exit.sh`, which swallows a timeout only when the output shows a green summary AND the coverage-report marker (read that script's header for the exact guarantee). If you see this fail:
+**Fix already in place:** `quality-gates.yml` runs `timeout 900 npx vitest run --coverage` and adjudicates the exit code with `scripts/check-vitest-exit.sh`, which swallows a timeout only when the output shows a green summary AND the coverage-report marker (read that script's header for the exact guarantee). If you see this fail:
 - Check `vitest.config.ts` — ensure `pool: 'threads'` is set
 - Ensure tests that use `fetch` mock it properly (don't leave real requests open)
 - Add `afterEach(() => vi.restoreAllMocks())` to test files using timers

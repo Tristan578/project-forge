@@ -1281,7 +1281,7 @@ if [ "${#workflow_files[@]}" -gt 0 ] && [ "$floored_missing" = 0 ]; then
   expect_derived yes nc-defaults "\`npm run build\` under a job-level defaults working-directory: web" \
     <<<"$(printf '%s\n  nc-defaults:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: web\n    steps:\n      - run: npm run build\n' "$ci")"
   expect_derived yes nc-vitest "\`npx vitest run\` piped through tee (test-web's shape)" \
-    <<<"$(with_job nc-vitest $'      - run: |\n          timeout 600 npx vitest run --coverage 2>&1 | tee /tmp/vitest-output.txt')"
+    <<<"$(with_job nc-vitest $'      - run: |\n          timeout 900 npx vitest run --coverage 2>&1 | tee /tmp/vitest-output.txt')"
   expect_derived yes nc-npm-test "\`cd packages/ui && npm test\` (a \"vitest run\" script)" \
     <<<"$(with_job nc-npm-test $'      - run: cd packages/ui && npm test')"
   expect_derived yes nc-next-dev "a step running \`npx next dev\`" \

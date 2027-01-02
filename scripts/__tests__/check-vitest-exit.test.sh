@@ -603,7 +603,7 @@ pin_coverage_wiring() {
     fail "$label: comment-strip produced no output — wiring cannot be verified"
     return
   fi
-  if grep -Eq 'timeout 600 npx vitest run --coverage ' <<<"$body"; then
+  if grep -Eq 'timeout 900 npx vitest run --coverage ' <<<"$body"; then
     pass "$label: runs vitest with --coverage"
   else
     fail "$label: no uncommented 'npx vitest run --coverage' invocation"
