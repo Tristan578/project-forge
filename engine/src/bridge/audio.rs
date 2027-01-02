@@ -9,6 +9,7 @@ use crate::core::{
         ReverbZoneEnabled, ReverbZoneEvent, ReverbZoneResync,
     },
     pending_commands::PendingCommands,
+    sound_places::SoundPlaces,
     history::{HistoryStack, UndoableAction},
 };
 // Editor-only: consumed solely by the selection-emit systems below, which
@@ -130,6 +131,14 @@ pub(super) fn apply_audio_playback(
             playback.volume,
             playback.pitch,
         );
+    }
+}
+
+/// Tell the browser where the sounds are. Always-active, like the playback above. A published
+/// or exported game has no sound yet and ignores it.
+pub(super) fn report_sound_places(In(places): In<Option<SoundPlaces>>) {
+    if let Some(places) = places {
+        events::emit_event("SOUND_PLACES", &places);
     }
 }
 

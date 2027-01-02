@@ -21,6 +21,7 @@ vi.mock('@/lib/audio/audioManager', () => ({
     resume: vi.fn(),
     setVolume: vi.fn(),
     setPitch: vi.fn(),
+    placeSounds: vi.fn(),
   },
 }));
 
@@ -460,6 +461,13 @@ describe('handleAudioEvent', () => {
       expect(result).toBe(true);
       expect(actions.setAudioBuses).toHaveBeenCalledWith(payload.buses);
     });
+  });
+
+  it('SOUND_PLACES puts the sounds and the listener in their places', async () => {
+    const { audioManager } = await import('@/lib/audio/audioManager');
+    const places = { listener: { position: [0, 2, 10], forward: [1, 0, 0] }, sources: { radio: [21, 0, 3] } };
+    expect(handleAudioEvent('SOUND_PLACES', places, mockSetGet.set, mockSetGet.get)).toBe(true);
+    expect(audioManager.placeSounds).toHaveBeenCalledWith(places);
   });
 
   describe('AUDIO_PLAYBACK', () => {

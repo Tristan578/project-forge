@@ -9,6 +9,7 @@
 import type { EffectInstance, AudioSnapshot, LoopPoint } from './audioTypes';
 import { createEffectInstance as createEffect, generateIRBuffer } from './audioEffects';
 import { detectLoopPoints as detectLoops } from './loopDetection';
+import { lookupOwn } from '@/lib/utils/ownLookup';
 
 // Re-export public types for backward compatibility
 export type { AudioSnapshot, LoopPoint } from './audioTypes';
@@ -61,6 +62,15 @@ interface DuckingRule {
   duckLevel: number;
   attackMs: number;
   releaseMs: number;
+}
+
+type Vec3 = readonly [number, number, number];
+
+/** What the engine reports in each frame of a 3D game (`engine/src/core/sound_places.rs`). */
+export interface SoundPlaces {
+  /** Null when the game has ended. */
+  listener: { position: Vec3; forward: Vec3 } | null;
+  sources: Record<string, Vec3>;
 }
 
 interface StemConfig {
@@ -126,6 +136,8 @@ class AudioManager {
   private activeDuckTriggers: Map<string, number> = new Map();
   private occlusionEnabled: Set<string> = new Set();
   private occlusionFilters: Map<string, BiquadFilterNode> = new Map();
+  /** The answer to a ray can come after the game that cast it. */
+  private hasGameEnded = false;
   // Note: Reverb-based occlusion is not yet implemented. Only lowpass filter + Q modulation is active.
   private adaptiveTracks: Map<string, AdaptiveMusicTrack> = new Map();
   private snapshots: Map<string, AudioSnapshot> = new Map();
@@ -348,7 +360,7 @@ class AudioManager {
     // Route through bus
     const bus = this.busFor(instance.bus);
 
-    // Connect: source → gain → panner (if spatial) → [occlusionFilter] → busGainNode
+    // Connect: source → gain → [panner → [occlusionFilter]] → busGainNode
     const occlusionFilter = this.occlusionFilters.get(instance.entityId);
     if (instance.pannerNode) {
       const lastNode = source.connect(instance.gainNode).connect(instance.pannerNode);
@@ -358,12 +370,7 @@ class AudioManager {
         lastNode.connect(bus.gainNode);
       }
     } else {
-      const lastNode = source.connect(instance.gainNode);
-      if (occlusionFilter && this.occlusionEnabled.has(instance.entityId)) {
-        lastNode.connect(occlusionFilter).connect(bus.gainNode);
-      } else {
-        lastNode.connect(bus.gainNode);
-      }
+      source.connect(instance.gainNode).connect(bus.gainNode);
     }
 
     // Start from offset (for resume support)
@@ -521,6 +528,26 @@ class AudioManager {
       // Fallback for older browsers
       listener.setPosition(x, y, z);
       listener.setOrientation(fx, fy, fz, 0, 1, 0);
+    }
+  }
+
+  /**
+   * Put the listener and the spatial sounds where they are in the world of the running game.
+   * Without a listener all are in one place again, so that a preview in the editor is heard in full.
+   */
+  placeSounds({ listener, sources }: SoundPlaces): void {
+    if (!this.ctx) return;
+    this.updateListener(...(listener?.position ?? [0, 0, 0]), ...(listener?.forward ?? [0, 0, -1]));
+    for (const [key, { entityId }] of this.instances) {
+      const place = listener ? lookupOwn(sources, entityId) : [0, 0, 0] as const;
+      if (place) this.updatePosition(entityId, ...place, key.slice(entityId.length + 1));
+    }
+    this.hasGameEnded = !listener;
+    if (listener) return;
+    // No ray is cast after the game, so a sound that was behind a wall would stay muffled.
+    for (const { frequency } of this.occlusionFilters.values()) {
+      frequency.cancelScheduledValues(this.ctx.currentTime);
+      frequency.setValueAtTime(this.ctx.sampleRate / 2, this.ctx.currentTime);
     }
   }
 
@@ -1336,7 +1363,7 @@ class AudioManager {
         const ctx = this.ensureContext();
         const filter = ctx.createBiquadFilter();
         filter.type = 'lowpass';
-        filter.frequency.value = 5000; // Start unoccluded
+        filter.frequency.value = ctx.sampleRate / 2; // Lets all through until a ray is cast
         filter.Q.value = 1.0;
         this.occlusionFilters.set(entityId, filter);
       }
@@ -1374,7 +1401,7 @@ class AudioManager {
     const occlusionFilter = this.occlusionFilters.get(entityId);
     try { occlusionFilter?.disconnect(); } catch { /* may not be connected */ }
 
-    // Rebuild: gain → [panner] → [occlusionFilter] → busGainNode
+    // Rebuild: gain → [panner → [occlusionFilter]] → busGainNode
     if (instance.pannerNode) {
       const lastNode = instance.gainNode.connect(instance.pannerNode);
       if (occlusionFilter && this.occlusionEnabled.has(entityId)) {
@@ -1383,11 +1410,7 @@ class AudioManager {
         lastNode.connect(bus.gainNode);
       }
     } else {
-      if (occlusionFilter && this.occlusionEnabled.has(entityId)) {
-        instance.gainNode.connect(occlusionFilter).connect(bus.gainNode);
-      } else {
-        instance.gainNode.connect(bus.gainNode);
-      }
+      instance.gainNode.connect(bus.gainNode);
     }
   }
 
@@ -1461,7 +1484,7 @@ class AudioManager {
    * Adjusts lowpass frequency and Q value for realistic wall transmission.
    */
   updateOcclusionAmount(entityId: string, amount: number): void {
-    if (!this.occlusionEnabled.has(entityId)) return;
+    if (this.hasGameEnded || !this.occlusionEnabled.has(entityId)) return;
 
     const filter = this.occlusionFilters.get(entityId);
     if (!filter || !this.ctx) return;
@@ -1474,8 +1497,9 @@ class AudioManager {
     const clamped = clampFinite(amount, NORMALIZED_RANGE.min, NORMALIZED_RANGE.max, NORMALIZED_RANGE.fallback);
     const now = this.ctx.currentTime;
 
-    // Frequency: 5000 Hz (clear) to 200 Hz (fully occluded) — exponential interpolation
-    const targetFreq = 5000 * Math.pow(200 / 5000, clamped);
+    // Frequency: nothing is taken away with a clear view. Behind a wall, 5000 Hz to 200 Hz
+    // (fully occluded) — exponential interpolation
+    const targetFreq = clamped === 0 ? this.ctx.sampleRate / 2 : 5000 * Math.pow(200 / 5000, clamped);
     filter.frequency.cancelScheduledValues(now);
     filter.frequency.setValueAtTime(filter.frequency.value, now);
     filter.frequency.linearRampToValueAtTime(targetFreq, now + 0.05);

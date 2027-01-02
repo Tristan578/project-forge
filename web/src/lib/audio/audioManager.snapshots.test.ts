@@ -290,7 +290,7 @@ describe('audioManager - Occlusion Enhancement', () => {
     audioManager.ensureContext();
   });
 
-  it('updateOcclusionAmount at 0.0 targets frequency ~5000 Hz', () => {
+  it('updateOcclusionAmount at 0.0 takes nothing away', () => {
     audioManager.setOcclusion('e1', true);
 
     const filter = getInternal().occlusionFilters.get('e1');
@@ -298,10 +298,10 @@ describe('audioManager - Occlusion Enhancement', () => {
 
     audioManager.updateOcclusionAmount('e1', 0.0);
 
-    // Should ramp to 5000 * (200/5000)^0 = 5000
+    // Half the sample rate is the highest frequency that there is.
     expect(filter!.frequency.linearRampToValueAtTime).toHaveBeenCalled();
     const lastCall = vi.mocked(filter!.frequency.linearRampToValueAtTime).mock.calls.at(-1);
-    expect(lastCall?.[0]).toBeCloseTo(5000, 0);
+    expect(lastCall?.[0]).toBe(22050);
   });
 
   it('updateOcclusionAmount at 1.0 targets frequency ~200 Hz', () => {
@@ -369,7 +369,7 @@ describe('audioManager - Occlusion Enhancement', () => {
     expect(() => audioManager.updateOcclusionAmount('e1', Number.NaN)).not.toThrow();
 
     const lastCall = vi.mocked(filter!.frequency.linearRampToValueAtTime).mock.calls.at(-1);
-    expect(lastCall?.[0]).toBeCloseTo(5000, 0);
+    expect(lastCall?.[0]).toBe(22050);
     expect(filter!.Q.value).toBeCloseTo(1.0);
   });
 });

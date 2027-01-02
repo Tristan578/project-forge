@@ -1098,7 +1098,6 @@ fn skybox_appliers_are_chained_with_the_creators_before_the_mutators() {
 fn script_commands_are_applied_before_the_mode_restore() {
     let code = bridge_code_without_comments();
     for system in [
-        "entity_factory::apply_spawn_requests",
         "entity_factory::apply_delete_requests",
         "entity_factory::apply_material_updates",
         "core_systems::apply_pending_transforms",
@@ -1138,6 +1137,22 @@ fn script_commands_are_applied_before_the_mode_restore() {
              the frame of Stop can be applied to the authored scene",
         );
     }
+}
+
+/// Every command of a frame can name an object that is made in it. A new scene is cleared
+/// before that, or it takes the new objects with it.
+#[test]
+fn objects_are_made_before_the_commands_that_change_them() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(".add_systems(Update,entity_factory::apply_spawn_requests.before(PlayCommandSet))"));
+    assert!(code.contains(".before(ModeRestoreSet).before(PlayCommandSet).before(entity_factory::apply_spawn_requests)"));
+}
+
+/// An object that is selected and deleted in one frame must not stay selected in the editor.
+#[test]
+fn selections_are_applied_before_deletes() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains("core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests)"));
 }
 
 /// Undo skips an object that is still there, so a delete must be flushed first.
@@ -1298,6 +1313,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
             "render_errors::emit_render_error_reports", "render_errors::emit_command_error_reports", "scripts::emit_play_tick_system", "game::emit_game_events_system",
             "game::emit_character_grounded_system", "game::emit_character_controller_diagnostics_system",
             "query::emit_quality_on_change", "skeleton2d::emit_skeletal_animation2d_changes", "audio::apply_audio_playback",
+            "sound_places::sound_places", "audio::report_sound_places",
             "performance::collect_performance_metrics", "edit_mode::emit_edit_mode_selection",
             "core_systems::emit_scene_graph_updates", "core_systems::emit_history_updates",
             "animation::poll_animation_state", "core_systems::process_pick_buffer", "core_systems::emit_selection_events",
