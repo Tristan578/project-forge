@@ -43,6 +43,13 @@ export interface GameSlice {
    */
   gameComponentAdjustments: GameComponentAdjustments;
   allGameCameras: Record<string, GameCameraData>;
+  /** Authoritative camera/absence report of the current engine description. */
+  cameraSelectionReport: { entityId: string; descriptionRevision: number; targetEntity: string | null } | null;
+  /** Replacement may have been queued; outgoing description is not authority. */
+  cameraScenePending: boolean;
+  /** A project change has not yet dispatched its own scene replacement. */
+  cameraSceneAwaitingRequest: boolean;
+  cameraSceneDescriptionFloor: number;
   activeGameCameraId: string | null;
   mobileTouchConfig: MobileTouchConfig;
   hudElements: HudElement[];
@@ -185,6 +192,10 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   primaryGameComponents: null,
   gameComponentAdjustments: {},
   allGameCameras: {},
+  cameraSelectionReport: null,
+  cameraScenePending: false,
+  cameraSceneAwaitingRequest: false,
+  cameraSceneDescriptionFloor: -1,
   activeGameCameraId: null,
   mobileTouchConfig: {
     enabled: true,

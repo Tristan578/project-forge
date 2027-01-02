@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { isOpenSceneOnlyHere } from '@/lib/projects/cloudScenes';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
@@ -10,13 +10,15 @@ import { useEditorStore } from '@/stores/editorStore';
 import { hasScriptDrafts } from '@/stores/scriptDraftStore';
 
 /** Replace the open scene with a new one, after a question when something would be lost. `NewSceneQuestion` draws it. */
-export function useNewScene() {
+export function useNewScene({ aboveNotice = false }: { aboveNotice?: boolean } = {}) {
   const newScene = useEditorStore((s) => s.newScene);
   const newSceneRefusal = useEditorStore((s) => s.newSceneRefusal);
   const sceneModified = useEditorStore((s) => s.sceneModified);
   const openSceneModified = useEditorStore((s) => s.openSceneModified);
   const projectId = useEditorStore((s) => s.projectId);
-  const { confirm, ConfirmDialogPortal } = useConfirmDialog();
+  const { confirm, ConfirmDialogPortal } = useConfirmDialog({ aboveNotice });
+  const request = useRef(0);
+  useLayoutEffect(() => () => { request.current += 1; }, []);
 
   /**
    * Report a `newScene()` that returned false, naming the RIGHT cause.
@@ -56,12 +58,25 @@ export function useNewScene() {
   }, [newScene, reportNewSceneFailure]);
 
   const handleNew = useCallback(async () => {
+    const ticket = ++request.current;
+    // The notice's recovery belongs to the specific project and scene that
+    // asked for it. Preemption/unmount also invalidates this ticket before
+    // an asynchronous cloud check or confirmation may finish.
+    const origin = aboveNotice ? useEditorStore.getState() : null;
+    const current = () => ticket === request.current && (!origin || (
+      useEditorStore.getState().projectId === origin.projectId &&
+      useEditorStore.getState().sceneOperationRevision === origin.sceneOperationRevision &&
+      useEditorStore.getState().sceneLoadError === origin.sceneLoadError
+    ));
     // Other scenes, menus and conversations stay, so only the open scene counts.
-    if (sceneModified || openSceneModified || hasScriptDrafts() || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
+    const dirty = sceneModified || openSceneModified || hasScriptDrafts() || (projectId !== null && await isOpenSceneOnlyHere(projectId));
+    if (!current()) return;
+    const latest = aboveNotice ? useEditorStore.getState() : null;
+    if (dirty || latest?.sceneModified || latest?.openSceneModified || hasScriptDrafts()) {
       if (!await confirm('Replace the open scene with a new one? Its unsaved changes will be lost.')) return;
     }
-    runNewScene();
-  }, [runNewScene, sceneModified, openSceneModified, projectId, confirm]);
+    if (current()) runNewScene();
+  }, [runNewScene, sceneModified, openSceneModified, projectId, confirm, aboveNotice]);
 
   return { newScene: handleNew, NewSceneQuestion: ConfirmDialogPortal };
 }

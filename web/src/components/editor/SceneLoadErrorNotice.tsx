@@ -3,8 +3,22 @@
 
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
+import { useNewScene } from '@/hooks/useNewScene';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useEditorStore } from '@/stores/editorStore';
+
+function CompactRecoveryAction() {
+  const { newScene, NewSceneQuestion } = useNewScene({ aboveNotice: true });
+  return (
+    <>
+      <Button variant="outline" size="sm" className="min-h-11" onClick={() => void newScene()}>
+        New Scene
+      </Button>
+      <NewSceneQuestion />
+    </>
+  );
+}
 
 /**
  * Explain a save lockout after rejection or a thrown scene dispatch.
@@ -17,6 +31,7 @@ import { useEditorStore } from '@/stores/editorStore';
  */
 export function SceneLoadErrorNotice() {
   const sceneLoadError = useEditorStore((s) => s.sceneLoadError);
+  const compact = useResponsiveLayout().mode === 'compact';
 
   if (!useMessageTurn('scene', sceneLoadError !== null) || !sceneLoadError) return null;
 
@@ -63,7 +78,7 @@ export function SceneLoadErrorNotice() {
           Saving is turned off because the viewport may be incomplete or corrupted.
           Your stored scene is protected. Reload to try again, or start a new scene to re-enable saving.
         </p>
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -71,6 +86,7 @@ export function SceneLoadErrorNotice() {
           >
             Reload project
           </Button>
+          {compact && <CompactRecoveryAction key={sceneLoadError.at} />}
         </div>
       </div>
     </div>
