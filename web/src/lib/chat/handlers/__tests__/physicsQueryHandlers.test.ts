@@ -216,7 +216,7 @@ describe('update_physics — all bodyType variants', () => {
 });
 
 describe('update_physics — all colliderShape variants', () => {
-  const shapes = ['cuboid', 'ball', 'cylinder', 'capsule', 'auto'] as const;
+  const shapes = ['cuboid', 'ball', 'cylinder', 'capsule', 'hull', 'exact', 'auto'] as const;
 
   for (const colliderShape of shapes) {
     it(`updates colliderShape=${colliderShape} correctly`, async () => {

@@ -84,7 +84,7 @@ describe('update_physics', () => {
   });
 
   it('accepts all valid colliderShape values', async () => {
-    const shapes = ['cuboid', 'ball', 'cylinder', 'capsule', 'auto'];
+    const shapes = ['cuboid', 'ball', 'cylinder', 'capsule', 'hull', 'exact', 'auto'];
     for (const colliderShape of shapes) {
       const { result } = await invokeHandler(physicsJointHandlers, 'update_physics', {
         entityId: 'ent-1',

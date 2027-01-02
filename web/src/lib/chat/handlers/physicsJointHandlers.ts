@@ -58,7 +58,7 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
       z.object({
         entityId: zEntityId,
         bodyType: z.enum(['dynamic', 'fixed', 'kinematic_position', 'kinematic_velocity']).optional(),
-        colliderShape: z.enum(['cuboid', 'ball', 'cylinder', 'capsule', 'auto']).optional(),
+        colliderShape: z.enum(['cuboid', 'ball', 'cylinder', 'capsule', 'hull', 'exact', 'auto']).optional(),
         restitution: zF32.optional(),
         friction: zF32.optional(),
         density: zF32.optional(),

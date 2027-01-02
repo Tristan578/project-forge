@@ -47,6 +47,7 @@ pub mod json_guard;
 pub mod lighting;
 pub mod lod;
 pub mod material;
+pub mod mesh_collider;
 pub mod mesh_refusals;
 pub mod mesh_simplify;
 pub mod observability;

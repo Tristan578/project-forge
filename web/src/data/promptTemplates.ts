@@ -141,7 +141,7 @@ export const BUILT_IN_TEMPLATES: PromptTemplate[] = [
     prompt: 'Enable physics on the selected entity as a {{bodyType}} body with a {{collider}} collider, restitution {{restitution}}, friction {{friction}}, and density {{density}}.',
     variables: [
       { name: 'bodyType', label: 'Body Type', type: 'select', defaultValue: 'dynamic', options: ['dynamic', 'fixed', 'kinematic_position'] },
-      { name: 'collider', label: 'Collider', type: 'select', defaultValue: 'cuboid', options: ['cuboid', 'sphere', 'capsule', 'trimesh'] },
+      { name: 'collider', label: 'Collider', type: 'select', defaultValue: 'cuboid', options: ['auto', 'cuboid', 'ball', 'capsule', 'hull', 'exact'] },
       { name: 'restitution', label: 'Bounciness', type: 'number', defaultValue: '0.3' },
       { name: 'friction', label: 'Friction', type: 'number', defaultValue: '0.5' },
       { name: 'density', label: 'Density', type: 'number', defaultValue: '1.0' },
