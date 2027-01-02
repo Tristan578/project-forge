@@ -12,6 +12,7 @@ import { EngineCrashOverlay } from '../EngineCrashOverlay';
 import { InitOverlay } from '../InitOverlay';
 import { OnboardingChecklist } from '../OnboardingChecklist';
 import { PhoneActions } from '../PhoneActions';
+import { AddEntityMenu } from '../AddEntityMenu';
 import { RemixQuarantineNotice } from '../RemixQuarantineNotice';
 import { SceneLoadErrorNotice } from '../SceneLoadErrorNotice';
 import { TutorialOverlay } from '../TutorialOverlay';
@@ -191,4 +192,27 @@ it('has Undo, Redo and New Scene on a phone, and none of them while the game run
   for (const button of screen.getAllByRole('button')) expect(button.className).toContain('h-11 w-11');
   act(() => useEditorStore.setState({ engineMode: 'play' }));
   expect(screen.queryAllByRole('button')).toEqual([]);
+});
+
+
+it('keeps a compact Add menu reachable without recording a cookie choice', () => {
+  vi.stubGlobal('innerWidth', 320);
+  render(<><AddEntityMenu onSpawn={vi.fn()} opensUp /><CookieConsent /></>);
+  const cookie = () => screen.queryByRole('region', { name: 'Cookie consent' });
+  expect(cookie()).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^Add Entity$/ }));
+  expect(screen.getByRole('menu', { name: 'Add entity' })).toBeInTheDocument();
+  expect(cookie()).not.toBeInTheDocument();
+  expect(localStorage.getItem('forge-cookie-consent')).toBeNull();
+  fireEvent.keyDown(screen.getByRole('menu', { name: 'Add entity' }), { key: 'Escape' });
+  expect(screen.queryByRole('menu', { name: 'Add entity' })).not.toBeInTheDocument();
+  expect(cookie()).toBeInTheDocument();
+  expect(localStorage.getItem('forge-cookie-consent')).toBeNull();
+});
+
+it('does not suppress wide-layout consent when opening Add', () => {
+  vi.stubGlobal('innerWidth', 1280);
+  render(<><AddEntityMenu onSpawn={vi.fn()} /><CookieConsent /></>);
+  fireEvent.click(screen.getByRole('button', { name: /^Add Entity$/ }));
+  expect(screen.getByRole('region', { name: 'Cookie consent' })).toBeInTheDocument();
 });

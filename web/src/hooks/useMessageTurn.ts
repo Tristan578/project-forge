@@ -2,8 +2,10 @@ import { useId, useLayoutEffect } from 'react';
 import { create } from 'zustand';
 import { useResponsiveLayout } from './useResponsiveLayout';
 
-/** What opens by itself over the editor, the most important first. */
-const ORDER = ['engine', 'crash', 'render', 'recovery', 'scene', 'remix', 'welcome', 'tutorial', 'celebration', 'toast', 'cookies', 'phone', 'checklist'] as const;
+/** Automatic messages, most important first. An open Add menu reserves
+ * its space ahead of passive banners on compact screens; it does not hide
+ * recovery/welcome/tutorial guidance and is not a dialog. */
+const ORDER = ['engine', 'crash', 'render', 'recovery', 'scene', 'remix', 'welcome', 'tutorial', 'addMenu', 'celebration', 'toast', 'cookies', 'phone', 'checklist'] as const;
 export type Message = (typeof ORDER)[number];
 
 const useWaiting = create<Record<string, Message>>(() => ({}));
@@ -18,7 +20,7 @@ function firstWaiting(waiting: Record<string, Message>): string | undefined {
 
 /**
  * Whether a message may show. On a small screen they show one after the other (#10675), and a
- * dialog that the person opens is none of them.
+ * dialog that the person opens is none of them. The Add menu specifically reserves its pointer workspace ahead of passive banners.
  * @param wants Whether it has something to say.
  */
 export function useMessageTurn(message: Message, wants: boolean): boolean {

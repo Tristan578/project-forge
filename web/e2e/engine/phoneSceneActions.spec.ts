@@ -15,6 +15,7 @@ test('phone Add and native scene actions remain reachable at 320 and 390 CSS px 
   await editor.load();
   const toolbar = page.getByRole('toolbar', { name: 'Scene actions' });
   const names = ['Undo', 'Redo', 'New Scene'];
+  const consent = page.getByRole('region', { name: 'Cookie consent' });
   const nodes = () => page.evaluate(() => Object.keys((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes));
   for (const [width, height] of [[320, 568], [390, 844]]) {
     await page.setViewportSize({ width, height });
@@ -39,7 +40,9 @@ test('phone Add and native scene actions remain reachable at 320 and 390 CSS px 
     const actions = await toolbar.boundingBox();
     const presets = await camera.boundingBox();
     expect(actions!.x + actions!.width).toBeLessThanOrEqual(presets!.x);
+    await expect(consent).toBeVisible();
     await page.getByRole('button', { name: 'Add Entity', exact: true }).tap();
+    await expect(consent).toHaveCount(0);
     const menu = page.getByRole('menu', { name: 'Add entity' });
     const box = await menu.boundingBox();
     expect(box).not.toBeNull();
@@ -53,7 +56,12 @@ test('phone Add and native scene actions remain reachable at 320 and 390 CSS px 
     await last.click({ trial: true });
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
+    await expect(consent).toBeVisible();
   }
+  // Exercise the explicit real consent choice once the menu reachability check
+  // has proven consent was not silently recorded or hidden permanently.
+  await consent.getByRole('button', { name: 'Decline', exact: true }).tap();
+  await expect(consent).toHaveCount(0);
   const before = await nodes();
   await page.getByRole('button', { name: 'Add Entity', exact: true }).tap();
   await page.getByRole('menu', { name: 'Add entity' }).getByRole('menuitem', { name: 'Cube', exact: true }).tap();
@@ -98,7 +106,7 @@ test('phone first-run automatic messages preempt tutorial focus and actions @eng
     undefined, { timeout: E2E_HYDRATION_TIMEOUT_MS });
   await expect(page.locator('canvas[data-editor-region="canvas"]').first()).toBeVisible({ timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
 
-  const wizard = page.getByRole('dialog', { name: 'Welcome to SpawnForge', exact: true });
+  const wizard = page.locator('[role="dialog"][aria-labelledby="onboarding-wizard-title"]');
   const tutorial = page.getByTestId('tutorial-bubble');
   const cookies = page.getByRole('region', { name: 'Cookie consent' });
   const checklist = page.getByText('Getting Started', { exact: true });
