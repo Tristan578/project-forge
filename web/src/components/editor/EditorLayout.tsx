@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { X } from 'lucide-react';
+import { useSonner } from 'sonner';
 import { Sidebar } from './Sidebar';
 import { CanvasArea } from './CanvasArea';
 import { SceneHierarchy } from './SceneHierarchy';
@@ -15,6 +16,7 @@ import { PanelsMenu } from './PanelsMenu';
 import { TokenBalance } from '../settings/TokenBalance';
 import { DrawerPanel } from './DrawerPanel';
 import { MobileToolbar } from './MobileToolbar';
+import { PhoneActions } from './PhoneActions';
 import { Button, useDialogLayer } from '@spawnforge/ui';
 
 // ThemeAmbient: SSR must be disabled — reads data-sf-theme from DOM at runtime
@@ -52,6 +54,7 @@ import { TokenWarningBanner } from './TokenWarningBanner';
 import { TokenDepletedModal } from './TokenDepletedModal';
 import { Celebration } from '@/components/ui/Celebration';
 import { useCelebrations } from '@/hooks/useCelebrations';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useChatStore, type RightPanelTab } from '@/stores/chatStore';
 import { e2eHooksEnabled } from '@/lib/e2e/testHooks';
 import { useMcpBridgeRequested } from '@/lib/mcp/bridgeOptIn';
@@ -283,10 +286,12 @@ function MobileBanner() {
     safeSetItem(MOBILE_DISMISSED_KEY, '1');
   };
 
-  if (dismissed) return null;
+  // A toast lies at the bottom, where the cookie notice would be.
+  useMessageTurn('toast', useSonner().toasts.length > 0);
+  if (!useMessageTurn('phone', !dismissed)) return null;
 
   return (
-    <div className="absolute top-10 left-2 right-2 z-20 flex items-center gap-2 rounded border border-amber-700/50 bg-amber-900/80 px-3 py-2 text-xs text-amber-200 shadow-lg">
+    <div className="absolute top-14 left-2 right-2 z-20 flex items-center gap-2 rounded border border-amber-700/50 bg-amber-900/80 px-3 py-2 text-xs text-amber-200 shadow-lg">
       <span className="flex-1">SpawnForge is optimized for desktop browsers. Some features may be limited on mobile.</span>
       <button onClick={handleDismiss} aria-label="Dismiss banner" className="shrink-0 flex items-center justify-center rounded h-8 w-8 hover:bg-amber-800">
         <X size={14} />
@@ -373,6 +378,7 @@ export function EditorLayout() {
 
   // Milestone celebrations
   const { activeCelebration, dismissCelebration } = useCelebrations();
+  const celebrates = useMessageTurn('celebration', activeCelebration !== null);
 
   // Hydrate generation jobs from server on mount
   useEffect(() => {
@@ -696,6 +702,7 @@ export function EditorLayout() {
         {/* Canvas fills remaining space */}
         <div className="absolute inset-0 top-8 bottom-12">
           <CanvasArea />
+          <PhoneActions />
           <MobileBanner />
         </div>
 
@@ -732,7 +739,7 @@ export function EditorLayout() {
           <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
           <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
         </Suspense>
-        <Celebration celebration={activeCelebration} onDismiss={dismissCelebration} />
+        <Celebration celebration={celebrates ? activeCelebration : null} onDismiss={dismissCelebration} />
       </div>
     );
   }
@@ -798,7 +805,7 @@ export function EditorLayout() {
           <McpBridgeIndicator />
         </Suspense>
       )}
-      <Celebration celebration={activeCelebration} onDismiss={dismissCelebration} />
+      <Celebration celebration={celebrates ? activeCelebration : null} onDismiss={dismissCelebration} />
       <ThemeAmbient />
     </div>
   );

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw, Save } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { onEngineCrash, isEngineCrashed, getEngineCrashMessage, resetEngine, recoverEngine } from '@/hooks/useEngine';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 
 export function EngineCrashOverlay() {
@@ -53,7 +54,7 @@ export function EngineCrashOverlay() {
 
   // Focuses the dialog, so that a key held when the engine crashed does not press a button.
   const dialogRef = useDialogA11y(undefined, { initialFocus: 'dialog' });
-  if (!crashed) return null;
+  if (!useMessageTurn('crash', crashed)) return null;
 
   return (
     <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm" role="alertdialog" aria-modal="true" aria-labelledby="engine-crash-title" aria-describedby="engine-crash-desc">
