@@ -276,6 +276,45 @@ describe('injectLoopGuards (production implementation)', () => {
     });
   });
 
+  // -- Loops in places where a declaration is not allowed, and bodies without braces --
+
+  describe('every way to write a loop still means the same', () => {
+    const run = (source: string): unknown => {
+      const { source: guarded, guardVarNames } = injectLoopGuards(source);
+      expect(guardVarNames.length).toBeGreaterThan(0);
+      // sandbox execution intentional for loop-guard testing
+      const sandboxCtor = Function;
+      return sandboxCtor('__loopLimit', guarded)(TEST_LOOP_LIMIT);
+    };
+
+    it.each([
+      ['the body of an if', 'const o = []; if (true) for (let i = 0; i < 3; i++) o.push(i); return o.join();', '0,1,2'],
+      ['the body of an if and an else', 'const o = []; let i = 0; if (false) while (i < 3) i++; else while (i < 3) { o.push(i++); } return o.join();', '0,1,2'],
+      ['a do...while under an if', 'let n = 0; if (true) do n++; while (n < 3); return n;', 3],
+      ['a loop with a label', 'const o = []; outer: for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { if (j === 1) continue outer; o.push(i); } return o.join();', '0,1,2'],
+      ['a body over several lines', 'const o = []; for (const x of [1, 2]) o.push(\n  x,\n  x\n);\nreturn o.join();', '1,1,2,2'],
+      ['a body with more than one semicolon', 'let n = 0; for (const x of [1, 2]) if (x) { n += x; n += x; } else n++; return n;', 6],
+      ['a body without a semicolon', 'const o = []; let i = 0; while (i < 3) o.push(i++)\nreturn o.join()', '0,1,2'],
+      ['a bracket in a string of the loop head', 'const o = []; for (const c of ")(") o.push(c); return o.join("");', ')('],
+      ['two loops that touch', 'let n = 0; for (;n < 2;) n++;for (;n < 5;) n++;return n;', 5],
+    ])('%s', (_name, source, expected) => {
+      expect(run(source)).toBe(expected);
+    });
+
+    it('leaves a property that is named like a loop alone', () => {
+      const source = 'const a = { for: 1 }; const b = a.for;';
+      expect(injectLoopGuards(source).source).toBe(source);
+    });
+
+    it('counts the loops of a script that uses new.target outside a function of its own', () => {
+      expect(() => run('new.target; for (;;) ;')).toThrow('Infinite loop detected');
+    });
+
+    it('stops an endless loop that is the body of another loop', () => {
+      expect(() => run('for (let i = 0; i < 3; i++) for (;;) ;')).toThrow('Infinite loop detected');
+    });
+  });
+
   // -- Edge cases --
 
   describe('edge cases', () => {
