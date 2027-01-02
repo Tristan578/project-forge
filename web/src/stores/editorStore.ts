@@ -65,6 +65,7 @@ import {
   SceneSlice,
   createSceneSlice,
   setSceneDispatcher,
+  hasDeferredSceneLoad,
   AssetSlice,
   createAssetSlice,
   setAssetDispatcher,
@@ -429,6 +430,10 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher, onRevoked?: 
   // engine command. Tracking is fire-and-forget and never blocks dispatch.
   const tracked: CommandDispatcher = (command, payload) => {
     if (_dispatchCommand !== tracked) return { success: false, error: 'Engine attachment is no longer active' };
+    const project = useEditorStore.getState();
+    if (command === 'export_scene' && project.generationRecoverySaveRevision === project.projectRevision) {
+      return { success: false, error: 'Wait for the recovered project scene before saving' };
+    }
     const sceneReplacement = SCENE_REPLACING_COMMANDS.has(command) || command === 'import_scene_json';
     if (command === 'load_scene' || command === 'new_scene') {
       // A new scene starts a new user session for rejection notifications.
@@ -542,7 +547,15 @@ function invalidateGenerationProjectConfirmation(): void {
 }
 
 // Engine reset is a real detach even when React retains the editor store.
-try { engineModule.setEngineResetListener?.(() => setSceneDispatcher(null)); } catch { /* Partial test mock. */ }
+try { engineModule.setEngineResetListener?.(() => {
+  const project = useEditorStore.getState();
+  if (hasDeferredSceneLoad() && project.projectId !== null) {
+    useEditorStore.setState({ generationRecoverySaveRevision: project.projectRevision });
+  }
+  // Startup recovery is not a page close. The page still owns its held open
+  // and cancels on cleanup; the next attachment replays it once.
+  setSceneDispatcher(null, undefined, true);
+}); } catch { /* Partial test mock. */ }
 
 /** Get the raw command dispatcher for direct engine communication. */
 export function getCommandDispatcher(): CommandDispatcher | null {
@@ -562,6 +575,10 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
     if (_dispatchCommandBatch !== tracked) return {
       success: false, results: commands.map(() => ({ success: false, error: 'Engine attachment is no longer active' })),
     };
+    const project = useEditorStore.getState();
+    if (project.generationRecoverySaveRevision === project.projectRevision && commands.some(({ command }) => command === 'export_scene')) {
+      return { success: false, results: commands.map(() => ({ success: false, error: 'Wait for the recovered project scene before saving' })) };
+    }
     for (const { command } of commands) {
       trackCommandDispatched(command);
       recordCommand(command);

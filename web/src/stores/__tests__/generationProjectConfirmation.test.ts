@@ -10,7 +10,7 @@ vi.mock('@/lib/toast', () => ({
   showError: vi.fn(), showPersistentError: vi.fn(), dismissToast: vi.fn(), showSuccess: vi.fn(), showInfo: vi.fn(),
 }));
 import { getCommandBatchDispatcher, getCommandDispatcher, useEditorStore } from '@/stores/editorStore';
-import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
+import { cancelDeferredSceneLoad, hasDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { useEngineEvents } from '@/hooks/useEngineEvents';
 import { resetEngine } from '@/hooks/useEngine';
 import * as engineLifecycle from '@/hooks/useEngine';
@@ -347,6 +347,70 @@ describe('named project scene confirmation', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('preserves the exact deferred named project across startup reset and blocks saving until its matching graph', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+    try {
+      const initial = renderHook(() => useEngineEvents({ wasmModule: {
+        handle_command: () => ({ success: false, error: 'PendingCommands resource not initialized' }),
+        set_event_callback: () => {},
+      } }));
+      expect(open('project-a')).toBe(false);
+      expect(hasDeferredSceneLoad()).toBe(true);
+      resetEngine();
+      expect(hasDeferredSceneLoad()).toBe(true);
+      initial.unmount();
+      const commands: string[] = [];
+      let callback: ((event: unknown) => void) | undefined;
+      let requestId: string | undefined;
+      renderHook(() => useEngineEvents({ wasmModule: {
+        handle_command: (command: string, payload: unknown) => {
+          commands.push(command);
+          if (command === 'load_scene') requestId = (payload as { requestId?: string }).requestId;
+          return { success: true };
+        },
+        set_event_callback: cb => { callback = cb; },
+      } }));
+      expect(commands.filter(cmd => cmd === 'load_scene')).toHaveLength(1);
+      expect(hasDeferredSceneLoad()).toBe(false);
+      expect(typeof requestId).toBe('string');
+      get().saveScene('before-graph');
+      get().saveToCloud('before-graph');
+      expect(getCommandDispatcher()!('export_scene', {})).toMatchObject({ success: false });
+      expect(commands).not.toContain('export_scene');
+      act(() => callback!({ type: 'SCENE_LOADED', payload: { name: 'Untitled', requestId } }));
+      get().saveScene('before-graph');
+      expect(commands).not.toContain('export_scene');
+      act(() => callback!({ type: 'SCENE_GRAPH_UPDATE', payload: { nodes: {}, rootIds: [] } }));
+      get().saveToCloud('after-graph');
+      expect(commands.filter(cmd => cmd === 'export_scene')).toHaveLength(1);
+      expect(get().generationRecoverySaveRevision).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels a preserved deferred recovery when the project revision changes', () => {
+    expect(open('project-a')).toBe(false);
+    resetEngine();
+    expect(hasDeferredSceneLoad()).toBe(true);
+    get().setProjectId('project-b');
+    expect(hasDeferredSceneLoad()).toBe(false);
+    expect(get().generationRecoverySaveRevision).toBeNull();
+    const replacement = attach();
+    expect(replacement.commands).toEqual([]);
+  });
+
+  it('does not replay a preserved recovery if the owning page cancels before attachment', () => {
+    expect(open('project-a')).toBe(false);
+    resetEngine();
+    expect(hasDeferredSceneLoad()).toBe(true);
+    cancelDeferredSceneLoad();
+    expect(hasDeferredSceneLoad()).toBe(false);
+    const replacement = attach();
+    expect(replacement.commands).toEqual([]);
+    expect(confirmed()).toBeNull();
   });
 
   it('does not replay a deferred opening under another project revision', () => {

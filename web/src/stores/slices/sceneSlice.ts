@@ -189,6 +189,8 @@ export interface SceneSlice {
   /** Exact accepted scene receipt, exposed for later tracked-job binding. */
   confirmedGenerationSceneRequestId: string | null;
   generationEngineAttachRevision: number;
+  /** A deferred named project whose startup was interrupted must not save starter data. */
+  generationRecoverySaveRevision: number | null;
   /** Whether checkpoint capture or restore is in progress. */
   checkpointBusy: boolean;
   /** Recovery guidance from the latest checkpoint failure. */
@@ -575,6 +577,7 @@ let replayingDeferredSceneLoad = false;
 export function setSceneDispatcher(
   dispatcher: ((command: string, payload: unknown) => DispatchResult) | null,
   onDetach?: () => void,
+  preserveDeferred = false,
 ): void {
   dispatchCommand = dispatcher;
   if (onDetach) onGenerationSceneDetach = onDetach;
@@ -592,6 +595,7 @@ export function setSceneDispatcher(
     // scene may be a stranger's (remix boundary).
     return { valid: false, reason: response?.error == null ? null : boundEngineError(response.error) };
   } : null);
+  if (!dispatcher && preserveDeferred) return;
   const pending = deferredSceneLoad;
   deferredSceneLoad = null;
   if (!dispatcher || !pending) return;
@@ -1238,6 +1242,7 @@ export const createSceneSlice: StateCreator<
   projectRevision: 0,
   ...CLOSED_GENERATION_PROJECT,
   generationEngineAttachRevision: 0,
+  generationRecoverySaveRevision: null,
   checkpointBusy: false,
   checkpointError: null,
   cloudSaveStatus: 'idle',
@@ -1251,7 +1256,7 @@ export const createSceneSlice: StateCreator<
     // sessionStorage panic backup, the cloud PUT) writes whatever JSON comes
     // back, so refusing to ASK is what keeps an empty scene from overwriting
     // the project's stored `sceneData` (#10056).
-    if (get().sceneLoadError) return;
+    if (get().sceneLoadError || get().generationRecoverySaveRevision === get().projectRevision) return;
     // Built conditionally rather than `{ requestId }`: the engine validates a
     // `requestId` key that is present, and an explicit `undefined` can survive
     // as `null` depending on how the payload is marshalled.
@@ -1625,12 +1630,13 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, ...CLOSED_GENERATION_PROJECT, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
+    cancelDeferredSceneLoad();
+    set({ generationRecoverySaveRevision: null, projectId: id, projectRevision: get().projectRevision + 1, ...CLOSED_GENERATION_PROJECT, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path
     // PUTs straight over the project's stored `sceneData` (#10056).
-    if (get().sceneLoadError) return;
+    if (get().sceneLoadError || get().generationRecoverySaveRevision === get().projectRevision) return;
     // Cloud save is orchestrated externally via SceneToolbar which listens for
     // the forge:scene-exported window event to obtain the scene JSON. This
     // action triggers the engine export; SceneToolbar is responsible for calling

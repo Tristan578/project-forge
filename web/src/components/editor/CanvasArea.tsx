@@ -2,7 +2,6 @@
 
 import { useCallback } from 'react';
 import { useViewport } from '@/hooks/useViewport';
-import { useEngineEvents } from '@/hooks/useEngineEvents';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { usePointerLock } from '@/hooks/usePointerLock';
 import { getWasmModule } from '@/hooks/useEngine';
@@ -57,9 +56,6 @@ export function CanvasArea() {
   const engineMode = useEditorStore((s) => s.engineMode);
   const gameWon = useEditorStore((s) => s.gameWon);
   const rightPanelTab = useChatStore((s) => s.rightPanelTab);
-
-  // Connect engine events to Zustand store
-  useEngineEvents({ wasmModule: getWasmModule() });
 
   // Drive user entity scripts in Play mode. The hook self-gates on
   // engineMode==='play' (no worker is spawned in Edit mode), so mounting it

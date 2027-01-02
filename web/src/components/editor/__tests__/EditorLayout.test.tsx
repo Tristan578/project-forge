@@ -10,11 +10,12 @@ import { render, screen, fireEvent, cleanup, act } from '@/test/utils/componentT
 import { EditorLayout } from '../EditorLayout';
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
+import { useEditorStore, getCommandDispatcher, setCommandDispatcher } from '@/stores/editorStore';
 import { useGenerationStore } from '@/stores/generationStore';
 import { startAutoSave } from '@/lib/storage/autoSave';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
+import * as engineLifecycle from '@/hooks/useEngine';
 
 // TokenDepletedModal renders inside this layout and calls `useRouter`, which
 // throws "invariant expected app router to be mounted" outside a real App
@@ -44,6 +45,7 @@ vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
   getCommandDispatcher: vi.fn(() => null),
   setCommandDispatcher: vi.fn(),
+  setCommandBatchDispatcher: vi.fn(),
 }));
 
 vi.mock('@/lib/storage/autoSave', () => ({
@@ -202,6 +204,36 @@ describe('EditorLayout', () => {
   });
 
   // ── Desktop layout ────────────────────────────────────────────────────
+
+  it('keeps one actual engine bridge registration above desktop and compact viewport remounts', () => {
+    const release = vi.fn();
+    const register = vi.fn();
+    const engine = { handle_command: () => ({ success: true }), set_event_callback: register };
+    const loading = vi.spyOn(engineLifecycle, 'useLoadingState').mockReturnValue({ phase: 'ready', progress: 100 });
+    const moduleSpy = vi.spyOn(engineLifecycle, 'getWasmModule').mockReturnValue(engine as unknown as ReturnType<typeof engineLifecycle.getWasmModule>);
+    vi.mocked(setCommandDispatcher).mockReturnValue(release);
+    try {
+      setupStores('desktop');
+      const view = render(<EditorLayout />);
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('workspace-provider')).toBeInTheDocument();
+      setupStores('compact');
+      view.rerender(<EditorLayout />);
+      expect(screen.getByTestId('canvas-area')).toBeInTheDocument();
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(release).not.toHaveBeenCalled();
+      setupStores('desktop');
+      view.rerender(<EditorLayout />);
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(release).not.toHaveBeenCalled();
+      view.unmount();
+      expect(release).toHaveBeenCalledTimes(1);
+    } finally {
+      loading.mockRestore();
+      moduleSpy.mockRestore();
+      vi.mocked(setCommandDispatcher).mockReset();
+    }
+  });
 
   it('renders desktop layout with SpawnForge branding', () => {
     setupStores('desktop');

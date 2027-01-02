@@ -116,7 +116,7 @@ export function handleTransformEvent(
         // The bridge emits its full graph in PostUpdate, after the scene
         // commands and graph rebuild. The matching load receipt came first.
         useEditorStore.setState({ ...CLOSED_GENERATION_PROJECT, confirmedGenerationProjectRevision: project.projectRevision,
-          confirmedGenerationSceneRequestId: project.pendingGenerationSceneRequestId });
+          confirmedGenerationSceneRequestId: project.pendingGenerationSceneRequestId, generationRecoverySaveRevision: null });
       }
       // Mark scene as modified and trigger debounced auto-save
       useEditorStore.setState({ sceneModified: true });

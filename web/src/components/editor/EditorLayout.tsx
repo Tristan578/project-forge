@@ -58,7 +58,8 @@ import { useMcpBridgeRequested } from '@/lib/mcp/bridgeOptIn';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useShaderEditorStore } from '@/stores/shaderEditorStore';
 import { useEditorStore, getCommandDispatcher, setCommandDispatcher } from '@/stores/editorStore';
-import type { CommandResponse } from '@/hooks/useEngine';
+import { getWasmModule, useLoadingState, type CommandResponse } from '@/hooks/useEngine';
+import { useEngineEvents } from '@/hooks/useEngineEvents';
 import { recordEntityObservation, readEntityObservation } from '@/lib/game-creation/engineObservation';
 import { useGenerationStore } from '@/stores/generationStore';
 import { useUserStore } from '@/stores/userStore';
@@ -367,6 +368,9 @@ export function EditorLayout() {
   const sceneName = useEditorStore((s) => s.sceneName);
   const hydrateFromServer = useGenerationStore((s) => s.hydrateFromServer);
   const layout = useResponsiveLayout();
+  // The bridge belongs to the editor, not a replaceable viewport panel.
+  const engineLoading = useLoadingState();
+  useEngineEvents({ wasmModule: engineLoading.phase === 'ready' ? getWasmModule() : null });
 
   // Start generation job polling
   useGenerationPolling();

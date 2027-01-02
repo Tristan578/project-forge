@@ -59,5 +59,26 @@ test('named project recovery receives the actual engine replacement and graph be
     return state.project === projectId && state.confirmed === state.revision && state.receipt !== null
       && state.error === null && state.pending === null && state.loads > blocked.loads && !state.entityIds.includes(entityId);
   }, soon).toBe(true);
+  const beforeLayout = await read();
+  await page.getByRole('button', { name: 'Layout', exact: true }).click();
+  await page.getByRole('button', { name: /Scripting/ }).click();
+  await expect(page.locator('canvas#game-canvas')).toBeVisible(soon);
+  await expect.poll(async () => {
+    const state = await read();
+    return { project: state.project, revision: state.revision, confirmed: state.confirmed, receipt: state.receipt };
+  }, soon).toEqual({ project: beforeLayout.project, revision: beforeLayout.revision, confirmed: beforeLayout.confirmed, receipt: beforeLayout.receipt });
+  const newEntity = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', 'Post-layout probe', [0, 2, 0]));
+  expect(newEntity).toBeTruthy();
+  await expect.poll(async () => (await read()).entityIds.includes(newEntity!), soon).toBe(true);
+  expect((await read()).receipt).toBe(beforeLayout.receipt);
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error('Missing test viewport');
+  await page.setViewportSize({ width: 900, height: viewport.height });
+  await expect(page.locator('canvas#game-canvas')).toBeVisible(soon);
+  await expect(page.getByRole('button', { name: 'Layout', exact: true })).toHaveCount(0);
+  expect((await read()).receipt).toBe(beforeLayout.receipt);
+  await page.setViewportSize(viewport);
+  await expect(page.getByRole('button', { name: 'Layout', exact: true })).toBeVisible(soon);
+  expect((await read()).receipt).toBe(beforeLayout.receipt);
   expect(mutations).toBe(0);
 });
