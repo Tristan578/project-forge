@@ -638,6 +638,15 @@ export function EditorLayout() {
       // it exposes no way to observe or mutate scene state beyond what
       // `__EDITOR_STORE` already does.
       window.__FORGE_READ_ENTITY_OBSERVATION = readEntityObservation;
+      // E2E-only, correlated query of the real engine object rather than the
+      // selected-object mirror. Used to distinguish attached animation from
+      // a dropped selection report, including on scene replacement (#11127).
+      window.__FORGE_READ_OBJECT = async function readEngineObject(entityId: string) {
+        const dispatcher = getCommandDispatcher();
+        if (!dispatcher) return null;
+        const { readObject } = await import('@/lib/engine/objectState');
+        return readObject(dispatcher, entityId);
+      };
     }
   }, []);
 

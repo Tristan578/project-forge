@@ -186,6 +186,9 @@ declare global {
       scale?: [number, number, number];
     }) => void;
 
+    /** E2E-only correlated engine query; null means refusal or no answer. */
+    __FORGE_READ_OBJECT?: (entityId: string) => Promise<import('@/lib/engine/objectState').ObjectAnswer | null>;
+
     /**
      * Reads the confirmed spawn/transform observation cache back (#9899,
      * `lib/game-creation/engineObservation.ts`) — the mirror of
