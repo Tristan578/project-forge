@@ -175,6 +175,58 @@ test.describe('Scene-load lockout notice on phone screens [substituted: WASM eng
     }
   }
 
+  test.describe('compact recovery controls', () => {
+    test.use({ hasTouch: true });
+    test('320px lockout offers a tappable New Scene and a higher, cancellable confirmation', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await openEditorWithoutEngine(page);
+      await rejectSceneLoad(page, ENGINE_ERRORS['unbroken token']);
+      const notice = page.getByRole('alert').filter({ hasText: 'Saving is turned off' });
+      await expect(notice).toBeVisible();
+      // The stand-in accepts New Scene, not the rejected load. Record all
+      // dispatched commands to prove cancellation never touches the engine.
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __EDITOR_STORE: typeof import('../../src/stores/editorStore').useEditorStore;
+          __FORGE_SET_DISPATCH: (dispatcher: (command: string) => { success: boolean; error?: string }) => void;
+          recoveryCalls: string[];
+        };
+        w.recoveryCalls = [];
+        w.__FORGE_SET_DISPATCH(command => {
+          w.recoveryCalls.push(command);
+          return command === 'load_scene' ? { success: false, error: 'Invalid scene file' } : { success: true };
+        });
+        w.__EDITOR_STORE.setState({ sceneModified: true });
+      });
+      const newScene = notice.getByRole('button', { name: 'New Scene' });
+      await expect(newScene).toBeVisible();
+      await newScene.scrollIntoViewIfNeeded();
+      const hit = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      };
+      expect(await newScene.evaluate(hit)).toBe(true);
+      await newScene.tap();
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toBeVisible();
+      const cancel = dialog.getByRole('button', { name: 'Cancel' });
+      expect(await cancel.evaluate(hit)).toBe(true);
+      expect((await cancel.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await expect(cancel).toBeFocused();
+      await cancel.tap();
+      await expect(dialog).not.toBeVisible();
+      await expect(notice).toBeVisible();
+      expect(await page.evaluate(() => (window as unknown as { recoveryCalls: string[] }).recoveryCalls.filter(c => c === 'new_scene' || c === 'export_scene'))).toEqual([]);
+      await newScene.tap();
+      const confirm = dialog.getByRole('button', { name: 'Confirm' });
+      expect(await confirm.evaluate(hit)).toBe(true);
+      expect((await confirm.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await confirm.tap();
+      await expect(notice).not.toBeVisible();
+      expect(await page.evaluate(() => (window as unknown as { recoveryCalls: string[] }).recoveryCalls.filter(c => c === 'new_scene'))).toEqual(['new_scene']);
+    });
+  });
+
   // Shorter than any phone in portrait, standing in for a landscape phone with
   // the on-screen keyboard up or enlarged text: here even the capped reason
   // plus the explanation does not fit, so the NOTICE's own height cap and

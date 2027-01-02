@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useDialogA11y } from './useDialogA11y';
 
 interface ConfirmDialogState {
@@ -15,17 +16,18 @@ interface ConfirmDialogProps {
   onCancel: () => void;
   titleId: string;
   descId: string;
+  aboveNotice: boolean;
 }
 
-function ConfirmDialog({ state, onConfirm, onCancel, titleId, descId }: ConfirmDialogProps) {
+function ConfirmDialog({ state, onConfirm, onCancel, titleId, descId, aboveNotice }: ConfirmDialogProps) {
   const dialogRef = useDialogA11y(onCancel);
 
   if (!state.open) return null;
 
-  return (
+  const dialog = (
     <>
       <div
-        className="fixed inset-0 z-50 bg-[var(--sf-bg-app)]/80 backdrop-blur-sm"
+        className={`fixed inset-0 ${aboveNotice ? 'z-[110]' : 'z-50'} bg-[var(--sf-bg-app)]/80 backdrop-blur-sm`}
         onClick={onCancel}
         aria-hidden="true"
       />
@@ -35,7 +37,7 @@ function ConfirmDialog({ state, onConfirm, onCancel, titleId, descId }: ConfirmD
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
-        className="fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-surface)] p-6 shadow-lg"
+        className={`fixed left-1/2 top-1/2 ${aboveNotice ? 'z-[110] max-h-[calc(100dvh-1.5rem)] overflow-y-auto' : 'z-50'} w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-surface)] p-6 shadow-lg`}
       >
         <h2 id={titleId} className="text-base font-semibold text-[var(--sf-text)]">
           {state.title}
@@ -47,14 +49,14 @@ function ConfirmDialog({ state, onConfirm, onCancel, titleId, descId }: ConfirmD
           <button
             type="button"
             onClick={onCancel}
-            className="rounded px-3 py-1.5 text-sm text-[var(--sf-text-secondary)] hover:bg-[var(--sf-bg-elevated)]"
+            className={`rounded px-3 py-1.5 text-sm text-[var(--sf-text-secondary)] hover:bg-[var(--sf-bg-elevated)] ${aboveNotice ? 'min-h-11' : ''}`}
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="rounded bg-[var(--sf-destructive)] px-3 py-1.5 text-sm text-[var(--sf-on-accent)] hover:opacity-90"
+            className={`rounded bg-[var(--sf-destructive)] px-3 py-1.5 text-sm text-[var(--sf-on-accent)] hover:opacity-90 ${aboveNotice ? 'min-h-11' : ''}`}
           >
             Confirm
           </button>
@@ -62,6 +64,7 @@ function ConfirmDialog({ state, onConfirm, onCancel, titleId, descId }: ConfirmD
       </div>
     </>
   );
+  return aboveNotice ? createPortal(dialog, document.body) : dialog;
 }
 
 /**
@@ -73,7 +76,7 @@ function ConfirmDialog({ state, onConfirm, onCancel, titleId, descId }: ConfirmD
  *   // Later: if (await confirm('Delete this?')) { ... }
  *   // In JSX: <ConfirmDialogPortal />
  */
-export function useConfirmDialog() {
+export function useConfirmDialog({ aboveNotice = false }: { aboveNotice?: boolean } = {}) {
   const instanceId = useId();
   const titleId = `confirm-title-${instanceId}`;
   const descId = `confirm-desc-${instanceId}`;
@@ -125,9 +128,10 @@ export function useConfirmDialog() {
         onCancel={handleCancel}
         titleId={titleId}
         descId={descId}
+        aboveNotice={aboveNotice}
       />
     ),
-    [state, handleConfirm, handleCancel, titleId, descId],
+    [state, handleConfirm, handleCancel, titleId, descId, aboveNotice],
   );
 
   return { confirm, ConfirmDialogPortal };
