@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/nextjs';
 import { registerBotIdProtection } from '@/lib/security/botIdClient';
 import {
   configureSentryFingerprinting,
+  IGNORED_BROWSER_ERRORS,
   scrubSentryEvent,
   scrubSentryLog,
   scrubSentryMetric,
@@ -70,6 +71,7 @@ if (DSN) {
       // Added in @sentry 11.10: MCP request/response content recording.
       mcp: { inputs: false, outputs: false },
     },
+    ignoreErrors: IGNORED_BROWSER_ERRORS,
     beforeSend: scrubSentryEvent,
     // @sentry v11 streams spans by default, so no transaction event is built
     // and spans are scrubbed by beforeSendSpan. Unlike the server and edge

@@ -495,6 +495,8 @@ const eslintConfig = defineConfig([
     "public/engine-pkg-webgpu/**",
     "public/engine-pkg-webgl2-runtime/**",
     "public/engine-pkg-webgpu-runtime/**",
+    // The code editor, copied there by next.config.ts
+    "public/monaco/**",
     // Test coverage output
     "coverage/**",
     // k6 load test scripts (k6 runtime, not Node.js)

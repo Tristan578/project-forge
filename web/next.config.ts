@@ -7,8 +7,7 @@ import createNextIntlPlugin from "next-intl/plugin";
 import { withBotId } from "botid/next/config";
 import { buildCspRouteRules, playCspOptionsFromEnv } from "./src/lib/security/csp";
 import { assertClerkPublishableKeyShape } from "./src/lib/auth/clerkKey";
-import { CODE_EDITOR_ROOT } from "./src/lib/scripting/codeEditorFiles";
-import { copyCodeEditor } from "./scripts/copy-code-editor";
+import { codeEditorAddresses, copyCodeEditor } from "./scripts/copy-code-editor";
 
 // Fail the build on a configured-but-unusable Clerk publishable key (#9044).
 // A MISSING key is fine and stays fine — local checkouts and CI E2E builds have
@@ -191,8 +190,9 @@ const nextConfig: NextConfig = {
       // ordering contract is owned and tested in src/lib/security/csp.ts.
       ...cspRouteRules,
       {
-        // The code editor (#10687). The address carries the version.
-        source: `/${CODE_EDITOR_ROOT}/:path*`,
+        // The code editor (#10687). The address carries the version. Only addresses that exist:
+        // the host sets these headers on a 404 too, and a browser would keep that for a year.
+        source: codeEditorAddresses(__dirname),
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
       {

@@ -49,16 +49,30 @@ test.describe('Code editor under the production policy @ui', () => {
     await page.keyboard.type("score = 'text';");
     // "text" has an X in it, which is also a shortcut of the editor around the code.
     await expect(code).toContainText("score = 'text';");
+    await page.evaluate(() => {
+      (window.__EDITOR_STORE as typeof useEditorStore).setState({
+        selectedIds: new Set(['player']),
+        deleteSelectedEntities: () => { document.title = 'the object was deleted'; },
+      });
+    });
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Delete');
     await expect(code).not.toContainText("'text';");
-    expect(await page.evaluate(() => (window.__EDITOR_STORE as typeof useEditorStore).getState().primaryId)).toBe('player');
+    expect(await page.title(), 'Delete acts on the code, not on the selected object').not.toBe('the object was deleted');
     await expect(page.getByText('unsaved', { exact: true })).toBeVisible();
     // The language service runs in a worker, which the policy could refuse on its own.
     await expect(page.locator('.monaco-editor .squiggly-error').first()).toBeVisible();
 
     expect(editorFiles.length).toBeGreaterThan(0);
     const own = new URL(CODE_EDITOR_PATH, page.url()).href;
+    // A browser may keep a file for a year, but not the answer that there is none.
+    const cached = async (url: string) => {
+      const answer = await page.request.get(url);
+      return [answer.status(), (answer.headers()['cache-control'] ?? '').includes('immutable')];
+    };
+    expect(await cached(`${own}/loader.js`)).toEqual([200, true]);
+    expect(await cached(`${own}/editor/editor.main.js`)).toEqual([200, true]);
+    expect(await cached(`${own}/no-such-file.js`)).toEqual([404, false]);
     expect(editorFiles.filter((url) => !url.startsWith(own))).toEqual([]);
     expect(refused).toEqual([]);
   });
@@ -80,6 +94,52 @@ test.describe('Code editor under the production policy @ui', () => {
         (window.__EDITOR_STORE as typeof useEditorStore).getState().allScripts['player']?.source)).toBe('let score = 2;');
     });
   });
+});
+
+// #10689. "Add Script" in the Inspector changed a tab that only the compact layout shows.
+test.describe('Add Script opens the new script @ui', () => {
+  const layouts = [
+    { name: 'dock', viewport: { width: 1440, height: 900 } },
+    { name: 'compact', viewport: { width: 800, height: 900 } },
+  ];
+  for (const { name, viewport } of layouts) {
+    test(`by keyboard, ready to type, in the ${name} layout`, async ({ page, editor }) => {
+      // The compact layout comes from a wide window made narrow: the dock was there, and is gone.
+      await page.setViewportSize(layouts[0].viewport);
+      await editor.loadPage();
+      await page.setViewportSize(viewport);
+      await page.evaluate(() => {
+        (window.__EDITOR_STORE as typeof useEditorStore).setState({ primaryId: 'player', primaryName: 'Player', allScripts: {} });
+      });
+      if (name === 'compact') await page.getByRole('button', { name: 'Inspector', exact: true }).click();
+      const add = page.getByRole('button', { name: 'Add Script' });
+      await add.focus();
+      await page.keyboard.press('Enter');
+
+      const code = page.locator('.monaco-editor .view-lines');
+      await expect(code).toContainText('The script of Player.');
+      await expect(page.locator('.monaco-editor').first()).toHaveClass(/focused/);
+      expect((await page.locator('.monaco-editor').first().boundingBox())?.height, 'there is room to read the script').toBeGreaterThan(300);
+      await page.keyboard.type('let x = 1;');
+      await expect(code).toContainText('let x = 1;');
+      const stored = await page.evaluate(() =>
+        (window.__EDITOR_STORE as typeof useEditorStore).getState().allScripts['player']);
+      expect(stored?.enabled).toBe(true);
+      expect(stored?.source).toContain('function onStart()');
+
+      // Back in the Inspector the script can be switched off, opened again and removed.
+      if (name === 'compact') await page.getByRole('tab', { name: 'Inspector' }).click();
+      else await page.locator('.dv-tab', { hasText: 'Scene' }).first().click();
+      await page.getByRole('switch', { name: 'Script on' }).click();
+      await expect(page.getByRole('switch', { name: 'Script on' })).not.toBeChecked();
+      await page.getByRole('button', { name: 'Open Script' }).click();
+      await expect(code).toBeVisible();
+      await expect(page.locator('.monaco-editor').first()).toHaveClass(/focused/);
+      if (name === 'compact') await page.getByRole('tab', { name: 'Inspector' }).click();
+      await page.getByRole('button', { name: 'Remove script', exact: true }).first().click();
+      await expect(page.getByRole('button', { name: 'Add Script' }).first()).toBeVisible();
+    });
+  }
 });
 
 test.describe('Script Editor @engine', () => {

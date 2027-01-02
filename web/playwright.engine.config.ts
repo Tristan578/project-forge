@@ -114,6 +114,8 @@ export default defineConfig({
   // union: one engine boot each, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
+  // e2e/engine/addScript.spec.ts (#10689) follows the start script's own instruction and
+  // presses Play without saving: one engine boot, under the default cap.
   // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
   // while the game is paused, and after Stop: one engine boot, under the default cap.
   // e2e/engine/playerStands.spec.ts (#10666) presses Play six times on the first game of

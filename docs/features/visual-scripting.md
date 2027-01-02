@@ -9,7 +9,7 @@ Visual Scripting lets you build game behavior by dragging nodes onto a canvas an
 ## Using the Visual Script Editor
 
 1. Select an entity in the **Scene Hierarchy**.
-2. In the **Inspector Panel**, go to the **Script** section.
+2. In the **Inspector Panel**, go to the **Script** section and click **Add Script**, or **Open Script** if the entity has one.
 3. Click the **Graph** tab at the top of the script editor to switch to visual scripting mode.
 4. Click **+ Add Node** in the node palette on the left, or drag nodes from the palette onto the canvas.
 5. Draw a wire from an output port to a compatible input port to connect nodes.

@@ -401,6 +401,23 @@ describe('PF-892: Sentry client config must not include server-only AI integrati
     expect(content).not.toContain('anthropicAIIntegration');
   });
 
+  it('the browser leaves out the error of a closed code editor, and no other (#10689)', async () => {
+    const { eventFiltersIntegration } = await import('@sentry/core');
+    const { IGNORED_BROWSER_ERRORS } = await import('@/lib/monitoring/sentryConfig');
+    const fs = await import('fs');
+    const path = await import('path');
+    const source = fs.readFileSync(path.resolve(process.cwd(), 'instrumentation-client.ts'), 'utf-8');
+    expect(source).toMatch(/^\s+ignoreErrors: IGNORED_BROWSER_ERRORS,$/m);
+
+    const filter = eventFiltersIntegration({ ignoreErrors: IGNORED_BROWSER_ERRORS });
+    const client = { getOptions: () => ({}) } as unknown as Parameters<NonNullable<typeof filter.processEvent>>[2];
+    const kept = (type: string, value: string) =>
+      filter.processEvent?.({ exception: { values: [{ type, value }] } } as never, {}, client) !== null;
+    expect(kept('Canceled', 'Canceled')).toBe(false);
+    expect(kept('Error', 'Canceled')).toBe(true);
+    expect(kept('Error', 'Payment Canceled: Canceled by the bank')).toBe(true);
+  });
+
   it('instrumentation-client.ts does not contain vercelAIIntegration', async () => {
     const fs = await import('fs');
     const path = await import('path');

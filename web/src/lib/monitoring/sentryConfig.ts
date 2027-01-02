@@ -2,6 +2,12 @@ import type { Event } from '@sentry/nextjs';
 import * as Sentry from '@sentry/nextjs';
 import { redactShapeText } from '@/lib/security/redactShapes';
 
+/**
+ * What the browser does not report. The code editor rejects its unfinished work with this error
+ * whenever it is closed; both the error's name and its message are exactly this word.
+ */
+export const IGNORED_BROWSER_ERRORS: RegExp[] = [/^Canceled: Canceled$/];
+
 // ---------------------------------------------------------------------------
 // Fingerprinting helpers
 // ---------------------------------------------------------------------------

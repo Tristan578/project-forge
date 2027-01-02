@@ -17,6 +17,7 @@
         ".next/**",
         "!.next/cache/**",
         "dist/**",
+        "public/monaco/**",
         "storybook-static/**"
       ]
     },
