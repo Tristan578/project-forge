@@ -76,6 +76,7 @@ function makeStore(overrides: Record<string, unknown> = {}): EditorState {
     // Actions
     spawnEntity: vi.fn(),
     updateTransform: vi.fn(),
+    asOneUndoStep: (_label: string, change: () => unknown) => change(),
     updateMaterial: vi.fn(),
     updateLight: vi.fn(),
     updateAmbientLight: vi.fn(),

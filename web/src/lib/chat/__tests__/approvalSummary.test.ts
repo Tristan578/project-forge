@@ -137,7 +137,7 @@ describe('describeToolAction', () => {
   it('distinguishes a destructive scene build from a plain one', () => {
     expect(
       describeToolAction('create_scene_from_description', { clearExisting: true }, noNames),
-    ).toContain('Delete everything');
+    ).toMatch(/Delete everything.*Undo does not bring the old scene back/);
     expect(
       describeToolAction('create_scene_from_description', { clearExisting: false }, noNames),
     ).not.toContain('Delete everything');

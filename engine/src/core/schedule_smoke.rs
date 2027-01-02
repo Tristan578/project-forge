@@ -1098,7 +1098,6 @@ fn skybox_appliers_are_chained_with_the_creators_before_the_mutators() {
 fn script_commands_are_applied_before_the_mode_restore() {
     let code = bridge_code_without_comments();
     for system in [
-        "entity_factory::apply_spawn_requests",
         "entity_factory::apply_delete_requests",
         "entity_factory::apply_material_updates",
         "core_systems::apply_pending_transforms",
@@ -1140,6 +1139,22 @@ fn script_commands_are_applied_before_the_mode_restore() {
     }
 }
 
+/// Every command of a frame can name an object that is made in it. A new scene is cleared
+/// before that, or it takes the new objects with it.
+#[test]
+fn objects_are_made_before_the_commands_that_change_them() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(".add_systems(Update,entity_factory::apply_spawn_requests.before(PlayCommandSet))"));
+    assert!(code.contains(".before(ModeRestoreSet).before(PlayCommandSet).before(entity_factory::apply_spawn_requests)"));
+}
+
+/// An object that is selected and deleted in one frame must not stay selected in the editor.
+#[test]
+fn selections_are_applied_before_deletes() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains("core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests)"));
+}
+
 /// Undo skips an object that is still there, so a delete must be flushed first.
 #[test]
 fn deletes_are_applied_before_undo() {
@@ -1155,14 +1170,18 @@ fn deletes_are_applied_before_undo() {
 fn physics_is_switched_on_before_it_is_changed() {
     let code: String = bridge_code_without_comments().split_whitespace().collect();
     assert!(code.contains(
-        "physics::apply_physics_toggles,physics::apply_physics_updates,).chain().in_set(PlayCommandSet)"
+        "core::physics::apply_physics_toggles,core::physics::apply_physics_updates,).chain().in_set(PlayCommandSet)"
     ));
 }
 
 /// Without it, the steps of a running game stay in the history after Stop (#10608).
 #[test]
 fn the_history_follows_the_engine_mode() {
-    assert!(bridge_code_without_comments().contains(".add_systems(First, core::history::follow_engine_mode)"));
+    assert!(bridge_code_without_comments().contains(
+        ".add_systems(First, (core::history::follow_engine_mode, core::history::open_history_group).chain())"
+    ));
+    // A group holds what the systems between `First` and `Last` record.
+    assert!(bridge_code_without_comments().contains(".add_systems(Last, core::history::close_history_group)"));
     // A scene that is loaded during Play must not make the history forget the game.
     let scene_io = include_str!("../bridge/scene_io.rs");
     assert!(!scene_io.contains("*history = "), "use `HistoryStack::clear`");
@@ -1199,7 +1218,10 @@ fn an_export_runs_before_the_mode_change() {
         "scene_io::apply_scene_export.after(sprite::apply_project_type_changes).after(PlayCommandSet).before(ModeRestoreSet)"
     ));
     assert!(code.contains("scene_io::apply_scene_load.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
-    assert!(code.contains("scene_io::apply_new_scene.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
+    // And before the commands: what the assistant puts into a new scene comes in the same frame.
+    assert!(code.contains(
+        "scene_io::apply_new_scene.before(audio::apply_audio_bus_changes).before(ModeRestoreSet).before(PlayCommandSet)"
+    ));
 }
 
 /// Stop would otherwise put the last scene back over the new one, and a save

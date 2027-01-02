@@ -64,6 +64,7 @@ pub(super) mod scan {
         ("core/camera_presets.rs", include_str!("../camera_presets.rs")),
         ("core/entity_factory.rs", include_str!("../entity_factory.rs")),
         ("core/game_camera.rs", include_str!("../game_camera.rs")),
+        ("core/physics.rs", include_str!("../physics.rs")),
         ("core/reparent.rs", include_str!("../reparent.rs")),
         ("core/simulation_clock.rs", include_str!("../simulation_clock.rs")),
     ];

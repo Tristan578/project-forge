@@ -546,9 +546,9 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, scripts::apply_input_binding_updates.in_set(PlayCommandSet))
             // The toggle first: it adds the physics that the update changes.
             .add_systems(Update, (
-                physics::apply_physics_toggles,
-                physics::apply_physics_updates,
-            ).chain().in_set(PlayCommandSet))
+                core::physics::apply_physics_toggles,
+                core::physics::apply_physics_updates,
+            ).chain().in_set(PlayCommandSet).before(ResyncDrainSet))
             .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
             .add_systems(Update, scripts::apply_script_changes.in_set(PlayCommandSet))
             // 2D Physics systems (always-active, metadata-only).
@@ -624,7 +624,10 @@ impl Plugin for SelectionPlugin {
             // ordering against the preset/undo/load systems.
             .add_systems(Update, query::emit_quality_on_change)
             // Entity factory and particle systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, entity_factory::apply_spawn_requests.in_set(PlayCommandSet))
+            // Before every other command, with the sync point that the edge inserts: the
+            // assistant makes an object and places it at once. A command that runs first
+            // finds no object, and is lost.
+            .add_systems(Update, entity_factory::apply_spawn_requests.before(PlayCommandSet))
             // Before undo, with the sync point that the edge inserts: undo skips an
             // object that is still there, so a delete and its undo in one frame
             // would do nothing while the despawn is queued (#10579).
@@ -800,7 +803,8 @@ impl Plugin for SelectionPlugin {
         app.init_resource::<crate::core::system_timing::SystemTimingBuffer>()
             .init_resource::<observability_bridge::SystemTimingScratch>()
             .add_systems(First, observability_bridge::apply_system_timing_capture_request)
-            .add_systems(First, core::history::follow_engine_mode)
+            .add_systems(First, (core::history::follow_engine_mode, core::history::open_history_group).chain())
+            .add_systems(Last, core::history::close_history_group)
             // `.after(ModeRestoreSet)`: `apply_mode_change_requests` (in that
             // set) is the system that mutates `EngineMode`, and it carries no
             // ordering relationship to these two run_if(in_play_mode) brackets
@@ -901,7 +905,9 @@ impl Plugin for SelectionPlugin {
                     material::apply_shader_removals,
                     entity_factory::apply_undo_requests,
                     entity_factory::apply_redo_requests,
-                    core_systems::apply_selection_requests,
+                    // Selected and deleted at once: the other way round nothing is
+                    // selected, and the editor is never told that the object is gone.
+                    core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests),
                 ).in_set(EditorApplySet))
                 // The assistant makes an object and moves it at once. These are the systems
                 // that make objects under an id which the caller has chosen, so that a move
@@ -981,9 +987,13 @@ impl Plugin for SelectionPlugin {
                     .after(sprite::apply_project_type_changes)
                     .after(PlayCommandSet)
                     .before(ModeRestoreSet))
+                // Before the commands, because the assistant sends the new scene and what goes
+                // into it in one frame. Later, it would reset the light that they have set.
                 .add_systems(Update, scene_io::apply_new_scene
                     .before(audio::apply_audio_bus_changes)
-                    .before(ModeRestoreSet))
+                    .before(ModeRestoreSet)
+                    .before(PlayCommandSet)
+                    .before(entity_factory::apply_spawn_requests))
                 .add_systems(Update, (
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,

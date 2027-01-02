@@ -121,6 +121,36 @@ export const handlerRegistry: Record<string, (args: Record<string, unknown>, ctx
 };
 
 /**
+ * Tools that send many commands for one wish of the creator, and what the Undo button calls
+ * them. One Undo takes all of it back (#10680). Not here: a tool that waits for a provider,
+ * because what the creator does meanwhile would become a part of its step.
+ */
+export const ONE_UNDO_STEP: ReadonlyMap<string, string> = new Map([
+  ['arrange_entities', 'Arrange objects'],
+  ['create_scene_from_description', 'Create scene'],
+  ['create_level_layout', 'Create level'],
+  ['setup_character', 'Add character'],
+  ['configure_game_mechanics', 'Set up game mechanics'],
+  ['apply_style', 'Apply style'],
+  ['setup_game_from_description', 'Set up game'],
+]);
+
+/**
+ * What one Undo does not bring back after such a tool, for the model to tell the creator. The
+ * engine's history holds objects, and none of these settings (#10844).
+ */
+function notUndone(toolName: string, input: Record<string, unknown>): string | undefined {
+  const kept = [
+    toolName === 'create_scene_from_description' && input.clearExisting === true && 'the scene that was there before',
+    (toolName === 'setup_game_from_description' || input.environment !== undefined || input.lighting !== undefined) && 'light, sky and fog',
+    input.postProcessing !== undefined && 'effects such as bloom',
+    toolName === 'setup_game_from_description' && 'the choice between 2D and 3D',
+    (input.inputPreset !== undefined || input.customBindings !== undefined) && 'the controls',
+  ].filter((what) => what !== false);
+  return kept.length === 0 ? undefined : `One Undo takes the objects back, but not: ${kept.join('; ')}.`;
+}
+
+/**
  * Notes which arguments a handler looks at. One that it never looks at is one that it does
  * not know: the assistant wrote `roughness` where the tool has `perceptualRoughness`, and
  * was told that all went well (#10647).
@@ -167,15 +197,22 @@ export async function executeToolCall(
       dispatchCommand: dispatch ?? (() => ({ success: false, error: 'The engine is not ready yet.' })),
       dispatchCommandBatch: batchDispatch ?? undefined,
     };
-    const handler = handlerRegistry[toolName];
+    // The name comes from the model. `constructor` and the like are no tools.
+    const handler = Object.hasOwn(handlerRegistry, toolName) ? handlerRegistry[toolName] : undefined;
 
-    if (handler) {
+    if (typeof handler === 'function') {
       const missing = await missingObjects(ctx, input);
       if (missing.length > 0) {
         return { success: false, error: `There is no object with id ${missing.join(', ')}. Nothing was changed. Take the ids from get_scene_graph.` };
       }
       const { args, unread } = watchArguments(input);
-      return withUnreadArguments(await handler(args, ctx), toolName, unread());
+      const step = ONE_UNDO_STEP.get(toolName);
+      if (step === undefined) return withUnreadArguments(await handler(args, ctx), toolName, unread());
+      const answer = withUnreadArguments(await store.asOneUndoStep(step, () => handler(args, ctx)), toolName, unread());
+      const undo = notUndone(toolName, input);
+      const { result } = answer;
+      if (!answer.success || undo === undefined || typeof result !== 'object' || result === null) return answer;
+      return { ...answer, result: { ...result, undo } };
     }
 
     return { success: false, error: `Unknown tool: ${toolName}` };
