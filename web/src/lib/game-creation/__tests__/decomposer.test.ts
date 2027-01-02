@@ -767,6 +767,47 @@ describe('decomposeIntoSystems — shared brief contract', () => {
     expect(generateDecomposition).toHaveBeenCalledTimes(3);
   });
 
+  describe('what a retry tells the model (#10367)', () => {
+    const [scene] = makeValidDecomposition().scenes as Array<Record<string, unknown>>;
+    const twoScenes = (name: string) =>
+      makeValidDecomposition({ scenes: [{ ...scene, name }, { ...scene, name }] });
+
+    it('names the broken rule and where it is broken', async () => {
+      generateDecomposition.mockResolvedValueOnce(twoScenes('Yard'));
+
+      await decomposeIntoSystems('make a game', '2d');
+
+      expect(generateDecomposition).toHaveBeenCalledTimes(2);
+      expect(generateDecomposition.mock.calls[0][0]).not.toContain('Previous attempt');
+      expect(generateDecomposition.mock.calls[1][0]).toMatch(
+        /broke these rules: scenes\.1\.name: scene "Yard" has the same name as scene 0.*\[DUPLICATE_SCENE_NAME\]/,
+      );
+    });
+
+    it('does not repeat a scene name that the safety filter refuses', async () => {
+      sanitizePrompt.mockImplementation((text: string) =>
+        text.includes('jailbreak') ? { safe: false, filtered: '' } : { safe: true, filtered: text },
+      );
+      generateDecomposition.mockResolvedValueOnce(twoScenes('jailbreak'));
+
+      await decomposeIntoSystems('make a game', '2d');
+
+      expect(generateDecomposition.mock.calls[1][0]).toContain('Previous attempt had invalid output');
+      expect(generateDecomposition.mock.calls[1][0]).not.toContain('jailbreak');
+    });
+
+    it('does not repeat rules of an earlier attempt after a call that failed', async () => {
+      generateDecomposition
+        .mockResolvedValueOnce(twoScenes('Yard'))
+        .mockRejectedValueOnce(new Error('upstream said something private'));
+
+      await decomposeIntoSystems('make a game', '2d');
+
+      expect(generateDecomposition.mock.calls[2][0]).toContain('Previous attempt had invalid output');
+      expect(generateDecomposition.mock.calls[2][0]).not.toMatch(/Yard|private/);
+    });
+  });
+
   it('retries two scenes whose unsafe names both become "Scene" (#10365)', async () => {
     const [scene] = makeValidDecomposition().scenes as Array<Record<string, unknown>>;
     sanitizePrompt.mockImplementation((text: string) =>

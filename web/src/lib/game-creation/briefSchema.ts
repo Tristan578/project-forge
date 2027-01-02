@@ -358,7 +358,7 @@ export type BriefIssueCode = (typeof BRIEF_ISSUE_CODES)[number];
  * first). Every other error code is advisory: `validateBrief` reports it for
  * the editor, and the AI path accepts the brief (`DUPLICATE_ITEM_ID` could
  * not be here at all — the provider shape has no ids). Widening this list
- * costs the model a retry on a rule it is never told, with a generic hint —
+ * costs the model a retry on a rule it is never told before it breaks it —
  * see `decomposer.test.ts`, which pins both sides.
  */
 export const BUILD_BLOCKING_BRIEF_ISSUE_CODES = [
