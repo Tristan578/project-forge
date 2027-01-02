@@ -4,6 +4,9 @@
 
 import type { StateCreator } from 'zustand';
 
+/** What the engine said. Nothing when it was not asked. */
+type DispatchResult = { success: boolean; error?: string | undefined } | void;
+
 export type SelectionMode = 'vertex' | 'edge' | 'face';
 
 export interface EditModeState {
@@ -23,8 +26,8 @@ export interface EditModeActions {
   exitEditMode: () => void;
   setSelectionMode: (mode: SelectionMode) => void;
   selectElements: (indices: number[]) => void;
-  performMeshOperation: (operation: string, params: Record<string, unknown>) => void;
-  recalcNormals: (smooth: boolean) => void;
+  performMeshOperation: (operation: string, params: Record<string, unknown>) => DispatchResult;
+  recalcNormals: (smooth: boolean) => DispatchResult;
   setEditModeState: (state: Partial<EditModeState>) => void;
   toggleWireframe: () => void;
   toggleXray: () => void;
@@ -32,9 +35,9 @@ export interface EditModeActions {
 
 export type EditModeSlice = EditModeState & EditModeActions;
 
-let editModeDispatch: ((command: string, payload: unknown) => void) | null = null;
+let editModeDispatch: ((command: string, payload: unknown) => DispatchResult) | null = null;
 
-export function setEditModeDispatcher(fn: (command: string, payload: unknown) => void) {
+export function setEditModeDispatcher(fn: (command: string, payload: unknown) => DispatchResult) {
   editModeDispatch = fn;
 }
 
@@ -83,14 +86,14 @@ export const createEditModeSlice: StateCreator<EditModeSlice, [], [], EditModeSl
   performMeshOperation: (operation, params) => {
     const entityId = get().editModeEntityId;
     if (entityId) {
-      editModeDispatch?.('mesh_operation', { entityId, operation, params: JSON.stringify(params) });
+      return editModeDispatch?.('mesh_operation', { entityId, operation, params: JSON.stringify(params) });
     }
   },
 
   recalcNormals: (smooth) => {
     const entityId = get().editModeEntityId;
     if (entityId) {
-      editModeDispatch?.('recalc_normals', { entityId, smooth });
+      return editModeDispatch?.('recalc_normals', { entityId, smooth });
     }
   },
 

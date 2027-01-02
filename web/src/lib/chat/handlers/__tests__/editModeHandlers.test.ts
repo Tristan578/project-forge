@@ -4,7 +4,9 @@
  * @vitest-environment jsdom
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { useEditorStore } from '@/stores/editorStore';
+import { setEditModeDispatcher } from '@/stores/slices/editModeSlice';
 import { editModeHandlers } from '../editModeHandlers';
 import { invokeHandler } from './handlerTestUtils';
 
@@ -30,6 +32,40 @@ describe('editModeHandlers', () => {
       const { result, store } = await invokeHandler(editModeHandlers, 'set_selection_mode', { mode: 'vertex' });
       expect(result.success).toBe(true);
       expect(store.setSelectionMode).toHaveBeenCalledWith('vertex');
+    });
+  });
+
+  // Every tool that changes the mesh, through the real store and its dispatcher (#10707).
+  describe.each([
+    ['mesh_extrude', { indices: [0] }, 'mesh_operation'],
+    ['mesh_inset', { indices: [0] }, 'mesh_operation'],
+    ['mesh_bevel', { indices: [0] }, 'mesh_operation'],
+    ['mesh_loop_cut', { edgeIndex: 0 }, 'mesh_operation'],
+    ['mesh_subdivide', {}, 'mesh_operation'],
+    ['mesh_delete', { indices: [0] }, 'mesh_operation'],
+    ['recalc_normals', {}, 'recalc_normals'],
+  ])('%s', (name, args, command) => {
+    const dispatch = vi.fn();
+    const before = useEditorStore.getState();
+    const run = () => editModeHandlers[name](args, { store: useEditorStore.getState(), dispatchCommand: dispatch });
+    beforeEach(() => {
+      dispatch.mockReset().mockReturnValue({ success: true });
+      setEditModeDispatcher(dispatch);
+    });
+    afterEach(() => useEditorStore.setState(before, true));
+
+    it('says that no object is being edited, and sends nothing', async () => {
+      expect(await run()).toEqual({ success: false, error: expect.stringContaining('enter_edit_mode') });
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('answers with what the engine said', async () => {
+      useEditorStore.setState({ editModeEntityId: 'cube' });
+      expect((await run()).success).toBe(true);
+      expect(dispatch).toHaveBeenCalledWith(command, expect.objectContaining({ entityId: 'cube' }));
+
+      dispatch.mockReturnValue({ success: false, error: 'Unknown mesh operation' });
+      expect(await run()).toEqual({ success: false, error: 'Unknown mesh operation' });
     });
   });
 
