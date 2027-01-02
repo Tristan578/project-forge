@@ -22,7 +22,7 @@ namespace set).
 
 ## forge (Core)
 
-The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. In the editor and hosted player Web Worker, the relative call takes degrees. Absolute getTransform/setRotation rotation values use radians in both; prefer absolute setRotation when targeting both runtimes. Export rotation-unit parity remains separate work (#11087). Same-frame transform accumulation and reads are implemented by the shared editor and hosted player Web Worker and covered by worker tests; the legacy standalone HTML/ZIP shim does not yet provide that guarantee (#10794).
+The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. In the editor and hosted player Web Worker, the relative call takes degrees. Absolute getTransform/setRotation rotation values use radians in both; prefer absolute setRotation when targeting both runtimes. Export rotation-unit parity remains separate work (#11087). Same-frame transform accumulation and reads are implemented by the shared editor and hosted player Web Worker and covered by worker tests; the legacy standalone HTML/ZIP shim does not yet provide that guarantee (#10794). In the shared worker, `getTransform` and `scene.getEntities` return detached transform vectors; editing a returned vector does not change the scene or queued commands.
 
 | Function | Returns | Description |
 |----------|---------|-------------|

@@ -473,10 +473,20 @@ function setTransform(eid: string, change: Partial<EntityState>) {
   entityStates[eid] = { ...entityStates[eid], ...change };
 }
 
+/** Queries return snapshots: script-owned arrays must never alias a queued
+ * command or the authoritative state retained for the next delta. */
+function copyTransform(state: EntityState): EntityState {
+  return {
+    position: [...state.position],
+    rotation: [...state.rotation],
+    scale: [...state.scale],
+  };
+}
+
 // Build the forge API object that scripts can call
 function buildForgeApi(scriptEntityId: string) {
   return {
-    getTransform: (eid: string) => entityStates[eid] || null,
+    getTransform: (eid: string) => Object.hasOwn(entityStates, eid) ? copyTransform(entityStates[eid]) : null,
     setPosition: (eid: string, x: number, y: number, z: number) => {
       setTransform(eid, { position: [x, y, z] });
     },
@@ -576,7 +586,7 @@ function buildForgeApi(scriptEntityId: string) {
           id,
           name: info.name,
           type: info.type,
-          position: entityStates[id]?.position ?? [0, 0, 0],
+          position: Object.hasOwn(entityStates, id) ? [...entityStates[id].position] : [0, 0, 0],
         }));
       },
       findByName: (name: string) => {

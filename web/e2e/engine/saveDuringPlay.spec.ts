@@ -70,6 +70,14 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
         forge.setPosition('${table}', 50, 0, 0);
         // On top of the move before it. It used to go back to the old place (#10780).
         forge.translate('${table}', 0, 1, 0);
+        // Queries are snapshots: changing their returned arrays must not
+        // rewrite the queued move or the next authoritative engine report.
+        const read = forge.getTransform('${table}');
+        const listed = forge.scene.getEntities().find(entity => entity.id === '${table}');
+        if (!read || !listed) throw new Error('Table transform query missing');
+        read.position[0] = 99;
+        listed.position[1] = 99;
+        forge.log('Table snapshot mutations exercised');
         forge.audio.setBusVolume('music', 0.05);
         forge.spawn('sphere', { name: 'Bullet', position: [0, 5, 0] });
       }`, true);
@@ -96,6 +104,8 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
     (window.__EDITOR_STORE as Store).getState().audioBuses.find(({ name }) => name === 'music')?.volume), soon).toBeCloseTo(0.05, 3);
   await expect.poll(() => page.evaluate(() =>
     (window.__EDITOR_STORE as Store).getState().scriptLogs.some(({ message }) => message === 'Table moved')), soon).toBe(true);
+  await expect.poll(() => page.evaluate(() =>
+    (window.__EDITOR_STORE as Store).getState().scriptLogs.some(({ message }) => message === 'Table snapshot mutations exercised')), soon).toBe(true);
   // Query the real engine, not the worker's optimistic same-frame mirror.
   // A lost relative move would leave Y=0 even if the log still reports X>40.
   await expect.poll(() => page.evaluate(async id => {

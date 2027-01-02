@@ -412,6 +412,79 @@ describe('scriptWorker', () => {
       expect(positions.at(-1)![0]).toBeCloseTo(2, 1);
     });
 
+    it('isolates queued and current transforms from returned vector mutations', async () => {
+      const handler = await setupWorker();
+      const source = `function onUpdate() {
+        forge.setPosition("e1", 10, 20, 30);
+        forge.setRotation("e1", 1, 2, 3);
+        forge.setScale("e1", 2, 3, 4);
+        const value = forge.getTransform("e1");
+        value.position[0] = 90; value.rotation[1] = 90; value.scale[2] = 90;
+        const enumerated = forge.scene.getEntities().find(e => e.id === "e1");
+        enumerated.position[1] = 90;
+        forge.log(JSON.stringify(forge.getTransform("e1")));
+        forge.translate("e1", 1, 0, 0);
+      }`;
+      const state = at([5, 6, 7]);
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], {
+        entities: { e1: state }, entityInfos: { e1: { name: 'Entity', type: 'Cube' } },
+      }));
+      mockPostMessage.mockClear();
+      await handler({ data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: {}, removed: [], isKeyframe: false } } });
+      expect(pushedCommands()).toEqual([
+        expect.objectContaining({ position: [10, 20, 30] }),
+        expect.objectContaining({ rotation: [1, 2, 3] }),
+        expect.objectContaining({ scale: [2, 3, 4] }),
+        expect.objectContaining({ position: [11, 20, 30] }),
+      ]);
+      expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'log', message: '{"position":[10,20,30],"rotation":[1,2,3],"scale":[2,3,4]}',
+      }));
+    });
+
+    it('isolates retained pre-move and enumeration snapshots from the unchanged engine report', async () => {
+      const handler = await setupWorker();
+      const source = `let ticks = 0; function onUpdate() {
+        if (ticks++ === 0) {
+          const old = forge.getTransform("e1");
+          const oldPosition = forge.scene.getEntities().find(e => e.id === "e1").position;
+          forge.setPosition("e1", 10, 20, 30);
+          forge.setRotation("e1", 1, 2, 3);
+          forge.setScale("e1", 2, 3, 4);
+          old.position[0] = 99; old.rotation[1] = 99; old.scale[2] = 99; oldPosition[1] = 99;
+        } else {
+          forge.log(JSON.stringify(forge.getTransform("e1")));
+          forge.translate("e1", 1, 0, 0);
+        }
+      }`;
+      const state = at([5, 6, 7], [0.1, 0.2, 0.3]);
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], {
+        entities: { e1: state }, entityInfos: { e1: { name: 'Entity', type: 'Cube' } },
+      }));
+      const unchanged = { data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: {}, removed: [], isKeyframe: false } } };
+      await handler(unchanged);
+      mockPostMessage.mockClear();
+      await handler(unchanged);
+      expect(pushedCommands()).toEqual([expect.objectContaining({ position: [6, 6, 7] })]);
+      expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'log', message: '{"position":[5,6,7],"rotation":[0.1,0.2,0.3],"scale":[1,1,1]}',
+      }));
+    });
+
+    it('keeps missing transform and prototype-named enumeration entries safe', async () => {
+      const handler = await setupWorker();
+      const source = `function onStart() {
+        forge.log(JSON.stringify([forge.getTransform("constructor"), forge.scene.getEntities()]));
+      }`;
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], {
+        entities: {},
+        entityInfos: { constructor: { name: 'Missing', type: 'Cube' } },
+      }));
+      expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'log', message: '[null,[{"id":"constructor","name":"Missing","type":"Cube","position":[0,0,0]}]]',
+      }));
+    });
+
     it('does not add to a position that is no number', async () => {
       expect(await play('function onUpdate() { forge.setPosition("e1", NaN, 0, 0); forge.translate("e1", 1, 0, 0); }', [at([5, 0, 0])]))
         .toEqual([expect.objectContaining({ position: [6, 0, 0] })]);
