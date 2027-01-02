@@ -35,6 +35,7 @@ export default defineConfig({
         'components/**/*.{ts,tsx}',
         'lib/**/*.{ts,tsx}',
         'scripts/**/*.ts',
+        'scripts/mcp-doc-ownership.mjs',
         'proxy.ts',
       ],
       exclude: [

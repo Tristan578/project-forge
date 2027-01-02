@@ -1,0 +1,153 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { generateMcpDocs } from '../generate-mcp-docs.js';
+import { expectedCommandNames, scanCommandPages, verifyOwnedPaths } from '../mcp-doc-ownership.mjs';
+
+const cmd = (name: string, visibility: 'public' | 'internal') => ({
+  name, visibility, category: 'scene', description: 'A command',
+  parameters: { type: 'object', properties: {} },
+});
+let root: string;
+let manifest: string;
+let output: string;
+const write = (commands: object[]) => fs.writeFileSync(manifest, JSON.stringify({ version: '1', commands }));
+const files = () => fs.readdirSync(output).filter(name => name.endsWith('.mdx')).sort();
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-doc-ownership-'));
+  manifest = path.join(root, 'commands.json');
+  output = path.join(root, 'mcp');
+  fs.mkdirSync(output);
+  vi.stubEnv('INCLUDE_INTERNAL', 'false');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('generated command ownership', () => {
+  it('removes internal and retired generated pages on a successful public rebuild without removing hand-authored files', () => {
+    write([cmd('current', 'public'), cmd('internal', 'internal'), cmd('retired', 'public')]);
+    vi.stubEnv('INCLUDE_INTERNAL', 'true');
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    fs.writeFileSync(path.join(output, 'handbook.mdx'), '---\ntitle: "Hand authored"\n---\nKeep this.\n');
+    write([cmd('current', 'public'), cmd('internal', 'internal')]);
+    vi.stubEnv('INCLUDE_INTERNAL', 'false');
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    expect(files()).toEqual(['current.mdx', 'handbook.mdx']);
+    expect(fs.readFileSync(path.join(output, 'handbook.mdx'), 'utf-8')).toContain('Keep this.');
+  });
+
+  it('fails closed and leaves prior pages unchanged on invalid manifest entries', () => {
+    write([cmd('current', 'public'), cmd('retired', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const before = files().map(name => [name, fs.readFileSync(path.join(output,name),'utf-8')]);
+    write([cmd('different', 'public'), { ...cmd('invalid-name!', 'internal') }]);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(files().map(name => [name, fs.readFileSync(path.join(output,name),'utf-8')])).toEqual(before);
+  });
+
+  it('refuses a hand-authored collision without replacing the page or pruning old generated content', () => {
+    write([cmd('retired', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    fs.writeFileSync(path.join(output,'current.mdx'),'---\ntitle: "Mine"\n---\nHand-authored manual.\n');
+    const before = files().map(name => [name, fs.readFileSync(path.join(output,name),'utf-8')]);
+    write([cmd('current','public')]);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(files().map(name => [name, fs.readFileSync(path.join(output,name),'utf-8')])).toEqual(before);
+  });
+  it('recognizes exact historical markerless output, not arbitrary hand-authored command-shaped pages', () => {
+    write([cmd('public_one', 'public'), cmd('internal_one', 'internal')]);
+    vi.stubEnv('INCLUDE_INTERNAL', 'true');
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const legacy = path.join(output, 'internal_one.mdx');
+    fs.writeFileSync(legacy, fs.readFileSync(legacy, 'utf8').replace(/^generatedBy:.*\n/m, ''));
+    vi.stubEnv('INCLUDE_INTERNAL', 'false');
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    expect(files()).toEqual(['public_one.mdx']);
+    const ambiguous = path.join(output, 'manual.mdx');
+    fs.writeFileSync(ambiguous, '---\ncommandName: "manual"\ncategory: "scene"\nvisibility: "internal"\ndescription: "Manual notes"\n---\nHand-authored content.\n');
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(fs.readFileSync(ambiguous, 'utf8')).toContain('Hand-authored content.');
+  });
+
+  it('verifies generator-owned paths independently of the current directory', () => {
+    const commands = [cmd('public_one', 'public'), cmd('internal_one', 'internal')];
+    write(commands);
+    vi.stubEnv('INCLUDE_INTERNAL', 'true');
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const expected = expectedCommandNames({ commands }, false);
+    const owned = () => [...scanCommandPages(output)].filter(([, page]) => page.ownership === 'owned').map(([name]) => name);
+    expect(() => verifyOwnedPaths(expected, owned())).toThrow(/unexpected internal_one/);
+    vi.stubEnv('INCLUDE_INTERNAL', 'false');
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    expect(() => verifyOwnedPaths(expected, owned())).not.toThrow();
+    fs.unlinkSync(path.join(output, 'public_one.mdx'));
+    expect(() => verifyOwnedPaths(expected, owned())).toThrow(/missing public_one/);
+  });
+
+  it('does not prune when a write fails after another page was rendered', () => {
+    write([cmd('retired', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const old = fs.readFileSync(path.join(output,'retired.mdx'), 'utf8');
+    write([cmd('first', 'public'), cmd('second', 'public')]);
+    const nativeRename = fs.renameSync.bind(fs);
+    const rename = vi.spyOn(fs,'renameSync').mockImplementation((from, to) => {
+      if (String(to).endsWith('second.mdx')) throw new Error('injected write failure');
+      nativeRename(from, to);
+    });
+    try {
+      expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+      expect(fs.readFileSync(path.join(output,'retired.mdx'), 'utf8')).toBe(old);
+      expect(fs.readdirSync(output).some(name => name.endsWith('.tmp'))).toBe(false);
+    } finally { rename.mockRestore(); }
+  });
+
+  it('preserves symlinks and their targets instead of replacing or traversing them', () => {
+    const manual = path.join(root,'manual.mdx');
+    fs.writeFileSync(manual,'Do not touch me.');
+    fs.symlinkSync(manual,path.join(output,'public_one.mdx'));
+    write([cmd('public_one','public')]);
+    expect(generateMcpDocs(manifest,output).fatal).toBe(true);
+    expect(fs.lstatSync(path.join(output,'public_one.mdx')).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(manual,'utf8')).toBe('Do not touch me.');
+  });
+
+  it.each([
+    { commands: [cmd('duplicate', 'public'), cmd('duplicate','internal')] },
+    { commands: [{ ...cmd('bad','public'), visibility: 'private' }] },
+    { commands: [{ ...cmd('bad','public'), parameters: null }] },
+  ])('rejects invalid or duplicate command identities before pruning', ({ commands }) => {
+    write([cmd('old','public')]);
+    expect(generateMcpDocs(manifest,output).errors).toEqual([]);
+    const before = fs.readFileSync(path.join(output,'old.mdx'),'utf8');
+    write(commands);
+    expect(generateMcpDocs(manifest,output).fatal).toBe(true);
+    expect(fs.readFileSync(path.join(output,'old.mdx'),'utf8')).toBe(before);
+  });
+
+  it('reconciles an actual full manifest dirty internal-to-public rebuild using legacy pages', () => {
+    const actual = fileURLToPath(new URL('../../data/commands.json', import.meta.url));
+    const parsed = JSON.parse(fs.readFileSync(actual, 'utf8'));
+    const internal = expectedCommandNames(parsed, true), publicNames = expectedCommandNames(parsed, false);
+    expect(publicNames.length).toBeGreaterThan(0);
+    expect(internal.length).toBeGreaterThan(publicNames.length);
+    const owned = () => [...scanCommandPages(output)].filter(([, page]) => page.ownership === 'owned').map(([name]) => name);
+    vi.stubEnv('INCLUDE_INTERNAL', 'true');
+    expect(generateMcpDocs(actual, output)).toMatchObject({ generatedCount: internal.length, errors: [] });
+    for (const name of internal) {
+      const file = path.join(output, `${name}.mdx`);
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^generatedBy:.*\n/m, ''));
+    }
+    expect(() => verifyOwnedPaths(internal, owned())).not.toThrow();
+    expect(() => verifyOwnedPaths(publicNames, owned())).toThrow(/unexpected/);
+    fs.writeFileSync(path.join(output, 'handbook.mdx'), '---\ntitle: Handbook\n---\nKeep it.\n');
+    vi.stubEnv('INCLUDE_INTERNAL', 'false');
+    expect(generateMcpDocs(actual, output)).toMatchObject({ generatedCount: publicNames.length, errors: [] });
+    expect(() => verifyOwnedPaths(publicNames, owned())).not.toThrow();
+    expect(fs.readFileSync(path.join(output, 'handbook.mdx'), 'utf8')).toContain('Keep it.');
+  });
+
+});

@@ -167,8 +167,8 @@ describe('generateMcpDocs', () => {
     expect(result.errors[0]).toMatch(/missing \.commands/i);
   });
 
-  // Partial-generation errors are deliberately tolerated — only a manifest-level
-  // failure is fatal, so a single bad command must never fail the whole deploy.
+  // A valid complete manifest remains nonfatal. Invalid or partial generation
+  // fails closed; it cannot establish a trustworthy public collection.
   it('does not mark a readable manifest fatal', () => {
     fs.writeFileSync(manifestPath, makeManifest([publicCommand]));
     expect(generateMcpDocs(manifestPath, outputDir).fatal).toBeFalsy();
