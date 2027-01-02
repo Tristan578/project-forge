@@ -271,6 +271,8 @@ function readOutcome(page: import('@playwright/test').Page) {
   });
 }
 
+// No substitution is declared (#10189): the design document and the token reservation that
+// `stubPipelineRoutes` answers are the input. This claims the way from there through the engine.
 test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
   // Declared for the whole describe rather than per test so that the cold WASM
   // boot inside `beforeEach` is explicitly covered by the same budget: Playwright

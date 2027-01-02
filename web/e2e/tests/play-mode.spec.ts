@@ -201,7 +201,9 @@ test.describe('Play Mode UI @ui @dev', () => {
     await expect(stopBtn).toBeDisabled();
   });
 
-  test('store mode change to play disables play button and enables pause/stop', async ({ page }) => {
+  test('store mode change to play disables play button and enables pause/stop [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page }) => {
     await page.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__EDITOR_STORE?.setState({ engineMode: 'play' });
@@ -212,7 +214,9 @@ test.describe('Play Mode UI @ui @dev', () => {
     await expect(page.locator('button[aria-label="Stop"]')).toBeEnabled();
   });
 
-  test('store mode change to paused shows resume button', async ({ page }) => {
+  test('store mode change to paused shows resume button [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page }) => {
     await page.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__EDITOR_STORE?.setState({ engineMode: 'paused' });
@@ -223,7 +227,9 @@ test.describe('Play Mode UI @ui @dev', () => {
     await expect(resumeBtn).toBeEnabled();
   });
 
-  test('rapid mode toggling does not leave UI in inconsistent state', async ({ page }) => {
+  test('rapid mode toggling does not leave UI in inconsistent state [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page }) => {
     // Rapidly toggle between modes
     const modes = ['play', 'paused', 'edit', 'play', 'edit'] as const;
     for (const mode of modes) {
@@ -242,7 +248,9 @@ test.describe('Play Mode UI @ui @dev', () => {
     await expect(page.locator('button[aria-label="Stop"]')).toBeDisabled();
   });
 
-  test('mode indicator text updates correctly for each state', async ({ page }) => {
+  test('mode indicator text updates correctly for each state [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page }) => {
     // Play mode
     await page.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

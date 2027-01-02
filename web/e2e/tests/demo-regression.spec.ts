@@ -40,7 +40,9 @@ test.describe('Demo Regression Walkthrough @ui @dev', () => {
     await expect(sceneTab).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
   });
 
-  test('play controls are visible and respond to mode changes', async ({ page }) => {
+  test('play controls are visible and respond to mode changes [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page }) => {
     // Play button should be visible and enabled in edit mode
     const playBtn = page.locator('button[aria-label="Play"]');
     await expect(playBtn).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
@@ -140,7 +142,9 @@ test.describe('Demo Regression Walkthrough @ui @dev', () => {
     expect(hasSceneGraph).toBe(true);
   });
 
-  test('play → pause → resume → stop lifecycle UI works', async ({ page }) => {
+  test('play → pause → resume → stop lifecycle UI works [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page }) => {
     // Verify initial state
     const playBtn = page.locator('button[aria-label="Play"]');
     await expect(playBtn).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
@@ -218,7 +222,9 @@ test.describe('Demo Regression Walkthrough @ui @dev', () => {
     expect(selectionState!.selectedCount).toBe(0);
   });
 
-  test('store-driven entity selection shows entity in scene hierarchy', async ({ page }) => {
+  test('store-driven entity selection shows entity in scene hierarchy [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page }) => {
     // Inject a mock entity into the scene graph and select it
     await page.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -285,7 +291,9 @@ test.describe('Demo Regression Walkthrough @ui @dev', () => {
     expect(box!.height).toBeGreaterThan(100);
   });
 
-  test('multiple mode transitions do not corrupt store state', async ({ page }) => {
+  test('multiple mode transitions do not corrupt store state [substituted: WASM engine]', {
+    annotation: { type: 'substitution', description: 'WASM engine' },
+  }, async ({ page }) => {
     // Rapidly cycle through modes
     for (let i = 0; i < 3; i++) {
       await page.evaluate(() => {

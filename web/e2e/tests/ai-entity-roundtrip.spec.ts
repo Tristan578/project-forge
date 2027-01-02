@@ -30,7 +30,12 @@ import { injectStore, readStore } from '../helpers/store-injection';
 // Group 1: Store-Driven AI Command Pipeline (@ui, no WASM required)
 // ---------------------------------------------------------------------------
 
-test.describe('AI → Entity Round-trip: Store Pipeline @ui @dev', () => {
+test.describe('AI → Entity Round-trip: Store Pipeline [substituted: AI generation] [substituted: WASM engine] @ui @dev', {
+  annotation: [
+    { type: 'substitution', description: 'AI generation' },
+    { type: 'substitution', description: 'WASM engine' },
+  ],
+}, () => {
   test.beforeEach(async ({ editor }) => {
     await editor.loadPage();
   });

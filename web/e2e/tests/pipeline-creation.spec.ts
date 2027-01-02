@@ -38,7 +38,9 @@ test.describe('Pipeline Game Creation Flow @ui @dev', () => {
   // -------------------------------------------------------------------------
   // 2. Injecting decomposing status shows pipeline activity
   // -------------------------------------------------------------------------
-  test('setting decomposing status transitions the orchestrator', async ({ page, editor }) => {
+  test('setting decomposing status transitions the orchestrator [substituted: game-creation pipeline]', {
+    annotation: { type: 'substitution', description: 'game-creation pipeline' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore(E2E_TIMEOUT_LOAD_MS);
 
     await injectStore(page, '__EDITOR_STORE', `
@@ -63,7 +65,9 @@ test.describe('Pipeline Game Creation Flow @ui @dev', () => {
   // -------------------------------------------------------------------------
   // 3. Injecting a plan transitions to awaiting_approval with step data
   // -------------------------------------------------------------------------
-  test('setPlan populates plan and step statuses', async ({ page, editor }) => {
+  test('setPlan populates plan and step statuses [substituted: game-creation pipeline]', {
+    annotation: { type: 'substitution', description: 'game-creation pipeline' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore(E2E_TIMEOUT_LOAD_MS);
 
     const injected = await injectStore(page, '__EDITOR_STORE', `
@@ -127,7 +131,9 @@ test.describe('Pipeline Game Creation Flow @ui @dev', () => {
   // -------------------------------------------------------------------------
   // 4. Step status updates work correctly
   // -------------------------------------------------------------------------
-  test('updateStepStatus changes individual step status', async ({ page, editor }) => {
+  test('updateStepStatus changes individual step status [substituted: game-creation pipeline]', {
+    annotation: { type: 'substitution', description: 'game-creation pipeline' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore(E2E_TIMEOUT_LOAD_MS);
 
     // First set up a plan
@@ -174,7 +180,9 @@ test.describe('Pipeline Game Creation Flow @ui @dev', () => {
   // -------------------------------------------------------------------------
   // 5. Cancel pipeline works
   // -------------------------------------------------------------------------
-  test('cancelPipeline sets status to cancelled', async ({ page, editor }) => {
+  test('cancelPipeline sets status to cancelled [substituted: game-creation pipeline]', {
+    annotation: { type: 'substitution', description: 'game-creation pipeline' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore(E2E_TIMEOUT_LOAD_MS);
 
     await injectStore(page, '__EDITOR_STORE', `
@@ -206,7 +214,9 @@ test.describe('Pipeline Game Creation Flow @ui @dev', () => {
   // -------------------------------------------------------------------------
   // 6. Reset orchestrator returns to idle
   // -------------------------------------------------------------------------
-  test('resetOrchestrator returns to idle state', async ({ page, editor }) => {
+  test('resetOrchestrator returns to idle state [substituted: game-creation pipeline]', {
+    annotation: { type: 'substitution', description: 'game-creation pipeline' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore(E2E_TIMEOUT_LOAD_MS);
 
     // Set a non-idle state first
@@ -246,7 +256,9 @@ test.describe('Pipeline Game Creation Flow @ui @dev', () => {
   // -------------------------------------------------------------------------
   // 7. Gate resolution flow
   // -------------------------------------------------------------------------
-  test('resolveGate with approved clears pending gate', async ({ page, editor }) => {
+  test('resolveGate with approved clears pending gate [substituted: game-creation pipeline]', {
+    annotation: { type: 'substitution', description: 'game-creation pipeline' },
+  }, async ({ page, editor }) => {
     await editor.waitForEditorStore(E2E_TIMEOUT_LOAD_MS);
 
     // Set a pending gate
@@ -337,7 +349,10 @@ const JOURNEY_PROGRESS_TIMEOUT_MS = 45_000;
  */
 const MAX_GATE_WAITS = 5;
 
-test.describe('Pipeline Game Creation Journey @journey', () => {
+// The design document comes from a file. The token reservation is answered too, which no title here names.
+test.describe('Pipeline Game Creation Journey [substituted: AI generation] @journey', {
+  annotation: { type: 'substitution', description: 'AI generation' },
+}, () => {
   /** Every `action` posted to /api/game/pipeline, in order. Reset per test. */
   let pipelineActions: string[] = [];
 
