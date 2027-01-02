@@ -23,8 +23,8 @@ Gives an entity player-controlled movement with physics-based walking and jumpin
 | Property | Description |
 |---|---|
 | Speed | Movement speed (units/sec), range 0-20 |
-| Jump Height | Peak height of a jump, range 0-20 |
-| Gravity Scale | Multiplier on gravity, range 0-5 |
+| Jump Height | Height of a jump in metres. The slider ends at the height of a jump that takes 1.5 seconds |
+| Gravity Scale | Multiplier on gravity, range 0-5. 3D only: a 2D character uses Gravity under 2D Physics |
 | Double Jump | Allow a second jump while airborne |
 
 ### Health
