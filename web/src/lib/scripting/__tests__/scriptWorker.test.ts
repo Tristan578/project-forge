@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { RUNNER_TEMPLATE } from '@/data/templates/runner';
 // We don't import scriptWorker directly because it's a web worker file that executes immediately on import.
 // Instead, we test the sandboxing logic by simulating the worker environment with dynamic imports.
 
@@ -380,6 +381,35 @@ describe('scriptWorker', () => {
         await handler({ data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: {}, removed: [], isKeyframe: false } } });
       }
       expect(pushedCommands().map(({ position }) => position)).toEqual([[1, 0, 0], [1, 0, 0]]);
+    });
+
+    it('moves the shipped Runner through distinct intermediate positions at 100ms ticks', async () => {
+      const handler = await setupWorker();
+      let position = [0, 1, 0];
+      await handler(initMsg([{ entityId: 'player', enabled: true, source: RUNNER_TEMPLATE.scripts.player.source }], {
+        entities: { player: at(position) },
+      }));
+      const positions: number[][] = [];
+      for (let i = 0; i < 8; i += 1) {
+        mockPostMessage.mockClear();
+        await handler({ data: { type: 'tick', dt: 0.1,
+          entitiesDelta: { changed: { player: at(position) }, removed: [], isKeyframe: false },
+          inputState: { pressed: { move_right: i === 0 }, justPressed: { move_right: i === 0 }, justReleased: {}, axes: {} },
+        } });
+        const moves = pushedCommands().filter(c => c.cmd === 'update_transform' && c.entityId === 'player');
+        expect(moves).toHaveLength(1);
+        position = moves[0]!.position as number[];
+        positions.push(position);
+      }
+      expect(positions[0]![0]).toBeGreaterThan(0.05);
+      expect(positions[0]![0]).toBeLessThan(1.94);
+      expect(positions[1]![0]).toBeGreaterThan(positions[0]![0]! + 0.01);
+      expect(positions[1]![0]).toBeLessThan(1.94);
+      positions.forEach((p, i) => {
+        expect(p[0]).toBeLessThanOrEqual(2);
+        expect(p[2]).toBeCloseTo(-0.8 * (i + 1));
+      });
+      expect(positions.at(-1)![0]).toBeCloseTo(2, 1);
     });
 
     it('does not add to a position that is no number', async () => {

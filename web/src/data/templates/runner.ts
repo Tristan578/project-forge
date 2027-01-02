@@ -499,11 +499,11 @@ function onUpdate(dt) {
     targetX = LANES[currentLane];
   }
 
-  // Forward, and smoothly over to the lane. Never further than the lane, however long
-  // the frame took.
+  // Forward, and smoothly approach the lane even at a slow frame rate.
+  // Exponential interpolation cannot overshoot or snap at a 100 ms tick.
   const pos = forge.getTransform(entityId)?.position;
   const away = pos ? targetX - pos[0] : 0;
-  const sideways = Math.abs(away) > 0.05 ? away * Math.min(1, LANE_SPEED * dt) : 0;
+  const sideways = Math.abs(away) > 0.05 ? away * -Math.expm1(-LANE_SPEED * Math.max(0, dt)) : 0;
   forge.translate(entityId, sideways, 0, -FORWARD_SPEED * dt);
 
   // Jump
