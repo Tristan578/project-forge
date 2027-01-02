@@ -8,6 +8,7 @@ import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUt
 import { LodInspector } from '../LodInspector';
 import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
 import { usePerformanceStore } from '@/stores/performanceStore';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -146,6 +147,34 @@ describe('LodInspector', () => {
     render(<LodInspector />);
     fireEvent.click(screen.getByText('Generate LOD Meshes'));
     expect(screen.getByText(/LOD meshes generated/)).toBeInTheDocument();
+  });
+
+  it('shows and sends the settings of the selected object, not those of the one before', async () => {
+    const saved: Record<string, unknown> = {
+      'entity-1': { lod_distances: [30, 80, 160], auto_generate: true, lod_ratios: [0.8, 0.4, 0.2], current_lod: 0 },
+      'entity-2': null,
+    };
+    mockDispatch.mockImplementation((command: string, payload: { entityId: string }) => {
+      if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { ...payload, found: true, lod: saved[payload.entityId] });
+      return { success: true };
+    });
+    const nodes = { 'entity-1': meshEntity, 'entity-2': { ...meshEntity, entityId: 'entity-2' } };
+    setupStore({ sceneGraph: { nodes, rootIds: Object.keys(nodes) } });
+    const { rerender } = render(<LodInspector />);
+
+    expect(await screen.findByText('30m')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox')).toBeChecked();
+    fireEvent.click(screen.getByText('Generate LOD Meshes'));
+    expect(mockDispatch).toHaveBeenCalledWith('set_lod', {
+      entityId: 'entity-1', lodDistances: [30, 80, 160], autoGenerate: true, lodRatios: [0.8, 0.4, 0.2],
+    });
+
+    setupStore({ selectedIds: new Set(['entity-2']), sceneGraph: { nodes, rootIds: Object.keys(nodes) } });
+    rerender(<LodInspector />);
+    expect(await screen.findByText('20m')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.queryByText(/LOD meshes generated/)).toBeNull();
+    mockDispatch.mockReset();
   });
 
   it('dispatches set_simplification_backend when algorithm changed', () => {

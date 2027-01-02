@@ -13,6 +13,7 @@ use super::animation::{AnimationRegistry, graph_state, playback_state};
 use super::animation_clip::AnimationClipData;
 use super::entity_id::{EntityId, EntityName};
 use super::lighting::LightData;
+use super::lod::LodData;
 use super::material::MaterialData;
 use super::particles::{ParticleData, ParticleEnabled};
 use super::physics::{JointData, PhysicsData, PhysicsEnabled};
@@ -60,6 +61,7 @@ pub fn object_state(world: &mut World, entity_id: &str) -> Value {
         "animation": animation,
         "animationGraph": animation_graph,
         "animationClip": part::<AnimationClipData>(world, entity),
+        "lod": part::<LodData>(world, entity),
     })
 }
 
@@ -106,6 +108,14 @@ mod tests {
         }
         assert_eq!(state["physicsEnabled"], false);
         assert_eq!(state["particleEnabled"], false);
+    }
+
+    #[test]
+    fn gives_the_detail_levels_that_the_creator_has_set() {
+        let mut world = world();
+        world.spawn((EntityId("c".into()), LodData { lod_distances: [8.0, 16.0, 32.0], ..Default::default() }));
+        assert_eq!(object_state(&mut world, "c")["lod"]["lod_distances"], json!([8.0, 16.0, 32.0]));
+        assert!(object_state(&mut world, "b")["lod"].is_null());
     }
 
     #[test]

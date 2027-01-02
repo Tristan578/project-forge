@@ -19,23 +19,14 @@ use crate::bridge::events;
 /// Number of frames between expensive metrics collection passes.
 const METRICS_COLLECTION_INTERVAL: u32 = 10;
 
-/// System that processes pending LOD commands including mesh generation.
+/// Stores the settings of `set_lod`. Chained before `apply_lod_commands`, which makes the
+/// meshes from them: an object's first settings are inserted, and only a later system sees that.
 #[cfg(not(feature = "runtime"))]
-pub fn apply_lod_commands(
+pub fn apply_lod_settings(
     mut commands: Commands,
     mut pending: ResMut<PendingCommands>,
-    mut backend: ResMut<SimplificationBackend>,
     mut query: Query<(Entity, &EntityId, Option<&mut LodData>)>,
-    mesh_query: Query<&Mesh3d>,
-    mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    // Process set_simplification_backend requests
-    for request in pending.set_simplification_backend_requests.drain(..) {
-        backend.set_by_name(&request.backend_name);
-        tracing::info!("Simplification backend set to '{}'", backend.backend_name);
-    }
-
-    // Process set_lod requests
     for request in pending.set_lod_requests.drain(..) {
         if let Some((entity, _eid, lod_data)) = query.iter_mut().find(|(_e, eid, _)| eid.0 == request.entity_id) {
             if let Some(mut lod) = lod_data {
@@ -51,6 +42,23 @@ pub fn apply_lod_commands(
                 });
             }
         }
+    }
+}
+
+/// System that processes the other pending LOD commands, including mesh generation.
+#[cfg(not(feature = "runtime"))]
+pub fn apply_lod_commands(
+    mut commands: Commands,
+    mut pending: ResMut<PendingCommands>,
+    mut backend: ResMut<SimplificationBackend>,
+    mut query: Query<(Entity, &EntityId, Option<&mut LodData>)>,
+    mesh_query: Query<&Mesh3d>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    // Process set_simplification_backend requests
+    for request in pending.set_simplification_backend_requests.drain(..) {
+        backend.set_by_name(&request.backend_name);
+        tracing::info!("Simplification backend set to '{}'", backend.backend_name);
     }
 
     // Collect generate_lods requests first to avoid borrow conflicts

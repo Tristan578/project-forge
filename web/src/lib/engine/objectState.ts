@@ -20,6 +20,13 @@ import type {
 } from '@/stores/slices/types';
 import { askEngine } from './engineAnswers';
 
+/** `core/lod.rs`. The names are those of the scene file. */
+export interface LodSettings {
+  lod_distances: [number, number, number];
+  auto_generate: boolean;
+  lod_ratios: [number, number, number];
+}
+
 /** `core/object_state.rs`. A component that the object does not have is null. */
 export interface ObjectState {
   entityId: string;
@@ -38,6 +45,7 @@ export interface ObjectState {
   shader: ShaderEffectData | null;
   animation: AnimationPlaybackState | null;
   animationClip: AnimationClipData | null;
+  lod: LodSettings | null;
   /** Weight and speed of every clip in the blend; null without an animation. */
   animationGraph: { nodes: Array<{ clipName: string; nodeIndex: number; weight: number; speed: number; isActive: boolean }> } | null;
 }

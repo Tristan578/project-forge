@@ -1159,6 +1159,16 @@ fn physics_is_switched_on_before_it_is_changed() {
     ));
 }
 
+/// The Inspector sends `set_lod` and `generate_lods` in one frame. Without the order, the
+/// second does not see an object's first settings, and writes its defaults over them.
+#[test]
+fn detail_levels_are_made_from_the_settings_of_the_same_frame() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains("(performance::apply_lod_settings,performance::apply_lod_commands).chain()"));
+    assert!(bridge_system_body("performance.rs", "apply_lod_settings").contains("set_lod_requests"));
+    assert!(!bridge_system_body("performance.rs", "apply_lod_commands").contains("set_lod_requests"));
+}
+
 /// Without it, the steps of a running game stay in the history after Stop (#10608).
 #[test]
 fn the_history_follows_the_engine_mode() {
