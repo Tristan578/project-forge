@@ -41,36 +41,139 @@ test.describe('Auth journey @auth', () => {
     await expect(page.locator('input[name="identifier"]')).toBeVisible({ timeout: E2E_TIMEOUT_AUTH_MS });
   });
 
-  test('seeded test user signs in and reaches the signed-in dashboard', async ({ page, context }) => {
-    const email = process.env.E2E_CLERK_TEST_EMAIL ?? '';
-    const password = process.env.E2E_CLERK_TEST_PASSWORD ?? '';
-    test.skip(!email || !password, 'E2E_CLERK_TEST_EMAIL / E2E_CLERK_TEST_PASSWORD are not configured');
+  test.describe('seeded dashboard with synthetic projects', () => {
+    // Only this synthetic project fixture bypasses service workers.
+    test.use({ serviceWorkers: 'block' });
 
-    // Reproduce the race where Clerk shows the code field before preparation
-    // finishes. This is deliberate network latency, not a wait for UI readiness.
-    await context.route((url) => url.pathname.endsWith('/prepare_second_factor'), async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 750));
-      await route.fallback();
+    test('seeded test user signs in and reaches the signed-in dashboard', async ({ page, context }) => {
+      const email = process.env.E2E_CLERK_TEST_EMAIL ?? '';
+      const password = process.env.E2E_CLERK_TEST_PASSWORD ?? '';
+      test.skip(!email || !password, 'E2E_CLERK_TEST_EMAIL / E2E_CLERK_TEST_PASSWORD are not configured');
+
+      // Reproduce the race where Clerk shows the code field before preparation
+      // finishes. This is deliberate network latency, not a wait for UI readiness.
+      await context.route((url) => url.pathname.endsWith('/prepare_second_factor'), async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 750));
+        await route.fallback();
+      });
+
+      const projects = Array.from({ length: 32 }, (_, i) => ({
+        id: `keyboard-probe-${i}`, name: `Keyboard Probe ${i}`, thumbnail: null,
+        entityCount: 1, updatedAt: '2027-01-01T00:00:00Z',
+      }));
+      let mutations = 0;
+      await context.route(url => url.origin === 'http://localhost:3000' &&
+        (url.pathname === '/api/projects' || url.pathname.startsWith('/api/projects/')), async route => {
+        if (route.request().method() === 'GET' && new URL(route.request().url()).pathname === '/api/projects') {
+          await route.fulfill({ json: projects });
+        } else {
+          mutations += 1;
+          await route.abort();
+        }
+      });
+
+      const { verificationCodeRequested } = await signInThroughForm(page, { email, password });
+      test.info().annotations.push({
+        type: 'clerk-verification-code',
+        description: verificationCodeRequested ? 'requested (Device Trust) and entered' : 'not requested',
+      });
+
+      // <SignIn fallbackRedirectUrl="/"> sends the browser to /, and the proxy
+      // redirects a signed-in visitor on / to /dashboard — so landing here means
+      // the SERVER verified the new session, including its azp claim.
+      await expect(page).toHaveURL(/\/dashboard(\?.*)?$/, { timeout: E2E_TIMEOUT_AUTH_MS });
+      // DashboardPage redirects to /sign-in unless safeAuth() returns a userId,
+      // so its heading only renders for a signed-in request.
+      await expect(page.getByRole('heading', { name: 'My Projects' })).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
+
+      // Focus the preceding synthetic card without scrolling, then use a real
+      // Tab to reach this project's trigger near the bottom edge of the list.
+      // All actions must remain reachable without jumping to the last card.
+      const main = page.getByRole('main');
+      const trigger = main.getByRole('button', { name: 'Project actions for Keyboard Probe 12' });
+      const previous = main.getByRole('button', { name: 'Project actions for Keyboard Probe 11' });
+      await expect(trigger).toBeAttached({ timeout: E2E_TIMEOUT_LOAD_MS });
+      await trigger.evaluate(el => {
+        const region = el.closest('main')!;
+        region.scrollTop += el.getBoundingClientRect().bottom - (region.getBoundingClientRect().bottom - 28);
+      });
+      await previous.evaluate(el => el.focus({ preventScroll: true }));
+      await page.keyboard.press('Tab');
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveCSS('opacity', '1');
+      expect(await trigger.evaluate(el => el.matches(':focus-visible'))).toBe(true);
+      const scrollTop = () => main.evaluate(el => el.scrollTop);
+      const before = await scrollTop();
+      expect(before).toBeGreaterThan(0);
+      expect(await main.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(200);
+      const viewport = await main.boundingBox();
+      const anchor = await trigger.boundingBox();
+      if (!viewport || !anchor) throw new Error('Expected mounted dashboard and project trigger');
+      expect(viewport.y + viewport.height - anchor.y - anchor.height).toBeGreaterThan(10);
+      expect(viewport.y + viewport.height - anchor.y - anchor.height).toBeLessThan(50);
+      const group = page.getByRole('group', { name: 'Actions for Keyboard Probe 12' });
+      const open = group.getByRole('button', { name: 'Open' });
+      const rename = group.getByRole('button', { name: 'Rename' });
+      const remove = group.getByRole('button', { name: 'Delete' });
+      const openActions = async () => {
+        await page.keyboard.press('Enter');
+        await expect(open).toBeFocused();
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      };
+      const closed = async () => {
+        await expect(group).not.toBeVisible();
+        await expect(trigger).toBeFocused();
+        expect(await scrollTop()).toBe(before);
+      };
+      await openActions();
+      for (const action of [open, rename, remove]) {
+        const box = await action.boundingBox();
+        if (!box) throw new Error('Expected visible project action');
+        expect(box.y).toBeGreaterThanOrEqual(viewport.y);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.y + viewport.height);
+        expect(await action.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        })).toBe(true);
+      }
+      await page.keyboard.press('Shift+Tab');
+      await closed();
+      await openActions();
+      await page.keyboard.press('Tab'); await expect(rename).toBeFocused();
+      await page.keyboard.press('Tab'); await expect(remove).toBeFocused();
+      await page.keyboard.press('Shift+Tab'); await expect(rename).toBeFocused();
+      await page.keyboard.press('Shift+Tab'); await expect(open).toBeFocused();
+      await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab'); await closed();
+      await openActions();
+      await page.keyboard.press('Escape'); await closed();
+      const confirmation = page.getByRole('dialog', { name: 'Delete this project?' });
+      const cancel = confirmation.getByRole('button', { name: 'Cancel' });
+      const deleteButton = confirmation.getByRole('button', { name: 'Delete' });
+      const openConfirmation = async () => {
+        await openActions();
+        await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+        await expect(remove).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(confirmation).toBeVisible();
+        await expect(cancel).toBeFocused();
+        expect(await scrollTop()).toBe(before);
+      };
+      await openConfirmation();
+      await page.keyboard.press('Shift+Tab'); await expect(deleteButton).toBeFocused();
+      await page.keyboard.press('Tab'); await expect(cancel).toBeFocused();
+      await page.keyboard.press('Escape'); await expect(confirmation).not.toBeVisible();
+      await closed();
+      await openConfirmation();
+      await page.keyboard.press('Enter'); await expect(confirmation).not.toBeVisible();
+      await closed();
+      expect(mutations).toBe(0);
+
+      // And the client agrees: the pricing header swaps Sign In for Dashboard
+      // once Clerk reports a session.
+      await page.goto('/pricing');
+      await expect(page.getByRole('button', { name: 'Dashboard' })).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
+      await expect(page.getByRole('button', { name: /sign in/i })).toHaveCount(0);
     });
-
-    const { verificationCodeRequested } = await signInThroughForm(page, { email, password });
-    test.info().annotations.push({
-      type: 'clerk-verification-code',
-      description: verificationCodeRequested ? 'requested (Device Trust) and entered' : 'not requested',
-    });
-
-    // <SignIn fallbackRedirectUrl="/"> sends the browser to /, and the proxy
-    // redirects a signed-in visitor on / to /dashboard — so landing here means
-    // the SERVER verified the new session, including its azp claim.
-    await expect(page).toHaveURL(/\/dashboard(\?.*)?$/, { timeout: E2E_TIMEOUT_AUTH_MS });
-    // DashboardPage redirects to /sign-in unless safeAuth() returns a userId,
-    // so its heading only renders for a signed-in request.
-    await expect(page.getByRole('heading', { name: 'My Projects' })).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
-
-    // And the client agrees: the pricing header swaps Sign In for Dashboard
-    // once Clerk reports a session.
-    await page.goto('/pricing');
-    await expect(page.getByRole('button', { name: 'Dashboard' })).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
-    await expect(page.getByRole('button', { name: /sign in/i })).toHaveCount(0);
   });
 });
