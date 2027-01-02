@@ -415,7 +415,7 @@ describe('scriptLibraryHandlers', () => {
         graph: { nodes: [], edges: [] },
       });
       expect(result.success).toBe(true);
-      expect(store.setScript).toHaveBeenCalledWith('ent-1', 'compiled code', true);
+      expect(store.setScript).toHaveBeenCalledWith('ent-1', expect.stringMatching(/^compiled code\n/), true);
     });
 
     it('returns errors on compile failure', async () => {

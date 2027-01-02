@@ -71,7 +71,6 @@ const EXPECTED_REFUSAL = new RegExp([
   'Unknown (palette|device profile)', '[Uu]nsupported (source )?locale', 'not valid JSON', 'malformed', 'Failed to import', // 'text' is no such value
   'runtime-only', 'exactly one of trace', 'neither PNG nor JPEG', 'prefab data is invalid', 'file could not be read', 'failed validation', 'could not be captured', 'restore failed', 'waiting for the engine',
 ].join('|'));
-const FAILS_ANYWAY: Record<string, string> = { set_visual_script: 'crashes on a graph without nodes; #10678' };
 
 const component = { type: NAME, [NAME]: NUMBER, name: NAME, source: NAME, enabled: true };
 const animation = { availableClips: [{ name: NAME, durationSecs: NUMBER }], activeClipName: NAME, isPlaying: true };
@@ -139,7 +138,7 @@ describe('every tool accepts a call that follows the manifest, and keeps to its 
       const answer = await executeToolCall(name, args, useEditorStore.getState());
       expect(answer.error ?? '').not.toContain('Invalid arguments');
       // A partial result says in `result` what was not done.
-      if (!answer.success && !answer.result && !FAILS_ANYWAY[name]) expect(answer.error).toMatch(EXPECTED_REFUSAL);
+      if (!answer.success && !answer.result) expect(answer.error).toMatch(EXPECTED_REFUSAL);
       if (!namesObject(tool)) continue;
       for (const text of [JSON.stringify(sent), JSON.stringify(answer)]) {
         expect(text).not.toContain(NAME);
