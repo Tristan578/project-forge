@@ -738,19 +738,6 @@ export function planFileSet(
   };
 }
 
-/** Replace the set with a file's, because the file is the project itself. Call it once the scene has been accepted. */
-export function takeFileSet(json: string): void {
-  let scene: unknown = null;
-  try {
-    scene = JSON.parse(json);
-  } catch {
-    // No set.
-  }
-  const { value, show } = holdSceneMessages(() => readSet(scene));
-  applySet(value, false);
-  show();
-}
-
 /**
  * What restoring a checkpoint does to the project's set.
  * @returns The plan, and the project to restore.

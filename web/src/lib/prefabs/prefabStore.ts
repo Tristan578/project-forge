@@ -753,7 +753,7 @@ function prepareImportedDefinitions(definitions: unknown[]): Prefab[] | null {
   // everything reachable from them. Sweeping the WHOLE proposed library instead
   // meant one pre-existing corrupt local prefab — an older build's leftover, a
   // cross-tab write, hand-edited localStorage — rejected EVERY merge; and since
-  // `restorePrefabInstances` fails hard on a rejected merge, that reads to the
+  // `installScenePrefabs` fails hard on a rejected merge, that reads to the
   // user as "no scene carrying embedded prefabs opens at all", with the save
   // gate down too. A dangling edge the merge neither adds nor relies on was
   // already in the library and is not this merge's to refuse. One the merge

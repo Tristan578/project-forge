@@ -15,8 +15,6 @@ import {
   setStartScene as setStartSceneIn,
   switchScene as switchSceneIn,
   saveCurrentSceneData,
-  readPrefabInstances,
-  readPrefabDefinitions,
   writePrefabInstances,
   writePrefabDefinitions,
   createCheckpoint as createCheckpointIn,
@@ -42,28 +40,21 @@ import { clearSceneLoadRefusal, describeSceneLoadRefusal, showSceneLoadRefusal, 
 import { applyCheckpointScene, captureCheckpointScene } from '@/lib/scenes/checkpointRecovery';
 import {
   loadPrefabInstances,
-  savePrefabInstancesToStorage,
-  mergeImportedPrefabDefinitions,
   collectTransitivePrefabDefinitions,
-  loadPrefabs,
-  getBuiltInPrefabs,
-  savePrefabsToStorage,
   stagePrefabInstancesForExport,
   discardStagedPrefabInstancesForExport,
-  type Prefab,
 } from '@/lib/prefabs/prefabStore';
-import type { PrefabInstance } from '@/lib/prefabs/prefabInstance';
 import { stageSceneAudio, clearStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
+import { stageEditorData, type StagedEditorData } from '@/lib/scenes/editorData';
 import {
-  clearStagedSceneCompletionMode,
-  readCompletionModeFromSceneJson,
+  readCompletionModeFromSceneData,
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
 import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
-  adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, takeFileSet, UNCHANGED,
+  adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, UNCHANGED,
   withOffersOf,
   type SetChoice, type SetOutcome,
 } from '@/lib/scenes/projectSet';
@@ -78,7 +69,6 @@ import {
   buildTemplateSceneFile,
   buildTemplateGameComponents,
 } from '@/lib/templates/templateSceneFile';
-import { useMusicArrangementStore, readArrangementFromSceneData } from '@/lib/music/arrangementStore';
 
 /** Project scenes reduced to the shape the store mirrors for the Scene Browser. */
 function toSceneList(project: ProjectScenes) {
@@ -284,8 +274,7 @@ export interface SceneSlice {
    *
    * A registry write that fails BEFORE the dispatch is a refusal, not a
    * throw: nothing was asked of the engine, the scene on screen is unchanged,
-   * and this returns `false` (same contract as {@link loadScene}'s
-   * `restorePrefabInstances`). It used to escape as a plain error that every
+   * and this returns `false` (same contract as {@link loadScene}). It used to escape as a plain error that every
    * caller's `catch` then reported as an engine failure with a lockout that
    * did not exist (#10202 review). Every `false` records WHY in
    * {@link newSceneRefusal}, so a caller can name the real cause instead of
@@ -830,38 +819,30 @@ function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
   set((state) => ({ ...readPlayDataFromSceneData(scene), openedSceneCount: state.openedSceneCount + 1 }));
 }
 
+const parseScene = (json: string): unknown => {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+};
+
 /**
- * Restore the music arrangement carried by a just-loaded scene, or clear it when the
- * scene has none. Without this, `loadScene`/`newScene` left whatever was in that store
- * from the PREVIOUS scene, which then rode along into the new scene's next cloud save
- * (#10058). The game UI and dialogue belong to the project: see `projectSet.ts`.
- * The scripts, components and other per-entity data that Play reads come along (#10563).
+ * Take over the data of a just-loaded scene: what the editor keeps itself (`editorData.ts`),
+ * so that nothing of the PREVIOUS scene rides along into the next save (#10058), and the
+ * scripts, components and other per-entity data that Play reads (#10563).
  *
  * Call it only once the engine has accepted the scene. After a refusal the last scene is
  * still open, so its data stays. If the engine throws, this does not run either: the store
  * keeps the last scene's data although the engine may hold part of the new one, and saving
  * is locked until a reload, so the mix is never written.
- * @param json Untrusted (AI/chat input, a local file pick, an auto-save entry), so
- * a parse failure clears rather than throws.
+ * @param scene What the engine opens, parsed and untrusted.
  * @param set Writes the per-entity data, which lives in this store.
- * @param keepUserEdits Leave the arrangement alone. The per-entity data
- * is replaced even so: it mirrors the engine, which has just replaced its own copy.
  */
-function syncEditorDataFromLoadedScene(
-  json: string,
-  set: OpenedSceneSetter,
-  keepUserEdits = false,
-): void {
+function takeOverScene(scene: unknown, staged: StagedEditorData, set: OpenedSceneSetter): void {
   sceneAccepted();
-  let scene: unknown = null;
-  try {
-    scene = JSON.parse(json);
-  } catch {
-    // Read as a scene that has none of them.
-  }
   setOpenedScene(set, scene);
-  if (keepUserEdits) return;
-  useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(scene));
+  staged.commit();
 }
 
 /**
@@ -914,7 +895,7 @@ async function capturePrefabAwareScene(): Promise<SceneCapture> {
  * `prefabInstances`/`prefabDefinitions` at all, so restoring it would silently
  * discard every linked instance and override — and, because the local library
  * may have changed since, embedding the definitions is what lets
- * `restorePrefabInstances` re-resolve those links on restore rather than drop
+ * `installScenePrefabs` re-resolve those links on restore rather than drop
  * them as dangling. Empty registry is left un-attached so instance-free
  * checkpoints stay byte-identical; `writePrefabDefinitions` also no-ops on an
  * empty definition set.
@@ -928,126 +909,25 @@ function withCheckpointPrefabData(scene: SceneFileData): SceneFileData {
   );
 }
 
-/** The prefab-store state a scene-load mutates, snapshotted so it can be rolled back. */
-interface PrefabRestoreSnapshot {
-  instances: PrefabInstance[];
-  prefabs: Prefab[];
-}
-
-/**
- * Restore a loaded scene's prefab-instance registry into the prefab store
- * (scene.FR-1 N1) so `PrefabLibraryPanel` and the AI instance commands see the
- * instances the scene was saved with. The registry mirrors the ACTIVE scene, so
- * a scene with no instances (or unparseable JSON) resets it to empty rather than
- * carrying the previous scene's instances forward. Also merges any prefab
- * DEFINITIONS the scene embedded (`readPrefabDefinitions`) into the local
- * library first, so a linked instance from a portable scene (another browser,
- * a remixed project) resolves instead of dangling.
- *
- * Returns a snapshot of BOTH storage keys as they stood BEFORE this call.
- * `loadScene` installs the new state eagerly — before the engine confirms the
- * load, for the same reason audio is staged early — so a caller whose dispatch
- * then REJECTS can pass this to `rollbackPrefabState` and put the previous
- * scene's registry AND library back, rather than leave either one installed
- * over a scene that never actually changed (scene.FR-1 N1 BUG-2/BUG-5): the
- * library snapshot matters too, because `mergeImportedPrefabDefinitions` is
- * NOT part of the rejected dispatch and would otherwise permanently install a
- * foreign scene's definitions even though the engine never loaded it.
- */
-function restorePrefabInstances(json: string): PrefabRestoreSnapshot | null {
-  const snapshot: PrefabRestoreSnapshot = { instances: loadPrefabInstances(), prefabs: loadPrefabs() };
-  try {
-    const parsed = JSON.parse(json) as SceneFileData;
-    if (parsed.prefabDefinitions !== undefined && !Array.isArray(parsed.prefabDefinitions)) {
-      throw new Error('Invalid prefab definitions');
-    }
-    // Sanitize/bound the embedded definitions through `readPrefabDefinitions`
-    // BEFORE merging. That funnel is fail-SOFT on an individual entry (a
-    // malformed or oversized definition is dropped, e.g. a prefab snapshot
-    // carrying a >256 KiB `script`), so one bad entry no longer rejects the
-    // ENTIRE scene load the way passing the raw array to
-    // `mergeImportedPrefabDefinitions` did (`prepareImportedDefinitions`
-    // returns null on the first `sanitizePrefabDefinition` rejection). The
-    // merge still fail-HARD rejects graph-level problems (missing references,
-    // cycles); a dropped entry that others depend on surfaces there.
-    if (!mergeImportedPrefabDefinitions(readPrefabDefinitions(parsed))) {
-      throw new Error('Invalid prefab dependency graph');
-    }
-    const availableIds = new Set([...loadPrefabs(), ...getBuiltInPrefabs()].map((prefab) => prefab.id));
-    // Deleted and otherwise missing sources cannot become dangling scene links.
-    savePrefabInstancesToStorage(readPrefabInstances(parsed).filter((instance) => availableIds.has(instance.prefabId)));
-  } catch {
-    rollbackPrefabState(snapshot);
-    return null;
-  }
-  return snapshot;
-}
-
-/**
- * Roll BOTH prefab-store storage keys back to a snapshot `restorePrefabInstances`
- * took. Every one of this function's six call sites sits either inside a
- * `catch` block or right before returning a rejection — none of them expect
- * (or are wrapped to handle) a SECOND exception from the rollback write
- * itself, so a `localStorage.setItem` failure here (quota exceeded, private
- * browsing) must not propagate: that would replace the original, already
- * diagnosed rejection with an unhandled exception loadScene's own callers
- * never see coming. Logged, not silent, so a real storage failure is still
- * visible; the prefab store may be left only partially rolled back.
- */
-function rollbackPrefabState(snapshot: PrefabRestoreSnapshot): void {
-  // Guarded INDEPENDENTLY so a throw from the instances write does not skip the
-  // library rollback. Wrapping both in one `try` let a `localStorage.setItem`
-  // failure on the first write abandon the second, leaving a rejected scene's
-  // embedded prefab DEFINITIONS installed permanently even though the engine
-  // never loaded it (scene.FR-1 N1 BUG-5 / #10079). Each write logs its own
-  // failure so a real storage fault is still visible.
-  try {
-    savePrefabInstancesToStorage(snapshot.instances);
-  } catch (error) {
-    console.error('[Scenes] Failed to roll back prefab instances; storage may be inconsistent:', error);
-  }
-  try {
-    savePrefabsToStorage(snapshot.prefabs);
-  } catch (error) {
-    console.error('[Scenes] Failed to roll back prefab library; storage may be inconsistent:', error);
-  }
-}
-
 /**
  * Dispatch a load owned by the current recovery transaction — the shared
- * audio-staging + dispatch primitive `loadScene`, `newScene`'s sibling paths,
- * and checkpoint restoration all go through. Rolls the staged audio back
+ * audio-staging + dispatch primitive `loadScene` and checkpoint restoration go
+ * through. Rolls the staged audio back
  * (via the closure `stageSceneAudio` now returns) on an explicit engine
- * rejection or a thrown dispatch error; the CALLER is responsible for its own
- * additional state (the prefab registry/library via
- * `restorePrefabInstances`/`rollbackPrefabState` above), since this primitive
+ * rejection or a thrown dispatch error; the CALLER is responsible for what it
+ * staged of the editor's own data (`stageEditorData`), since this primitive
  * only owns the audio stash and the dispatch itself.
- *
- * The scene's completion mode (#9998) is staged alongside the audio for the
- * same reason — `SCENE_LOADED` carries only a name, and it is the boundary that
- * clears the outgoing scene's mode — and rolls back with it. A legacy scene
- * stages `undefined`, which displaces anything a rejected load left behind.
- *
- * `modeOverride` replaces the JSON's mode: a deferred cold-open replay passes
- * the store's CURRENT mode, because the page already hydrated the saved one
- * when it deferred and the user may have changed it while the engine loaded.
  */
-function dispatchSceneLoad(
-  json: string,
-  modeOverride?: { completionMode: CompletionMode | undefined },
-): SceneLoadOutcome {
+function dispatchSceneLoad(json: string): SceneLoadOutcome {
   if (!dispatchCommand) return { accepted: false, error: null };
   const rollbackAudio = stageSceneAudio(json);
-  const rollbackMode = stageSceneCompletionMode(
-    modeOverride ? modeOverride.completionMode : readCompletionModeFromSceneJson(json),
-  );
   try {
     // A caught throw is a throw: raised inside `dispatchSceneCommand` so the
     // `catch` below, and every caller's, handles both ways a dispatcher can
     // report one (#10202).
     const response = dispatchSceneCommand(dispatchCommand, 'load_scene', { json });
     if (response?.success === false) {
-      rollbackStagedScene(rollbackAudio, rollbackMode);
+      rollbackStagedScene(rollbackAudio);
       // The engine's `error` says what it refused (`Invalid scene file: …
       // missing field …`); it is the only place that text exists, so it
       // rides along for the lockout reason (#10267) — bounded,
@@ -1057,34 +937,29 @@ function dispatchSceneLoad(
     }
     return { accepted: true };
   } catch (error) {
-    rollbackStagedScene(rollbackAudio, rollbackMode);
+    rollbackStagedScene(rollbackAudio);
     throw error;
   }
 }
 
 /**
- * Undo the audio and completion-mode staging a scene dispatch did, after the
- * engine refused it or threw on it.
+ * Undo the staging of the audio and of the editor's own data, after the engine
+ * refused a scene or threw on it.
  *
- * Each closure is guarded on its own, like `rollbackPrefabState`'s two
- * writes: this runs inside a `catch` that is about to rethrow the typed
- * engine error, or right before a refusal is returned, and a rollback that
- * threw would REPLACE that outcome with a plain error — the callers would
- * then report a storage-style failure and set no lockout for an engine throw
- * that did happen (#10202 review). Logged, not silent, and the second
- * rollback still runs when the first fails.
+ * Guarded, as `stageEditorData`'s rollback is: this runs inside a `catch` that
+ * is about to rethrow the typed engine error, or right before a refusal is
+ * returned, and a rollback that threw would REPLACE that outcome with a plain
+ * error — the callers would then report a storage-style failure and set no
+ * lockout for an engine throw that did happen (#10202 review). Logged, not
+ * silent, and the second rollback still runs when the first fails.
  */
-function rollbackStagedScene(rollbackAudio: () => void, rollbackMode: () => void): void {
+function rollbackStagedScene(rollbackAudio: () => void, rollbackData?: () => void): void {
   try {
     rollbackAudio();
   } catch (error) {
     console.error('[Scenes] Failed to roll back the staged scene audio; the stash may be inconsistent:', error);
   }
-  try {
-    rollbackMode();
-  } catch (error) {
-    console.error('[Scenes] Failed to roll back the staged completion mode; the staging may be inconsistent:', error);
-  }
+  rollbackData?.();
 }
 
 /** `dispatchSceneLoad`'s answer: adopted, or refused with the engine's own reason (if it gave one). */
@@ -1316,19 +1191,20 @@ export const createSceneSlice: StateCreator<
       return false;
     }
     const sceneJson = plan?.json ?? json;
-    const snapshot = restorePrefabInstances(sceneJson);
-    if (!snapshot) {
+    const scene = parseScene(sceneJson);
+    const staged = stageEditorData(scene, {
+      isProject: projectSet === 'own',
+      // The caller of a deferred load opened the editor's data when it deferred, and the
+      // author may have edited it since (#10192).
+      edited: replayingDeferredSceneLoad ? { completionMode: get().sceneGraph.completionMode } : undefined,
+    });
+    if (!staged) {
       rejectEditor(PREFAB_LOAD_REJECTION, { kind: 'prefab_invalid' });
       return false;
     }
     let outcome: SceneLoadOutcome;
     try {
-      // A deferred replay keeps the mode the page hydrated at deferral time
-      // (and any edit made since) — same rule as the arrangement below.
-      outcome = dispatchSceneLoad(
-        sceneJson,
-        replayingDeferredSceneLoad ? { completionMode: get().sceneGraph.completionMode } : undefined,
-      );
+      outcome = dispatchSceneLoad(sceneJson);
     } catch (error) {
       // Set the lockout on `strandOnThrow`, NOT `strandOnReject`: a caller that
       // treats a clean rejection as non-stranding (a switch/import over an
@@ -1342,16 +1218,16 @@ export const createSceneSlice: StateCreator<
       // this branch must not skip, and nothing that runs after it may be
       // allowed to stand in its way (#10202 review, round 2).
       if (strandOnThrow && error instanceof EngineDispatchThrewError) setLockout(`${ENGINE_LOAD_THREW} ${error.message}`);
-      // `dispatchSceneLoad` already rolled its own (audio, mode) state back;
-      // the prefab registry/library are this caller's state, so they roll
-      // back here before the error propagates (scene.FR-1 N1 BUG-2/BUG-5).
-      // Guarded inside, so a refused storage write cannot replace the typed
-      // error on its way out. A thrown dispatch error is a harder failure
-      // than an explicit `{success:false}` rejection, so it is rethrown rather
+      // `dispatchSceneLoad` already rolled its own (audio) state back; the
+      // editor's own data is this caller's, so it goes back here before the
+      // error propagates (scene.FR-1 N1 BUG-2/BUG-5). Guarded inside, so a
+      // refused storage write cannot replace the typed error on its way out.
+      // A thrown dispatch error is a harder failure than an explicit
+      // `{success:false}` rejection, so it is rethrown rather
       // than folded into the boolean contract — callers that need to
       // distinguish it (`restoreCheckpoint`'s own recovery flow) rely on
       // exactly this.
-      rollbackPrefabState(snapshot);
+      staged.rollback();
       throw error;
     }
     if (!outcome.accepted) {
@@ -1362,7 +1238,7 @@ export const createSceneSlice: StateCreator<
       // a rejected scene's embedded definitions would install permanently,
       // and the next save would persist the wrong instances onto the scene
       // that is actually still active.
-      rollbackPrefabState(snapshot);
+      staged.rollback();
       // An empty reason words as ENGINE_GAVE_NO_DETAIL; record it as no
       // reason, so the caller's own "gave no reason" sentence is used instead
       // of "Details: The engine gave no further detail."
@@ -1381,16 +1257,10 @@ export const createSceneSlice: StateCreator<
     // A refusal toast from an earlier load says "the current scene is
     // unchanged", which stops being true here, whichever caller loaded.
     clearSceneLoadRefusal();
-    // Swap in this scene's own arrangement (or clear it) — see
-    // `syncEditorDataFromLoadedScene` (#10058). A deferred replay is the one
-    // exception: its caller hydrated from this same data when it deferred,
-    // and the user may have edited the arrangement since. The same goes for the
-    // project's menus, HUDs and dialogue.
     lastSetOutcome = plan?.outcome ?? UNCHANGED;
-    syncEditorDataFromLoadedScene(sceneJson, set, replayingDeferredSceneLoad);
+    takeOverScene(scene, staged, set);
     if (!replayingDeferredSceneLoad) {
       plan?.commit();
-      if (projectSet === 'own') takeFileSet(json);
       if (opts?.isRecoveryCopy) adoptOpenScene(json, get().projectId, get().setScenes);
     }
     // Only the editor page opens the project, and only it asks for a deferred load.
@@ -1412,46 +1282,24 @@ export const createSceneSlice: StateCreator<
     // new_scene emits SCENE_LOADED too. Anything staged by a load the engine
     // rejected would otherwise be adopted by this empty scene.
     const rollbackAudio = clearStagedSceneAudio();
-    // Same handoff for the completion mode (#9998): the caller's mode for the
-    // empty scene, or nothing (legacy `win`) — never a rejected load's leftover.
-    const rollbackMode = opts?.completionMode === undefined
-      ? clearStagedSceneCompletionMode()
-      : stageSceneCompletionMode(opts.completionMode);
-    const previousInstances = loadPrefabInstances();
-    // The new scene has no linked instances of its own — leaving the outgoing
-    // scene's registry in place would attach its instances to this empty
-    // scene on the next save (scene.FR-1 N1 BUG-1). Cleared BEFORE dispatch,
-    // mirroring `restorePrefabInstances`' "install eagerly, roll back on
-    // rejection" contract: `new_scene` also emits SCENE_LOADED, so the
-    // registry must already describe the empty scene the instant that event
-    // could land.
-    try {
-      savePrefabInstancesToStorage([]);
-    } catch (error) {
-      // The registry could not be cleared, so `new_scene` must not go out:
-      // the command emits SCENE_LOADED, and the outgoing scene's instances
-      // would attach to the empty scene on the next save (BUG-1). Nothing was
-      // asked of the engine, so the scene on screen is unchanged and this is
-      // a REFUSAL — `false`, like `loadScene`'s own failed registry write —
+    // The same goes for the editor's own data. The new scene has none, except the
+    // mode that the caller chose for it (#9998). Put in place BEFORE the dispatch,
+    // like `loadScene` does: `new_scene` also emits SCENE_LOADED, and linked prefab
+    // instances that stayed would attach to the empty scene on the next save
+    // (scene.FR-1 N1 BUG-1).
+    const emptyScene = withCompletionMode({}, opts?.completionMode);
+    const staged = stageEditorData(emptyScene);
+    if (!staged) {
+      // The registry could not be cleared, so `new_scene` must not go out.
+      // Nothing was asked of the engine, so the scene on screen is unchanged and
+      // this is a REFUSAL — `false`, like `loadScene`'s own failed registry write —
       // not a throw. Escaping as a plain error put it through every caller's
       // `catch`, which reported an engine failure and a save lockout that did
-      // not exist (#10202 review). Logged, so a real storage fault is visible.
-      console.error('[Scenes] Refusing to create a new scene: the prefab-instance registry could not be cleared first:', error);
-      rollbackStagedScene(rollbackAudio, rollbackMode);
+      // not exist (#10202 review).
+      rollbackStagedScene(rollbackAudio);
       lastNewSceneRefusal = 'registry_not_cleared';
       return false;
     }
-    // Put the outgoing scene's registry back. Guarded like every other
-    // rollback write: a storage failure here must not replace the refusal, or
-    // the typed engine error, with a plain throw the callers would misreport
-    // (#10202 review); the registry may be left cleared under the intact scene.
-    const restoreRegistry = (after: string) => {
-      try {
-        savePrefabInstancesToStorage(previousInstances);
-      } catch (rollbackError) {
-        console.error(`[Scenes] Failed to restore prefab instances after ${after}; storage may be inconsistent:`, rollbackError);
-      }
-    };
     let response: DispatchResult;
     try {
       // Same conversion as `dispatchSceneLoad` (#10202): the `catch` below is
@@ -1480,16 +1328,14 @@ export const createSceneSlice: StateCreator<
       if (error instanceof EngineDispatchThrewError) {
         set({ sceneLoadError: { reason: `${ENGINE_LOAD_THREW} ${error.message}`, at: Date.now() } });
       }
-      rollbackStagedScene(rollbackAudio, rollbackMode);
-      restoreRegistry('new-scene failure');
+      rollbackStagedScene(rollbackAudio, staged.rollback);
       throw error;
     }
     if (response?.success === false) {
-      rollbackStagedScene(rollbackAudio, rollbackMode);
       // The engine never accepted the new scene — the scene on screen is
       // unchanged, so its registry must come back rather than stay cleared
       // out from under it (scene.FR-1 N1 BUG-4).
-      restoreRegistry('the engine refused a new scene');
+      rollbackStagedScene(rollbackAudio, staged.rollback);
       lastNewSceneRefusal = 'engine_refused';
       return false;
     }
@@ -1506,12 +1352,8 @@ export const createSceneSlice: StateCreator<
     // `sceneLoadError` standing, because the untrustworthy scene is still up.
     set((state) => ({ sceneOperationRevision: state.sceneOperationRevision + 1, sceneLoadError: null }));
     clearSceneLoadRefusal();
-    // A blank scene has no saved arrangement — clear whatever the previous
-    // scene left behind (#10058).
     // The menus, HUDs and dialogue belong to the project, and stay (#10571).
-    useMusicArrangementStore.getState().hydrate(null);
-    sceneAccepted();
-    setOpenedScene(set, null);
+    takeOverScene(emptyScene, staged, set);
     recoverySceneReplaced();
     return true;
   },
@@ -1685,26 +1527,18 @@ export const createSceneSlice: StateCreator<
     // stash remains armed across a timeout because the queued load may still
     // emit SCENE_LOADED.
     const rollbackSceneAudio = stageSceneAudio(sceneJson);
-    // And the completion mode (#9998), same contract: a template without one
-    // stages the legacy `win` and displaces a rejected load's leftover. Rolled back together with the audio on every refusal below.
-    const rollbackMode = stageSceneCompletionMode(readCompletionModeFromSceneJson(sceneJson));
-    // Guarded like `dispatchSceneLoad`'s: a rollback that threw would turn a
-    // refusal, or the typed engine error, into a plain rejection of this
-    // promise (#10202 review, round 2).
-    const rollbackAudio = () => rollbackStagedScene(rollbackSceneAudio, rollbackMode);
-    // Same registry handling as `loadScene` (scene.FR-1 N1) — this used to
-    // dispatch `load_scene` directly and never touch the prefab-instance
-    // registry at all, so the OUTGOING scene's instances rode along into the
-    // template. A template's freshly-built `sceneJson` carries no
-    // `prefabInstances`, so this clears the registry outright. Only a rejected
-    // dispatch can restore the outgoing registry: a timeout cannot cancel a
-    // load that the engine has already queued.
-    const snapshot = restorePrefabInstances(sceneJson);
-    if (!snapshot) {
+    // Same handling of the editor's own data as `loadScene`: a template's freshly-built
+    // `sceneJson` carries no `prefabInstances`, so this clears the registry
+    // outright. Only a rejected dispatch can put the outgoing scene's back: a
+    // timeout cannot cancel a load that the engine has already queued.
+    const scene = parseScene(sceneJson);
+    const staged = stageEditorData(scene);
+    if (!staged) {
       abandon();
-      rollbackAudio();
+      rollbackStagedScene(rollbackSceneAudio);
       return { success: false, error: 'The template contains invalid prefab metadata.' };
     }
+    const rollback = () => rollbackStagedScene(rollbackSceneAudio, staged.rollback);
     let response: DispatchResult;
     try {
       // A caught throw is a throw, same as `dispatchSceneLoad` (#10202).
@@ -1729,15 +1563,13 @@ export const createSceneSlice: StateCreator<
       const threw = error instanceof EngineDispatchThrewError ? error : null;
       if (threw) set({ sceneLoadError: { reason: `${ENGINE_LOAD_THREW} ${threw.message}`, at: Date.now() } });
       abandon();
-      rollbackAudio();
-      rollbackPrefabState(snapshot);
+      rollback();
       if (!threw) throw error;
       return { success: false, error: engineThrewMessage(`Could not load template "${templateId}"`, threw) };
     }
     if (response && response.success === false) {
       abandon();
-      rollbackAudio();
-      rollbackPrefabState(snapshot);
+      rollback();
       return {
         success: false,
         error: response.error ?? `The engine refused to load template "${templateId}".`,
@@ -1746,7 +1578,7 @@ export const createSceneSlice: StateCreator<
 
     // Now, not after the wait below: an accepted template can still land after this
     // gives up on it, and must not land under the last scene's music (#10557).
-    syncEditorDataFromLoadedScene(sceneJson, set);
+    takeOverScene(scene, staged, set);
     setPlan?.commit();
     recoverySceneReplaced();
 
@@ -2040,9 +1872,9 @@ export const createSceneSlice: StateCreator<
     set({ checkpointBusy: true, checkpointError: null, autoSaveEnabled: false });
     let prior: Awaited<ReturnType<typeof captureCheckpointScene>> | undefined;
     let attempted = false;
-    // The checkpoint's linked prefab registry is installed eagerly (like
-    // `loadScene`), so it must be rolled back if the restore does not complete.
-    let prefabSnapshot: PrefabRestoreSnapshot | null = null;
+    // The checkpoint's own editor data is staged eagerly (like `loadScene`),
+    // so it must be rolled back if the restore does not complete.
+    let staged: StagedEditorData | null = null;
     // So must the project's menus, HUDs and dialogue, with what can be undone.
     let putBackSet: (() => void) | null = null;
     // EVERY scene dispatch this restore makes goes through here, so
@@ -2088,24 +1920,6 @@ export const createSceneSlice: StateCreator<
       if (outcome.accepted) sceneAccepted();
       return outcome.accepted;
     };
-    // `dispatchRestoreLoad`, plus the arrangement sync `loadScene`/`newScene`/
-    // `loadTemplate` get. Used ONLY for the primary restore below, never for
-    // this function's own rollback (restoring `prior` on failure): `prior` is
-    // the scene that was already active — and whose arrangement is still
-    // correctly sitting in the store, untouched — before the restore attempt
-    // began, so re-syncing there would read "this scene has none" and wipe out
-    // the very arrangement the rollback is putting the user back onto. A
-    // checkpoint never captures the arrangement either way (#10058).
-    const dispatchRestoreLoadAndSyncEditorData = (json: string, commitSet: () => void): boolean => {
-      const accepted = dispatchRestoreLoad(json);
-      if (accepted) {
-        syncEditorDataFromLoadedScene(json, set);
-        putBackSet = keepProjectSet();
-        commitSet();
-        recoverySceneReplaced();
-      }
-      return accepted;
-    };
     try {
       const result = restoreCheckpointIn(checkpointId, projectId);
       if ('error' in result) throw new Error(result.error);
@@ -2124,22 +1938,25 @@ export const createSceneSlice: StateCreator<
       const { project } = plan;
       const active = project.scenes.find((scene) => scene.id === project.activeSceneId)!;
       const activeData = active.data ?? emptySceneFile(active.name);
-      // Install the checkpoint's linked prefab registry (and merge its embedded
-      // definitions) BEFORE the load, exactly as `loadScene` does — the engine
-      // scene carries none of this, so without it the OUTGOING scene's registry
-      // stays installed over the restored checkpoint and the next save folds
-      // those foreign instances onto it (scene.FR-1 N1 / #10056). The `prefabSnapshot`
-      // is this caller's rollback handle, mirroring `loadScene`'s
-      // `restorePrefabInstances`/`rollbackPrefabState` pairing.
-      prefabSnapshot = restorePrefabInstances(JSON.stringify(activeData));
-      if (!prefabSnapshot) {
+      // Before the load, exactly as `loadScene` does — the engine's scene carries
+      // none of this, so without it the OUTGOING scene's prefab registry stays
+      // installed over the restored checkpoint and the next save folds those
+      // foreign instances onto it (scene.FR-1 N1 / #10056).
+      const own = stageEditorData(activeData);
+      if (!own) {
         throw new Error("The checkpoint's prefab data is invalid or its prefab references form a cycle. The checkpoint was not restored.");
       }
+      staged = own;
       await applyCheckpointScene(activeData, (json) => {
         attempted = true;
-        const accepted = dispatchRestoreLoadAndSyncEditorData(json, plan.commit);
-        attempted = accepted;
-        return accepted;
+        attempted = dispatchRestoreLoad(json);
+        if (attempted) {
+          takeOverScene(activeData, own, set);
+          putBackSet = keepProjectSet();
+          plan.commit();
+          recoverySceneReplaced();
+        }
+        return attempted;
       }, requestSceneExport, isCurrent);
       if (!isCurrent()) throw new Error('The project changed while restoring.');
       // `applyCheckpointScene` above only resolves once SCENE_LOADED confirms
@@ -2152,26 +1969,19 @@ export const createSceneSlice: StateCreator<
       return true;
     } catch (error) {
       let message = (error instanceof Error || error instanceof DOMException) ? error.message : 'The checkpoint could not be restored.';
-      // The registry was installed eagerly. If the restore did not complete,
-      // put the OUTGOING scene's registry AND library back before recovering
-      // its scene — otherwise the prefab store would keep the checkpoint's
-      // instances over a viewport that is being rolled back to the prior scene
-      // (scene.FR-1 N1). No-op when nothing was installed yet.
-      if (prefabSnapshot) rollbackPrefabState(prefabSnapshot);
+      // If the restore did not complete, put the OUTGOING scene's prefab registry
+      // AND library back before recovering its scene — otherwise the prefab store
+      // would keep the checkpoint's instances over a viewport that is being rolled
+      // back to the prior scene (scene.FR-1 N1). No-op when nothing was staged yet.
+      (staged as StagedEditorData | null)?.rollback();
       if (attempted && prior && isCurrent()) {
         try {
-          // Plain `dispatchRestoreLoad`, deliberately not the arrangement-
-          // syncing variant: `prior` is the scene that was ALREADY active (and
-          // whose arrangement is still sitting in the store, untouched) before
-          // this restore attempt began, so re-syncing here would incorrectly
-          // clear it — a checkpoint capture never carries an arrangement, so
-          // the sync would read as "this scene has none" and wipe out the very
-          // arrangement the rollback is putting the user back onto (#10058).
-          // The per-entity data is different: the restore replaced it, and `prior` has it.
-          // So are the menus, HUDs and dialogue, which the restore can have changed.
+          // The restore replaced the per-entity data, and `prior` has it.
+          // It can have changed the menus, HUDs and dialogue, too.
           // After the dispatch, which empties the scripts of the scene that it replaces.
           (putBackSet as (() => void) | null)?.();
           await applyCheckpointScene(prior, (json) => {
+            stageSceneCompletionMode(readCompletionModeFromSceneData(prior));
             const accepted = dispatchRestoreLoad(json);
             setOpenedScene(set, prior);
             return accepted;
