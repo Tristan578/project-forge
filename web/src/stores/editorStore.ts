@@ -1,3 +1,4 @@
+import { retirePerformanceContext } from '@/lib/engine/performanceContextEpoch';
 import { notifyCaptureWorkloadChange, observeCaptureCommand } from '@/lib/perf/captureStability';
 /**
  * Zustand store for editor state management.
@@ -413,6 +414,7 @@ type CommandDispatcher = (command: string, payload: unknown) => CommandResponse 
 let _dispatchCommand: CommandDispatcher | null = null;
 
 export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
+  retirePerformanceContext();
   // Wrap dispatcher to emit Vercel analytics + Sentry breadcrumb for every
   // engine command. Tracking is fire-and-forget and never blocks dispatch.
   const tracked: CommandDispatcher = (command, payload) => {
@@ -446,6 +448,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
       // returns after dispatching comes from that serialization
       // (`engine/src/bridge/mod.rs`).
       if (SCENE_REPLACING_COMMANDS.has(command) && !isEngineRefusal(response)) {
+        retirePerformanceContext();
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
       }
@@ -544,6 +547,7 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
       const replaced = commands.some(({ command }, i) => SCENE_REPLACING_COMMANDS.has(command)
         && (outcomeUnknown || result?.results[i]?.success === true));
       if (replaced) {
+        retirePerformanceContext();
         forgetOutgoingSceneAdjustments();
         forgetOutgoingSceneScripts();
       }

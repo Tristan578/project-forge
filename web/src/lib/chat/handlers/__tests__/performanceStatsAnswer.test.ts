@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlePerformanceEvent } from '@/hooks/events/performanceEvents';
 import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { DEFAULT_PERFORMANCE_STATS, usePerformanceStore } from '@/stores/performanceStore';
-import { useEditorStore } from '@/stores/editorStore';
+import { useEditorStore, setCommandDispatcher, getCommandDispatcher, setCommandBatchDispatcher, getCommandBatchDispatcher } from '@/stores/editorStore';
+import { resetEngine } from '@/hooks/useEngine';
 import { createMockStore } from './handlerTestUtils';
 import { performanceHandlers } from '../performanceHandlers';
 
@@ -66,6 +67,40 @@ describe('get_performance_stats', () => {
     useEditorStore.setState({ sceneOperationRevision: 21 });
     engineReports(123, requestId(d));
     expect(await answer).toMatchObject({ success: false, error: expect.stringMatching(/scene|project/i) });
+  });
+
+  it.each(['raw', 'batch', 'reset', 'receipt', 'attach'] as const)('rejects a pending answer after %s replacement or reset', async (kind) => {
+    const d = dispatch();
+    setCommandDispatcher(() => ({ success: true }));
+    setCommandBatchDispatcher(() => ({ success: true, results: [{ success: true }] }));
+    const answer = ask(d);
+    if (kind === 'raw') getCommandDispatcher()?.('new_scene', {});
+    if (kind === 'batch') getCommandBatchDispatcher()?.([{ command: 'load_scene', payload: { json: '{}' } }]);
+    if (kind === 'reset') resetEngine();
+    if (kind === 'receipt') useEditorStore.setState((s) => ({ sceneLoadCount: s.sceneLoadCount + 1 }));
+    if (kind === 'attach') setCommandDispatcher(() => ({ success: true }));
+    engineReports(123, requestId(d));
+    expect(await answer).toMatchObject({ success: false });
+  });
+
+  it.each(['raw', 'batch'] as const)('retains the current answer after a clean %s refusal', async (kind) => {
+    setCommandDispatcher(() => ({ success: false }));
+    setCommandBatchDispatcher(() => ({ success: false, results: [{ success: false }] }));
+    const d = dispatch(), answer = ask(d);
+    if (kind === 'raw') getCommandDispatcher()?.('new_scene', {});
+    else getCommandBatchDispatcher()?.([{ command: 'new_scene' }]);
+    engineReports(123, requestId(d));
+    expect(await answer).toMatchObject({ success: true, result: { stats: { triangleCount: 123 } } });
+  });
+
+  it.each(['raw', 'batch'] as const)('retires a pending answer if %s threw after dispatch', async (kind) => {
+    setCommandDispatcher(() => ({ success: false, threw: true }));
+    setCommandBatchDispatcher(() => ({ success: false, threw: true, results: [] }));
+    const d = dispatch(), answer = ask(d);
+    if (kind === 'raw') getCommandDispatcher()?.('new_scene', {});
+    else getCommandBatchDispatcher()?.([{ command: 'new_scene' }]);
+    engineReports(123, requestId(d));
+    expect(await answer).toMatchObject({ success: false });
   });
 
   it('does not return zeroes from an unmeasured engine resource', async () => {

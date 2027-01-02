@@ -1,11 +1,12 @@
 import { askEngine, isTabHidden } from './engineAnswers';
 import { newRequestId } from './requestId';
+import { getPerformanceContextEpoch } from './performanceContextEpoch';
 import type { EditorState } from '@/stores/editorStore';
 
-type Context = Pick<EditorState, 'projectId' | 'projectRevision' | 'sceneOperationRevision' | 'activeSceneId'>;
+type Context = Pick<EditorState, 'projectId' | 'projectRevision' | 'sceneOperationRevision' | 'sceneLoadCount' | 'activeSceneId'>;
 
 export function performanceContextKey(state: Context): string {
-  return JSON.stringify([state.projectId, state.projectRevision, state.sceneOperationRevision, state.activeSceneId]);
+  return JSON.stringify([state.projectId, state.projectRevision, state.sceneOperationRevision, state.sceneLoadCount, state.activeSceneId, getPerformanceContextEpoch()]);
 }
 
 export interface EnginePerformanceSnapshot {

@@ -13,11 +13,8 @@ use crate::core::{
 // `collect_performance_metrics`. `PerformanceBudget`'s only consumer is
 // `apply_performance_budget_commands`, which is already runtime-gated.
 #[cfg(not(feature = "runtime"))]
-use crate::core::lod::PerformanceBudget;
+use crate::core::lod::{PerformanceBudget, current_scene_sample_available, scene_replacement_pending};
 use crate::bridge::events;
-
-/// Number of frames between expensive metrics collection passes.
-const METRICS_COLLECTION_INTERVAL: u32 = 10;
 
 /// System that processes pending LOD commands including mesh generation.
 #[cfg(not(feature = "runtime"))]
@@ -180,16 +177,6 @@ pub fn apply_performance_budget_commands(
     }
 }
 
-#[cfg(not(feature = "runtime"))]
-fn current_scene_sample_available(metrics: &PerformanceMetrics, replacement_pending: bool) -> bool {
-    metrics.scene_sample_valid && !replacement_pending
-}
-
-#[cfg(not(feature = "runtime"))]
-fn scene_replacement_pending(pending: &PendingCommands) -> bool {
-    !pending.scene_load_requests.is_empty() || !pending.new_scene_requests.is_empty()
-}
-
 /// System that detects entities with `LodData` (auto_generate=true) but missing
 /// `LodMeshes` and regenerates simplified meshes. This handles scene load where
 /// only `LodData` is serialized — `LodMeshes` (containing GPU mesh handles) cannot
@@ -271,119 +258,4 @@ pub(super) fn update_lod_levels(
     }
 }
 
-/// System that collects real performance metrics every N frames.
-/// Runs every frame but only collects expensive stats every 10 frames.
-pub(super) fn collect_performance_metrics(
-    time: Res<Time>,
-    mut metrics: ResMut<PerformanceMetrics>,
-    entity_query: Query<&EntityId>,
-    visible_mesh_query: Query<(&Mesh3d, &ViewVisibility)>,
-    mesh_assets: Res<Assets<Mesh>>,
-) {
-    // Always update FPS (cheap)
-    let dt = time.delta_secs();
-    metrics.fps = if dt > 0.0 { 1.0 / dt } else { 0.0 };
-    metrics.frame_time_ms = dt * 1000.0;
-
-    metrics.frame_counter += 1;
-
-    // Expensive stats every N frames
-    if metrics.frame_counter % METRICS_COLLECTION_INTERVAL != 0 {
-        return;
-    }
-
-    metrics.entity_count = entity_query.iter().count() as u32;
-
-    // Count triangles and draw calls from visible mesh entities
-    let mut total_triangles: u32 = 0;
-    let mut draw_calls: u32 = 0;
-
-    for (mesh3d, view_visibility) in visible_mesh_query.iter() {
-        if !view_visibility.get() {
-            continue;
-        }
-        draw_calls += 1;
-        if let Some(mesh) = mesh_assets.get(&mesh3d.0) {
-            let tri_count = match mesh.indices() {
-                Some(indices) => indices.len() as u32 / 3,
-                None => {
-                    let vert_count = mesh.count_vertices() as u32;
-                    vert_count / 3
-                }
-            };
-            total_triangles += tri_count;
-        }
-    }
-
-    metrics.triangle_count = total_triangles;
-    metrics.draw_call_estimate = draw_calls;
-
-    // Read WASM heap size
-    #[cfg(target_arch = "wasm32")]
-    {
-        let memory = wasm_bindgen::memory();
-        if let Ok(buffer) = js_sys::Reflect::get(&memory, &wasm_bindgen::JsValue::from_str("buffer")) {
-            if let Ok(byte_length) = js_sys::Reflect::get(&buffer, &wasm_bindgen::JsValue::from_str("byteLength")) {
-                if let Some(len) = byte_length.as_f64() {
-                    metrics.wasm_heap_bytes = len as u64;
-                }
-            }
-        }
-    }
-
-    // Estimate mesh memory from all mesh assets
-    let mut mesh_mem: u64 = 0;
-    for (_id, mesh) in mesh_assets.iter() {
-        let vert_count = mesh.count_vertices() as u64;
-        // Approximate: position (12) + normal (12) + uv (8) + indices (4 per tri vertex)
-        mesh_mem += vert_count * 32;
-        if let Some(indices) = mesh.indices() {
-            mesh_mem += indices.len() as u64 * 4;
-        }
-    }
-    metrics.mesh_memory_bytes = mesh_mem;
-    metrics.scene_sample_valid = true;
-}
-
-#[cfg(all(test, not(feature = "runtime")))]
-mod scene_sample_tests {
-    use super::*;
-
-    #[test]
-    fn replacement_retires_the_old_sample_until_the_tenth_fresh_frame() {
-        let mut app = App::new();
-        app.init_resource::<Time>()
-            .init_resource::<Assets<Mesh>>()
-            .init_resource::<PerformanceMetrics>()
-            .add_systems(Update, collect_performance_metrics);
-        let a = app.world_mut().spawn(EntityId("outgoing-a".into())).id();
-        let b = app.world_mut().spawn(EntityId("outgoing-b".into())).id();
-        for _ in 0..METRICS_COLLECTION_INTERVAL {
-            app.update();
-        }
-        let measured = app.world().resource::<PerformanceMetrics>();
-        assert!(current_scene_sample_available(measured, false));
-        assert_eq!(measured.entity_count, 2);
-
-        let mut pending = PendingCommands::default();
-        pending.queue_new_scene();
-        assert!(!current_scene_sample_available(measured, scene_replacement_pending(&pending)));
-        pending.new_scene_requests.clear();
-        pending.queue_scene_load(crate::core::pending::SceneLoadRequest { json: "{}".into() });
-        assert!(!current_scene_sample_available(measured, scene_replacement_pending(&pending)));
-        pending.scene_load_requests.clear();
-        assert!(!scene_replacement_pending(&pending));
-
-        app.world_mut().resource_mut::<PerformanceMetrics>().invalidate_scene_sample();
-        app.world_mut().despawn(a);
-        app.world_mut().despawn(b);
-        for _ in 1..METRICS_COLLECTION_INTERVAL {
-            app.update();
-            assert!(!current_scene_sample_available(app.world().resource::<PerformanceMetrics>(), false));
-        }
-        app.update();
-        let measured = app.world().resource::<PerformanceMetrics>();
-        assert!(current_scene_sample_available(measured, false));
-        assert_eq!(measured.entity_count, 0, "a measured empty scene is not unavailable");
-    }
-}
+pub(super) use crate::core::lod::collect_performance_metrics;

@@ -50,6 +50,22 @@ test('visible Performance panel receives correlated real engine counts after edi
       && !('fresh_performance_fixture' in nodes);
   })).toBe(true);
   await expect.poll(measuredCount, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(populated);
+  // Raw tracked commands bypass the ordinary scene action's operation revision.
+  // The panel must still retire the populated snapshot and measure the raw replacement.
+  const beforeRaw = await page.evaluate(() =>
+    (window.__EDITOR_STORE as typeof useEditorStore).getState().sceneLoadCount);
+  expect(await page.evaluate(() => window.__FORGE_DISPATCH?.('new_scene', {}))).toBe(true);
+  await expect.poll(() => page.evaluate(() => {
+    const state = (window.__EDITOR_STORE as typeof useEditorStore).getState();
+    return state.sceneLoadCount;
+  })).toBeGreaterThan(beforeRaw);
+  await expect.poll(() => page.evaluate(() =>
+    !('performance_count_fixture' in (window.__EDITOR_STORE as typeof useEditorStore).getState().sceneGraph.nodes)
+  )).toBe(true);
+  await expect.poll(async () => {
+    const current = await measuredCount();
+    return current >= 0 && current < populated;
+  }, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
   await page.getByRole('button', { name: 'Close performance panel' }).click();
   await expect(count).not.toBeVisible();
 });

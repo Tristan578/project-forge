@@ -1,8 +1,9 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useSyncExternalStore } from 'react';
 import { Button, InlineAlert, Progress, cn } from '@spawnforge/ui';
 import { usePerformanceStore } from '@/stores/performanceStore';
 import { isTabHidden } from '@/lib/engine/engineAnswers';
 import { performanceContextKey, requestPerformanceStats } from '@/lib/engine/performanceQuery';
+import { getPerformanceContextEpoch, subscribePerformanceContextEpoch } from '@/lib/engine/performanceContextEpoch';
 import { useEditorStore } from '@/stores/editorStore';
 import { ChevronDown, ChevronUp, AlertTriangle, X } from 'lucide-react';
 import {
@@ -119,6 +120,7 @@ export function PerformanceProfiler() {
     startSystemCapture,
     stopSystemCapture,
   } = usePerformanceStore();
+  useSyncExternalStore(subscribePerformanceContextEpoch, getPerformanceContextEpoch, getPerformanceContextEpoch);
   const context = useEditorStore(performanceContextKey);
   const engineReady = engineStatsContext === context;
 
@@ -240,8 +242,11 @@ export function PerformanceProfiler() {
       backend: getActiveEngineBackend(),
       sampleCount: history.length,
     });
+    const current = usePerformanceStore.getState();
+    if (isTabHidden() || performanceContextKey(useEditorStore.getState()) !== context ||
+        current.engineStatsContext !== context || !current.hasBrowserFrameSample || !current.isProfilerVisible) return;
     captureReport({ stats, manifest, capturedAt: Date.now() });
-  }, [captureReport, engineReady, hasBrowserFrameSample, history.length, stats]);
+  }, [captureReport, engineReady, hasBrowserFrameSample, history.length, stats, context]);
 
   // Manual system-timing capture (performance.FR-1.OP-01/OP-04). Arms the JS
   // session (store) AND signals the engine to begin/stop emitting per-frame
@@ -387,7 +392,7 @@ export function PerformanceProfiler() {
           <div>
             <div className="flex justify-between text-sm mb-1">
               <span>Triangles</span>
-              <span className={triangleStatus === 'down' ? STATUS_TEXT.degraded : undefined}>
+              <span className={!engineReady ? UNMEASURED : triangleStatus === 'down' ? STATUS_TEXT.degraded : undefined}>
                 {engineReady ? `${stats.triangleCount.toLocaleString()} / ${budget.maxTriangles.toLocaleString()}` : 'unknown'}
               </span>
             </div>
@@ -403,7 +408,7 @@ export function PerformanceProfiler() {
           <div>
             <div className="flex justify-between text-sm mb-1">
               <span>Draw Calls</span>
-              <span className={drawCallStatus === 'down' ? STATUS_TEXT.degraded : undefined}>
+              <span className={!engineReady ? UNMEASURED : drawCallStatus === 'down' ? STATUS_TEXT.degraded : undefined}>
                 {engineReady ? `${stats.drawCalls} / ${budget.maxDrawCalls}` : 'unknown'}
               </span>
             </div>
