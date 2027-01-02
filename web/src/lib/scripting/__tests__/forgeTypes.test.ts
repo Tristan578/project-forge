@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { SCRIPT_SYSTEM_PROMPT } from '@/lib/game-creation/executors/customScriptExecutor';
 import { FORGE_TYPE_DEFINITIONS } from '../forgeTypes';
+
+const doc = (path: string) => readFileSync(join(__dirname, '../../../../../docs', path), 'utf8');
 
 /**
  * FORGE_TYPE_DEFINITIONS is fed verbatim to Monaco as an ambient `.d.ts` for
@@ -56,4 +61,43 @@ describe('FORGE_TYPE_DEFINITIONS', () => {
     expect(FORGE_TYPE_DEFINITIONS).toContain('namespace leaderboard');
     expect(FORGE_TYPE_DEFINITIONS).toContain('namespace i18n');
   });
+
+  // scriptWorker.test.ts pins the units themselves: setRotation passes on what it gets,
+  // and the engine reads radians, while rotate() converts from degrees.
+  it.each([
+    ['the editor', FORGE_TYPE_DEFINITIONS],
+    ['the script prompt of the AI', SCRIPT_SYSTEM_PROMPT],
+    ['script-api.md', doc('reference/script-api.md')],
+    ['transforms.md', doc('features/transforms.md')],
+    ['scripting.md', doc('features/scripting.md')],
+  ])('%s says radians for setRotation and degrees for rotate', (_name, text) => {
+    // The unit stands in the line of the call, or in the comment above it.
+    const unitOf = (call: string) => {
+      const lines = text.split('\n');
+      const at = lines.findLastIndex((line) => line.includes(`${call}(entityId`));
+      return `${lines[at - 1]?.trim().startsWith('/') ? lines[at - 1] : ''}${lines[at]}`.match(/radians|degrees/i)?.[0].toLowerCase();
+    };
+    expect(unitOf('setRotation')).toBe('radians');
+    expect(unitOf('rotate')).toBe('degrees');
+  });
+  it.each([
+    ['the editor', FORGE_TYPE_DEFINITIONS],
+    ['the script prompt of the AI', SCRIPT_SYSTEM_PROMPT],
+    ['script-api.md', doc('reference/script-api.md')],
+    ['transforms.md', doc('features/transforms.md')],
+    ['scripting.md', doc('features/scripting.md')],
+  ])('%s distinguishes the Web Worker from legacy standalone rotation', (_name, text) => {
+    expect(text).toMatch(/standalone HTML\/ZIP export shim currently takes radians for relative rotate/i);
+    expect(text).toMatch(/worker/i);
+  });
+
+  it('distinguishes the public MCP degrees contract from script and raw engine radians', () => {
+    const transforms = doc('features/transforms.md');
+    const mcp = transforms.split('## MCP Commands')[1]?.split('## Script API')[0] ?? '';
+    expect(mcp).toMatch(/MCP.*update_transform.*degrees/i);
+    expect(mcp).toMatch(/raw engine.*radians/i);
+    expect(mcp).toContain('"rotation": [0.0, 45.0, 0.0]');
+    expect(transforms).toContain('forge.setRotation(entityId, 0, Math.PI / 4, 0)');
+  });
+
 });

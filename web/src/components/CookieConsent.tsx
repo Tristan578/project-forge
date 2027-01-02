@@ -4,6 +4,7 @@
 
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Button } from '@spawnforge/ui';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { initPostHog } from '@/lib/analytics/posthog';
 
 const STORAGE_KEY = 'forge-cookie-consent';
@@ -88,7 +89,7 @@ export function CookieConsent() {
   }, []);
 
   // Already interacted → hide banner
-  if (hasStoredChoice || hasSessionChoice) return null;
+  if (!useMessageTurn('cookies', !hasStoredChoice && !hasSessionChoice)) return null;
 
   return (
     <div

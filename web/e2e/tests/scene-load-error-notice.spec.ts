@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { E2E_TIMEOUT_ENGINE_FULL_MS, E2E_TIMEOUT_ELEMENT_MS, E2E_TIMEOUT_TEST_MS } from '../constants';
+import { E2E_TIMEOUT_ENGINE_FULL_MS, E2E_TIMEOUT_ELEMENT_MS, E2E_TIMEOUT_LOAD_MS, E2E_TIMEOUT_TEST_MS } from '../constants';
 import {
   ENGINE_ERROR_TRUNCATED,
   MAX_ENGINE_ERROR_CHARS,
@@ -24,7 +24,7 @@ import {
  * `sceneSlice` builds the lockout reason (bounded by `boundEngineError`, then
  * `describeSceneRefusal`) exactly as it does for the real engine. Two things
  * are stood in, and declared per #10158 (`e2e/lib/substitution.ts`): the WASM
- * engine (the stand-in dispatcher) and the project server (`page.route`
+ * engine (the stand-in dispatcher) and the project server (a context route
  * answers `GET /api/projects/:id`).
  */
 
@@ -60,8 +60,9 @@ async function openEditorWithoutEngine(page: Page) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).__SKIP_ENGINE = true;
   });
-  await page.route(`**/api/projects/${PROJECT_ID}`, async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
+  const projectPath = `/api/projects/${PROJECT_ID}`;
+  await page.context().route(url => url.pathname === projectPath, async (route) => {
+    if (route.request().method() !== 'GET') return route.abort();
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -70,7 +71,15 @@ async function openEditorWithoutEngine(page: Page) {
   });
   // 'commit', as the editor fixture does: a cold dev-server compile of the
   // editor route can outlast a domcontentloaded wait. Readiness is the hook below.
-  await page.goto(`/editor/${PROJECT_ID}`, { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
+  const [project] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === projectPath && response.request().method() === 'GET',
+      { timeout: E2E_TIMEOUT_LOAD_MS }),
+    page.goto(`/editor/${PROJECT_ID}`, { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS }),
+  ]);
+  // The exact failed WebKit trace had GET project 401 rather than fixture 200.
+  // Detect that causal readiness failure before waiting for editor mount.
+  expect(project.status(), 'The substituted project GET must reach its fixture').toBe(200);
+  expect((await project.json()).name).toBe('Notice layout');
   // `EditorLayout` installs this hook when it mounts, which is after the page
   // has fetched the project and deferred its cold-open load.
   await page.waitForFunction(
@@ -105,6 +114,9 @@ test.describe('Scene-load lockout notice on phone screens [substituted: WASM eng
     { type: 'substitution', description: 'project server' },
   ],
 }, () => {
+  // Only these tests substitute the project server; prevent production SW
+  // registration from taking over their fixture request.
+  test.use({ serviceWorkers: 'block' });
   for (const viewport of VIEWPORTS) {
     for (const [label, engineError] of Object.entries(ENGINE_ERRORS)) {
       test(`${viewport.width}x${viewport.height}, ${label}: the notice and its Reload button stay on screen`, async ({ page }) => {
@@ -162,6 +174,58 @@ test.describe('Scene-load lockout notice on phone screens [substituted: WASM eng
       });
     }
   }
+
+  test.describe('compact recovery controls', () => {
+    test.use({ hasTouch: true });
+    test('320px lockout offers a tappable New Scene and a higher, cancellable confirmation', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await openEditorWithoutEngine(page);
+      await rejectSceneLoad(page, ENGINE_ERRORS['unbroken token']);
+      const notice = page.getByRole('alert').filter({ hasText: 'Saving is turned off' });
+      await expect(notice).toBeVisible();
+      // The stand-in accepts New Scene, not the rejected load. Record all
+      // dispatched commands to prove cancellation never touches the engine.
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __EDITOR_STORE: typeof import('../../src/stores/editorStore').useEditorStore;
+          __FORGE_SET_DISPATCH: (dispatcher: (command: string) => { success: boolean; error?: string }) => void;
+          recoveryCalls: string[];
+        };
+        w.recoveryCalls = [];
+        w.__FORGE_SET_DISPATCH(command => {
+          w.recoveryCalls.push(command);
+          return command === 'load_scene' ? { success: false, error: 'Invalid scene file' } : { success: true };
+        });
+        w.__EDITOR_STORE.setState({ sceneModified: true });
+      });
+      const newScene = notice.getByRole('button', { name: 'New Scene' });
+      await expect(newScene).toBeVisible();
+      await newScene.scrollIntoViewIfNeeded();
+      const hit = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      };
+      expect(await newScene.evaluate(hit)).toBe(true);
+      await newScene.tap();
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toBeVisible();
+      const cancel = dialog.getByRole('button', { name: 'Cancel' });
+      expect(await cancel.evaluate(hit)).toBe(true);
+      expect((await cancel.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await expect(cancel).toBeFocused();
+      await cancel.tap();
+      await expect(dialog).not.toBeVisible();
+      await expect(notice).toBeVisible();
+      expect(await page.evaluate(() => (window as unknown as { recoveryCalls: string[] }).recoveryCalls.filter(c => c === 'new_scene' || c === 'export_scene'))).toEqual([]);
+      await newScene.tap();
+      const confirm = dialog.getByRole('button', { name: 'Confirm' });
+      expect(await confirm.evaluate(hit)).toBe(true);
+      expect((await confirm.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await confirm.tap();
+      await expect(notice).not.toBeVisible();
+      expect(await page.evaluate(() => (window as unknown as { recoveryCalls: string[] }).recoveryCalls.filter(c => c === 'new_scene'))).toEqual(['new_scene']);
+    });
+  });
 
   // Shorter than any phone in portrait, standing in for a landscape phone with
   // the on-screen keyboard up or enlarged text: here even the capped reason

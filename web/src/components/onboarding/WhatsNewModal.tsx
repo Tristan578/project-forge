@@ -2,6 +2,7 @@
 
 import { CheckCircle2 } from 'lucide-react';
 import { useOnboardingStore } from '@/stores/onboardingStore';
+import { useScrollLock } from '@spawnforge/ui';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 
 const recentFeatures = [
@@ -34,6 +35,7 @@ const recentFeatures = [
 export function WhatsNewModal() {
   const { showWhatsNew, dismissWhatsNew } = useOnboardingStore();
   const dialogRef = useDialogA11y(dismissWhatsNew);
+  useScrollLock(showWhatsNew);
 
   if (!showWhatsNew) return null;
 

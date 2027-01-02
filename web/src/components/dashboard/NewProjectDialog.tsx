@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useId } from 'react';
+import { useScrollLock } from '@spawnforge/ui';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { X } from 'lucide-react';
 
@@ -46,6 +47,7 @@ export function NewProjectDialog({ isOpen, onClose, onCreate }: NewProjectDialog
 
   const id = useId();
   const dialogRef = useDialogA11y(handleClose);
+  useScrollLock(isOpen);
 
   if (!isOpen) return null;
 

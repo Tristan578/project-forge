@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { CheckCircle2, Circle, ChevronDown, ChevronUp, X, Trophy } from 'lucide-react';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
@@ -186,7 +187,7 @@ export function OnboardingChecklist() {
     localStorage.setItem(STORAGE_KEY, '1');
   }, []);
 
-  if (dismissed) return null;
+  if (!useMessageTurn('checklist', !dismissed)) return null;
 
   const basicsTasks = CHECKLIST_TASKS.filter((t) => t.category === 'basics');
   const advancedTasks = CHECKLIST_TASKS.filter((t) => t.category === 'advanced');

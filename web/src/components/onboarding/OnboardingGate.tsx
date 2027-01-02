@@ -33,6 +33,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { lazyPart } from '@/components/editor/PartBoundary';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { isOrchestratorRunLive } from '@/stores/slices/orchestratorSlice';
@@ -128,8 +129,11 @@ export function OnboardingGate({ onRequestQuickStart, quickStartOpen }: Onboardi
     onRequestQuickStart();
   }, [onRequestQuickStart]);
 
+  const isDone = onboardingDone || onboardingCompleted || wizardDismissed;
+  const showsWizard = useMessageTurn('welcome', !isDone && !legacyDone && isNewUser && !aiPending);
+
   // New onboarding completed — no modals needed
-  if (onboardingDone || onboardingCompleted || wizardDismissed) {
+  if (isDone) {
     return null;
   }
 
@@ -144,7 +148,7 @@ export function OnboardingGate({ onRequestQuickStart, quickStartOpen }: Onboardi
   // unless their AI attempt is in progress, in which case the quick-start
   // dialog (or the running build) is what they are looking at.
   if (isNewUser) {
-    if (aiPending) return null;
+    if (!showsWizard) return null;
     return <OnboardingWizard onComplete={handleWizardComplete} onStartAi={handleStartAi} />;
   }
 

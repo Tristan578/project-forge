@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Plus, Box, Circle, Square, Cylinder, Triangle, Donut, Pill, Lightbulb, Sun, Flashlight, Mountain, RotateCcw } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { fitInWindow, fitInWindowAbove } from '@/lib/dom/fitInWindow';
 
 export type EntityType = 'cube' | 'sphere' | 'plane' | 'cylinder' | 'cone' | 'torus' | 'capsule' | 'terrain' | 'point_light' | 'directional_light' | 'spot_light';
@@ -50,6 +51,9 @@ const allActionItems = [
 
 export function AddEntityMenu({ onSpawn, opensUp = false }: AddEntityMenuProps) {
   const [open, setOpen] = useState(false);
+  // The compact menu occupies the same bottom workspace as passive notices.
+  // It must remain reachable without forcing a cookie-consent decision.
+  useMessageTurn('addMenu', open);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);

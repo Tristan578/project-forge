@@ -26,6 +26,7 @@ import { AlertTriangle } from 'lucide-react';
 import { Button, InlineAlert } from '@spawnforge/ui';
 import { getActiveEngineBackend, setPreferredBackend } from '@/hooks/useEngine';
 import { RENDER_ERROR_CLASS_LABEL, renderErrorCopy } from '@/lib/engine/renderErrorWire';
+import { useMessageTurn } from '@/hooks/useMessageTurn';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
 
 /** WCAG 2.5.5 target size, applied to every action (the library `md` size is 36px). */
@@ -50,7 +51,7 @@ export function RenderErrorNotice() {
     renderErrorNoticeActions.reload();
   }, []);
 
-  if (!notice) return null;
+  if (!useMessageTurn('render', notice !== null) || !notice) return null;
 
   const stopped = notice.outcome === 'stopped';
   const copy = renderErrorCopy(notice.errorClass, notice.outcome);
