@@ -234,14 +234,13 @@ mod scene_sample_tests {
         assert!(current_scene_sample_available(measured, false));
         assert_eq!(measured.entity_count, 2);
 
-        let mut pending = PendingCommands::default();
-        pending.queue_new_scene();
-        assert!(!current_scene_sample_available(measured, scene_replacement_pending(&pending)));
-        pending.new_scene_requests.clear();
-        pending.queue_scene_load(crate::core::pending::SceneLoadRequest { json: "{}".into() });
-        assert!(!current_scene_sample_available(measured, scene_replacement_pending(&pending)));
-        pending.scene_load_requests.clear();
-        assert!(!scene_replacement_pending(&pending));
+        let mut pending_new = PendingCommands::default();
+        pending_new.queue_new_scene();
+        assert!(!current_scene_sample_available(measured, scene_replacement_pending(&pending_new)));
+        let mut pending_load = PendingCommands::default();
+        pending_load.queue_scene_load(crate::core::pending::SceneLoadRequest { json: "{}".into() });
+        assert!(!current_scene_sample_available(measured, scene_replacement_pending(&pending_load)));
+        assert!(!scene_replacement_pending(&PendingCommands::default()));
 
         app.world_mut().resource_mut::<PerformanceMetrics>().invalidate_scene_sample();
         app.world_mut().despawn(a);

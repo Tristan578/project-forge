@@ -747,7 +747,7 @@ impl Plugin for SelectionPlugin {
             // LOD runtime: distance-based LOD level switching + performance metrics
             .add_systems(Update, performance::update_lod_levels.in_set(AnimationStepSet))
             .add_systems(Update, performance::regenerate_missing_lod_meshes)
-            .add_systems(Update, performance::collect_performance_metrics)
+            .add_systems(Update, crate::core::lod::collect_performance_metrics)
             // Script-facing command drains must stay active in exported games.
             .add_systems(Update, (
                 core_systems::apply_pending_transforms,

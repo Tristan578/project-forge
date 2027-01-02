@@ -9,8 +9,7 @@ use crate::core::{
     pending::PendingCommands,
 };
 // Split out of the `lod::{..}` group above rather than gating it whole: its
-// other members feed the always-active `update_lod_levels` and
-// `collect_performance_metrics`. `PerformanceBudget`'s only consumer is
+// other members feed the always-active LOD systems. `PerformanceBudget`'s only consumer is
 // `apply_performance_budget_commands`, which is already runtime-gated.
 #[cfg(not(feature = "runtime"))]
 use crate::core::lod::{PerformanceBudget, current_scene_sample_available, scene_replacement_pending};
@@ -257,5 +256,3 @@ pub(super) fn update_lod_levels(
         }
     }
 }
-
-pub(super) use crate::core::lod::collect_performance_metrics;
