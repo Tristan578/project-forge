@@ -50,6 +50,11 @@ async function meshOperation(label: string, send: (requestId: string) => MeshOpe
   }
 }
 
+const JOINT_TO_ITSELF: ExecutionResult = {
+  success: false,
+  error: 'A joint connects two objects, and connectedEntityId is the object itself. Nothing was changed.',
+};
+
 // ===== Handlers =====
 
 export const physicsJointHandlers: Record<string, ToolHandler> = {
@@ -173,7 +178,7 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
       z.object({
         entityId: zEntityId,
         jointType: zJointType.optional(),
-        connectedEntityId: z.string().optional(),
+        connectedEntityId: zEntityId,
         anchorSelf: zVec3.optional(),
         anchorOther: zVec3.optional(),
         axis: zVec3.optional(),
@@ -185,9 +190,10 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
 
     const { entityId, jointType, connectedEntityId, anchorSelf, anchorOther, axis, limits, motor } = p.data;
+    if (connectedEntityId === entityId) return JOINT_TO_ITSELF;
     const jointData: JointData = {
       jointType: jointType ?? 'revolute',
-      connectedEntityId: connectedEntityId ?? '',
+      connectedEntityId,
       anchorSelf: anchorSelf ?? [0, 0, 0],
       anchorOther: anchorOther ?? [0, 0, 0],
       axis: axis ?? [0, 1, 0],
@@ -203,7 +209,7 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
       z.object({
         entityId: zEntityId,
         jointType: zJointType.optional(),
-        connectedEntityId: z.string().optional(),
+        connectedEntityId: zEntityId.optional(),
         anchorSelf: zVec3.optional(),
         anchorOther: zVec3.optional(),
         axis: zVec3.optional(),
@@ -215,6 +221,7 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
 
     const { entityId, ...rest } = p.data;
+    if (rest.connectedEntityId === entityId) return JOINT_TO_ITSELF;
     const updates: Partial<JointData> = {};
     if (rest.jointType !== undefined) updates.jointType = rest.jointType;
     if (rest.connectedEntityId !== undefined) updates.connectedEntityId = rest.connectedEntityId;

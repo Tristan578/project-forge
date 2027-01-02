@@ -47,7 +47,7 @@ const formsOf = (schema: Schema): number => Math.max(
 /** An example value of a schema. Every parameter is given, so that no path is left out. */
 function example(schema: Schema, key: string, form = 0): unknown {
   if (/entityids$/i.test(key)) return ['b', 'c'];
-  if (/entityidb$/i.test(key)) return 'c';
+  if (/(entityidb|connectedentityid)$/i.test(key)) return 'c';
   if (/(entityid|targetentity)$/i.test(key)) return 'b';
   if (schema.anyOf) return example(schema.anyOf[Math.min(form, schema.anyOf.length - 1)], key, form);
   if (schema.enum) return schema.enum[0];
@@ -165,7 +165,7 @@ describe('a tool for an object that does not exist', () => {
   });
 
   // Each on its own: with another missing object in the call, nobody sees that one is not asked about.
-  const alsoNamed = commands.flatMap((tool) => ['entityIds', 'entityIdB', 'targetEntity']
+  const alsoNamed = commands.flatMap((tool) => ['entityIds', 'entityIdB', 'connectedEntityId', 'targetEntity']
     .filter((key) => tool.parameters?.properties?.[key]).map((key) => [tool.name, key, tool] as const));
   it.each(alsoNamed)('%s asks about %s too', async (name, key, { parameters }) => {
     start();
@@ -181,8 +181,8 @@ describe('a tool for an object that does not exist', () => {
     expect(answer).toEqual({ success: false, error: expect.stringContaining('no object with id gone') });
     expect(sent).toEqual([]);
   });
-  it('finds each of the three names in the manifest', () => {
-    expect(new Set(alsoNamed.map(([, key]) => key)).size).toBe(3);
+  it('finds each of the four names in the manifest', () => {
+    expect(new Set(alsoNamed.map(([, key]) => key)).size).toBe(4);
   });
 
   it('takes an object that the scene list does not have yet', async () => {
