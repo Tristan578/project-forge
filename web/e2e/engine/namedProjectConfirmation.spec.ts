@@ -62,23 +62,37 @@ test('named project recovery receives the actual engine replacement and graph be
   const beforeLayout = await read();
   await page.getByRole('button', { name: 'Layout', exact: true }).click();
   await page.getByRole('button', { name: /Scripting/ }).click();
-  await expect(page.locator('canvas#game-canvas')).toBeVisible(soon);
-  await expect.poll(async () => {
-    const state = await read();
-    return { project: state.project, revision: state.revision, confirmed: state.confirmed, receipt: state.receipt };
-  }, soon).toEqual({ project: beforeLayout.project, revision: beforeLayout.revision, confirmed: beforeLayout.confirmed, receipt: beforeLayout.receipt });
+  // Scripting deliberately opens Script Editor in front of the inactive Scene tab.
+  const scriptTab = page.getByRole('tab', { name: 'Script Editor', exact: true });
+  const sceneTab = page.getByRole('tab', { name: 'Scene', exact: true });
+  const canvas = page.locator('canvas#game-canvas');
+  await expect(scriptTab).toHaveAttribute('aria-selected', 'true', soon);
+  await expect(sceneTab).toHaveAttribute('aria-selected', 'false', soon);
+  await expect(canvas).toHaveCount(1, soon);
+  await expect(canvas).toBeHidden(soon);
+  await expect.poll(read, soon).toEqual(beforeLayout);
+  await sceneTab.click();
+  await expect(sceneTab).toHaveAttribute('aria-selected', 'true', soon);
+  await expect(canvas).toBeVisible(soon);
+  await expect.poll(read, soon).toEqual(beforeLayout);
   const newEntity = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', 'Post-layout probe', [0, 2, 0]));
   expect(newEntity).toBeTruthy();
   await expect.poll(async () => (await read()).entityIds.includes(newEntity!), soon).toBe(true);
-  expect((await read()).receipt).toBe(beforeLayout.receipt);
+  const beforeCompact = await read();
+  expect(beforeCompact.receipt).toBe(beforeLayout.receipt);
   const viewport = page.viewportSize();
   if (!viewport) throw new Error('Missing test viewport');
   await page.setViewportSize({ width: 900, height: viewport.height });
-  await expect(page.locator('canvas#game-canvas')).toBeVisible(soon);
+  await expect(canvas).toBeVisible(soon);
   await expect(page.getByRole('button', { name: 'Layout', exact: true })).toHaveCount(0);
-  expect((await read()).receipt).toBe(beforeLayout.receipt);
+  await expect.poll(read, soon).toEqual(beforeCompact);
   await page.setViewportSize(viewport);
   await expect(page.getByRole('button', { name: 'Layout', exact: true })).toBeVisible(soon);
-  expect((await read()).receipt).toBe(beforeLayout.receipt);
+  await expect(sceneTab).toBeVisible(soon);
+  // Desktop restores the workspace; select Scene if the saved tab is inactive.
+  if (await sceneTab.getAttribute('aria-selected') !== 'true') await sceneTab.click();
+  await expect(sceneTab).toHaveAttribute('aria-selected', 'true', soon);
+  await expect(canvas).toBeVisible(soon);
+  await expect.poll(read, soon).toEqual(beforeCompact);
   expect(mutations).toBe(0);
 });
