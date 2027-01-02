@@ -753,7 +753,9 @@ impl Plugin for SelectionPlugin {
             ).chain())
             // Script-facing command drains must stay active in exported games.
             .add_systems(Update, (
-                core_systems::apply_pending_transforms,
+                // Spawn uses deferred commands; same-frame transforms must see
+                // the new entity before draining updates (assistant placement).
+                core_systems::apply_pending_transforms.after(entity_factory::apply_spawn_requests),
                 core_systems::apply_pending_visibility,
                 entity_factory::apply_material_updates,
             ).in_set(PlayCommandSet))

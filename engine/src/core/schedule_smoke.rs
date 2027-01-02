@@ -1228,6 +1228,16 @@ fn scene_changes_invalidate_the_performance_sample_before_despawn() {
     }
 }
 
+/// Same-task spawn and transform commands must not drop the transform
+/// when Bevy has not yet applied the deferred spawn.
+#[test]
+fn the_transform_drain_runs_after_spawn_requests() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(
+        "core_systems::apply_pending_transforms.after(entity_factory::apply_spawn_requests)"
+    ), "transforms can drain before newly spawned entities exist");
+}
+
 /// The measured core collector is platform-neutral; bridge heap measurement
 /// follows the same fresh collection and queries observe the completed pair.
 #[test]
