@@ -16,7 +16,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { execFileSync } from 'child_process';
 import { randomUUID } from 'node:crypto';
-import { GENERATED_BY, sealGeneratedPage, classifyCommandPage, expectedCommandNames, legacyMatchesCurrentTemplate, scanCommandPages, verifyOwnedPaths } from './mcp-doc-ownership.mjs';
+import { GENERATED_BY, sealGeneratedPage, classifyCommandPage, readExactUtf8, expectedCommandNames, legacyMatchesCurrentTemplate, scanCommandPages, verifyOwnedPaths } from './mcp-doc-ownership.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -239,7 +239,7 @@ export function generateMcpDocs(manifestPath: string, outputDir: string): Genera
   // Read manifest
   let manifest: CommandManifest;
   try {
-    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as CommandManifest;
+    manifest = JSON.parse(readExactUtf8(manifestPath)) as CommandManifest;
   } catch (err) {
     return {
       generatedCount: 0,
@@ -258,7 +258,10 @@ export function generateMcpDocs(manifestPath: string, outputDir: string): Genera
     const rendered = new Map(manifest.commands.filter(cmd => allowed.has(cmd.name))
       .map(cmd => [cmd.name, generateCommandMdx(cmd, metadata)]));
     for (const [name, mdx] of rendered) {
-      if (classifyCommandPage(`${name}.mdx`, mdx) !== 'owned') {
+      // Validate the exact text that will reach disk. JSON may contain an
+      // escaped unpaired UTF-16 surrogate; UTF-8 encoding replaces it.
+      const serialized = Buffer.from(mdx, 'utf8').toString('utf8');
+      if (serialized !== mdx || classifyCommandPage(`${name}.mdx`, serialized) !== 'owned') {
         throw new Error(`Generated command frontmatter or ownership is invalid: ${name}.mdx`);
       }
     }
@@ -288,7 +291,7 @@ export function generateMcpDocs(manifestPath: string, outputDir: string): Genera
         fs.writeFileSync(staged, mdx, { encoding: 'utf8', flag: 'wx' });
         const old = previous.get(name);
         if (old) {
-          if (!fs.lstatSync(target).isFile() || fs.readFileSync(target, 'utf8') !== old.text) {
+          if (!fs.lstatSync(target).isFile() || readExactUtf8(target) !== old.text) {
             throw new Error(`Command page changed during generation: ${name}.mdx`);
           }
         } else {
@@ -311,7 +314,7 @@ export function generateMcpDocs(manifestPath: string, outputDir: string): Genera
     // Recheck ownership and bytes before pruning any previously owned file.
     for (const [name, page] of obsolete) {
       const file = path.join(outputDir, `${name}.mdx`);
-      if (!fs.lstatSync(file).isFile() || fs.readFileSync(file, 'utf8') !== page.text) {
+      if (!fs.lstatSync(file).isFile() || readExactUtf8(file) !== page.text) {
         throw new Error(`Obsolete command page changed during generation: ${name}.mdx`);
       }
     }

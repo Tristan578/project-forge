@@ -144,6 +144,16 @@ export function legacyMatchesCurrentTemplate(legacy, generated) {
   return normalize(legacy) === normalize(generated);
 }
 
+/** Read exactly representable UTF-8, never accept decoder replacement bytes as ownership. */
+export function readExactUtf8(file) {
+  const bytes = fs.readFileSync(file);
+  const text = bytes.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(bytes)) {
+    throw new Error(`Invalid UTF-8 file preserved: ${path.basename(file)}`);
+  }
+  return text;
+}
+
 /** Inspect only direct, regular MDX files; do not traverse symlinks. */
 export function scanCommandPages(outputDir) {
   if (!fs.lstatSync(outputDir).isDirectory()) throw new Error('Generated output path is not a regular directory');
@@ -152,7 +162,7 @@ export function scanCommandPages(outputDir) {
     if (!entry.name.endsWith('.mdx')) continue;
     if (!entry.isFile()) throw new Error(`Non-regular MDX path: ${entry.name}`);
     const file = path.join(outputDir, entry.name);
-    const text = fs.readFileSync(file, 'utf8');
+    const text = readExactUtf8(file);
     const ownership = classifyCommandPage(entry.name, text);
     if (ownership === 'ambiguous') throw new Error(`Ambiguous command MDX file preserved: ${entry.name}`);
     pages.set(entry.name.slice(0, -4), { ownership, text });

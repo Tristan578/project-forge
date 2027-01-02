@@ -108,6 +108,62 @@ describe('generated command ownership', () => {
     expect(fs.readFileSync(file, 'utf8')).toEqual(changed);
   });
 
+  it.each([
+    { ...cmd('new', 'public'), description: 'Bad \ud800' },
+    { ...cmd('new', 'public'), description: 'Bad \udc00' },
+    { ...cmd('new', 'public'), parameters: { type: 'object', properties: { arg: { type: 'string', description: 'Bad \ud800' } } } },
+  ])('preserves prior exact bytes when generated text cannot encode losslessly as UTF-8', invalid => {
+    write([cmd('old', 'public'), cmd('retired', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const before = files().map(name => [name, fs.readFileSync(path.join(output, name))]);
+    write([invalid]);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(files().map(name => [name, fs.readFileSync(path.join(output, name))])).toEqual(before);
+  });
+
+  it('preserves invalid UTF-8 existing bytes even when decoding would yield an otherwise valid fingerprint', () => {
+    write([{ ...cmd('old', 'public'), description: 'Literal replacement character: \ufffd' }, cmd('keep', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const file = path.join(output, 'old.mdx');
+    const original = fs.readFileSync(file);
+    const replacementBytes = Buffer.from('\ufffd', 'utf8');
+    const index = original.indexOf(replacementBytes);
+    expect(index).toBeGreaterThan(0);
+    const corrupted = Buffer.concat([original.subarray(0, index), Buffer.from([0xff]), original.subarray(index + replacementBytes.length)]);
+    expect(corrupted.toString('utf8')).toBe(original.toString('utf8'));
+    fs.writeFileSync(file, corrupted);
+    const before = files().map(name => [name, fs.readFileSync(path.join(output, name))]);
+    write([cmd('keep', 'public')]);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(files().map(name => [name, fs.readFileSync(path.join(output, name))])).toEqual(before);
+  });
+
+  it('refuses malformed raw UTF-8 in a manifest before JSON decoding and preserves all prior pages', () => {
+    write([cmd('old', 'public'), cmd('keep', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const before = files().map(name => [name, fs.readFileSync(path.join(output, name))]);
+    const encoded = Buffer.from(JSON.stringify({ commands: [{ ...cmd('new', 'public'), description: 'Literal \ufffd' }] }), 'utf8');
+    const replacementBytes = Buffer.from('\ufffd', 'utf8');
+    const index = encoded.indexOf(replacementBytes);
+    expect(index).toBeGreaterThan(0);
+    const malformed = Buffer.concat([encoded.subarray(0, index), Buffer.from([0xff]), encoded.subarray(index + replacementBytes.length)]);
+    expect(malformed.toString('utf8')).toBe(encoded.toString('utf8'));
+    fs.writeFileSync(manifest, malformed);
+    expect(generateMcpDocs(manifest, output).fatal).toBe(true);
+    expect(files().map(name => [name, fs.readFileSync(path.join(output, name))])).toEqual(before);
+  });
+
+  it('keeps and safely migrates genuine Unicode supplementary characters and U+FFFD', () => {
+    const description = 'Valid rocket \ud83d\ude80 and literal replacement \ufffd';
+    write([{ ...cmd('old', 'public'), description }]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    const file = path.join(output, 'old.mdx');
+    expect(matter(fs.readFileSync(file, 'utf8')).data.description).toBe(description);
+    write([cmd('new', 'public')]);
+    expect(generateMcpDocs(manifest, output).errors).toEqual([]);
+    expect(files()).toEqual(['new.mdx']);
+  });
+
   it('round-trips literal backslashes through the actual YAML parser before pruning', () => {
     vi.stubEnv('INCLUDE_INTERNAL', 'true');
     write([cmd('old_internal', 'internal'), cmd('old_public', 'public')]);
