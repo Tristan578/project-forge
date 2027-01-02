@@ -2,6 +2,8 @@ import React, { useEffect, useCallback } from 'react';
 import { Button, InlineAlert, Progress, cn } from '@spawnforge/ui';
 import { usePerformanceStore } from '@/stores/performanceStore';
 import { isTabHidden } from '@/lib/engine/engineAnswers';
+import { performanceContextKey, requestPerformanceStats } from '@/lib/engine/performanceQuery';
+import { useEditorStore } from '@/stores/editorStore';
 import { ChevronDown, ChevronUp, AlertTriangle, X } from 'lucide-react';
 import {
   buildMeasurementManifestAsync,
@@ -98,6 +100,10 @@ function usageStatus(usagePct: number, warningThreshold: number): Status {
 export function PerformanceProfiler() {
   const {
     stats,
+    engineStatsContext,
+    hasBrowserFrameSample,
+    setEngineStatsContext,
+    setBrowserFrameSampleAvailable,
     isProfilerVisible,
     isProfilerOpen,
     history,
@@ -113,6 +119,8 @@ export function PerformanceProfiler() {
     startSystemCapture,
     stopSystemCapture,
   } = usePerformanceStore();
+  const context = useEditorStore(performanceContextKey);
+  const engineReady = engineStatsContext === context;
 
   // Update stats periodically (every frame)
   useEffect(() => {
@@ -126,6 +134,12 @@ export function PerformanceProfiler() {
       const delta = now - lastTime;
       lastTime = now;
 
+      if (isTabHidden()) {
+        frameCount = 0;
+        fpsTime = 0;
+        frameId = requestAnimationFrame(updateFrame);
+        return;
+      }
       frameCount++;
       fpsTime += delta;
 
@@ -149,31 +163,68 @@ export function PerformanceProfiler() {
       frameId = requestAnimationFrame(updateFrame);
     };
 
+    const resetSample = () => {
+      lastTime = performance.now();
+      frameCount = 0;
+      fpsTime = 0;
+      setBrowserFrameSampleAvailable(false);
+    };
+    document.addEventListener('visibilitychange', resetSample);
     frameId = requestAnimationFrame(updateFrame);
 
     return () => {
+      document.removeEventListener('visibilitychange', resetSample);
       cancelAnimationFrame(frameId);
     };
-  }, [updateStats]);
+  }, [updateStats, setBrowserFrameSampleAvailable]);
 
-  // Triangles, draw calls, objects and memory come from the engine, which sends them
-  // only when it is asked.
+  // Query only while visible. Keep one in flight per panel/context and never
+  // adopt an answer after its effect is closed or the scene has changed.
   useEffect(() => {
+    setEngineStatsContext(null);
     if (!isProfilerVisible) return;
-    const ask = () => {
-      // The engine draws no frames then, and would answer every question at once later.
-      if (isTabHidden()) return;
-      try {
-        // Not through the store's dispatcher, which reports every command to analytics.
-        getWasmModule()?.handle_command('get_performance_stats', {});
-      } catch {
-        // best-effort only
+    let active = true;
+    let pending = false;
+    const ask = async () => {
+      if (!active || pending || isTabHidden()) return;
+      pending = true;
+      const answer = await requestPerformanceStats((_command, payload) => {
+        const wasm = getWasmModule();
+        if (!wasm) return { success: false };
+        // A bounded internal request ID, not arbitrary payload. Do not send
+        // one analytics event per polling tick through the tracked dispatcher.
+        return wasm.handle_command('get_performance_stats', payload) as { success?: boolean } | void;
+      }, useEditorStore.getState);
+      pending = false;
+      if (!active || isTabHidden() || performanceContextKey(useEditorStore.getState()) !== context) return;
+      if (!answer.ok) {
+        setEngineStatsContext(null);
+        return;
       }
+      const frame = answer.snapshot;
+      updateStats({
+        entityCount: frame.entityCount,
+        triangleCount: frame.triangleCount,
+        drawCalls: frame.drawCallEstimate,
+        wasmHeapSize: frame.wasmHeapBytes,
+        memoryUsage: frame.meshMemoryBytes / (1024 * 1024),
+      });
+      setEngineStatsContext(context);
     };
-    ask();
-    const timer = setInterval(ask, 1000);
-    return () => clearInterval(timer);
-  }, [isProfilerVisible]);
+    const onVisibility = () => {
+      if (isTabHidden()) setEngineStatsContext(null);
+      else void ask();
+    };
+    void ask();
+    const timer = setInterval(() => void ask(), 1000);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      setEngineStatsContext(null);
+    };
+  }, [isProfilerVisible, context, setEngineStatsContext, updateStats]);
 
   const handleToggle = useCallback(() => {
     setProfilerOpen(!isProfilerOpen);
@@ -184,12 +235,13 @@ export function PerformanceProfiler() {
   // Every metadata field the browser cannot expose is recorded as
   // 'unknown' by the builder (never a zero). Operation performance.FR-3.OP-01.
   const handleCapture = useCallback(async () => {
+    if (!engineReady || !hasBrowserFrameSample) return;
     const manifest = await buildMeasurementManifestAsync({
       backend: getActiveEngineBackend(),
       sampleCount: history.length,
     });
     captureReport({ stats, manifest, capturedAt: Date.now() });
-  }, [captureReport, history.length, stats]);
+  }, [captureReport, engineReady, hasBrowserFrameSample, history.length, stats]);
 
   // Manual system-timing capture (performance.FR-1.OP-01/OP-04). Arms the JS
   // session (store) AND signals the engine to begin/stop emitting per-frame
@@ -231,7 +283,11 @@ export function PerformanceProfiler() {
   const triangleStatus = usageStatus(triangleUsage, budget.warningThreshold);
   const drawCallStatus = usageStatus(drawCallUsage, budget.warningThreshold);
 
-  const hasWarnings = warnings.length > 0;
+  const visibleWarnings = warnings.filter((warning) =>
+    (engineReady || !['Triangle count approaching budget limit', 'Draw calls approaching budget limit'].includes(warning)) &&
+    (hasBrowserFrameSample || warning !== 'FPS below target'),
+  );
+  const hasWarnings = visibleWarnings.length > 0;
 
   // The hooks above keep measuring: the assistant reads the same numbers.
   if (!isProfilerVisible) return null;
@@ -276,11 +332,11 @@ export function PerformanceProfiler() {
       {!isProfilerOpen && (
         <div className="px-4 py-2 text-sm border-t border-[var(--sf-border)]">
           <div className="flex items-center gap-4">
-            <div className={STATUS_TEXT[fpsStatus]}>
-              {stats.fps} FPS
+            <div className={hasBrowserFrameSample ? STATUS_TEXT[fpsStatus] : UNMEASURED}>
+              {hasBrowserFrameSample ? `${stats.fps} FPS` : 'FPS unknown'}
             </div>
             <div className={SECONDARY}>
-              {stats.triangleCount.toLocaleString()} tris
+              {engineReady ? `${stats.triangleCount.toLocaleString()} tris` : 'Triangles unknown'}
             </div>
           </div>
         </div>
@@ -293,15 +349,15 @@ export function PerformanceProfiler() {
           <div>
             <div className="flex justify-between text-sm mb-1">
               <span>FPS</span>
-              <span className={cn(STATUS_TEXT[fpsStatus], fpsStatus === 'down' && 'font-medium')}>
-                {stats.fps}
+              <span className={cn(hasBrowserFrameSample ? STATUS_TEXT[fpsStatus] : UNMEASURED, hasBrowserFrameSample && fpsStatus === 'down' && 'font-medium')}>
+                {hasBrowserFrameSample ? stats.fps : 'unknown'}
               </span>
             </div>
             <div className="h-8 bg-[var(--sf-bg-elevated)] rounded-[var(--sf-radius-sm)] relative overflow-hidden">
               {/* Sparkline */}
               <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="FPS history sparkline">
                 <polyline
-                  points={history
+                  points={(hasBrowserFrameSample ? history : [])
                     .map((s, i) => {
                       const x = (i / 59) * 100;
                       const y = 100 - (s.fps / budget.targetFps) * 100;
@@ -320,23 +376,27 @@ export function PerformanceProfiler() {
           {/* Frame Time */}
           <div className="flex justify-between text-sm">
             <span className={SECONDARY}>Frame Time</span>
-            <span>{stats.frameTime.toFixed(2)} ms</span>
+            <span>{hasBrowserFrameSample ? `${stats.frameTime.toFixed(2)} ms` : 'unknown'}</span>
           </div>
+
+          <p className={cn('text-xs', SECONDARY)}>
+            {engineReady ? 'Engine counts are sampled every ten frames.' : 'Waiting for a measured engine snapshot.'}
+          </p>
 
           {/* Triangle Count */}
           <div>
             <div className="flex justify-between text-sm mb-1">
               <span>Triangles</span>
               <span className={triangleStatus === 'down' ? STATUS_TEXT.degraded : undefined}>
-                {stats.triangleCount.toLocaleString()} / {budget.maxTriangles.toLocaleString()}
+                {engineReady ? `${stats.triangleCount.toLocaleString()} / ${budget.maxTriangles.toLocaleString()}` : 'unknown'}
               </span>
             </div>
-            <Progress
+            {engineReady && <Progress
               value={Math.round(triangleUsage)}
               label="Triangle budget usage"
               className="h-2"
               style={statusFill(triangleStatus)}
-            />
+            />}
           </div>
 
           {/* Draw Calls */}
@@ -344,28 +404,28 @@ export function PerformanceProfiler() {
             <div className="flex justify-between text-sm mb-1">
               <span>Draw Calls</span>
               <span className={drawCallStatus === 'down' ? STATUS_TEXT.degraded : undefined}>
-                {stats.drawCalls} / {budget.maxDrawCalls}
+                {engineReady ? `${stats.drawCalls} / ${budget.maxDrawCalls}` : 'unknown'}
               </span>
             </div>
-            <Progress
+            {engineReady && <Progress
               value={Math.round(drawCallUsage)}
               label="Draw call budget usage"
               className="h-2"
               style={statusFill(drawCallStatus)}
-            />
+            />}
           </div>
 
           {/* Entity Count */}
           <div className="flex justify-between text-sm">
             <span className={SECONDARY}>Entities</span>
-            <span>{stats.entityCount}</span>
+            <span data-testid="performance-entity-count">{engineReady ? stats.entityCount : 'unknown'}</span>
           </div>
 
           {/* Memory: engine mesh memory and the JS heap, each unknown until measured */}
           <div className="flex justify-between text-sm">
             <span className={SECONDARY}>Mesh memory</span>
-            <span className={stats.memoryUsage === UNKNOWN ? UNMEASURED : undefined}>
-              {stats.memoryUsage === UNKNOWN ? 'unknown' : `${stats.memoryUsage.toFixed(1)} MB`}
+            <span className={!engineReady || stats.memoryUsage === UNKNOWN ? UNMEASURED : undefined}>
+              {!engineReady || stats.memoryUsage === UNKNOWN ? 'unknown' : `${stats.memoryUsage.toFixed(1)} MB`}
             </span>
           </div>
           <div className="flex justify-between text-sm">
@@ -378,7 +438,7 @@ export function PerformanceProfiler() {
           {/* Warnings: polite, since they refresh with the stats every second */}
           {hasWarnings && (
             <InlineAlert variant="warning" aria-label="Performance warnings" className="mt-3 space-y-1">
-              {warnings.map((warning, i) => (
+              {visibleWarnings.map((warning, i) => (
                 <div key={i} className="flex items-start gap-2 text-sm">
                   <AlertTriangle className={cn('w-4 h-4 flex-shrink-0 mt-0.5', STATUS_TEXT.degraded)} aria-hidden="true" />
                   <span>{warning}</span>
@@ -419,7 +479,7 @@ export function PerformanceProfiler() {
 
           {/* Manual capture */}
           <div className="mt-3 pt-3 border-t border-[var(--sf-border)]">
-            <Button type="button" size="sm" onClick={handleCapture} className="w-full">
+            <Button type="button" size="sm" onClick={handleCapture} disabled={!engineReady || !hasBrowserFrameSample} className="w-full">
               Capture report
             </Button>
           </div>

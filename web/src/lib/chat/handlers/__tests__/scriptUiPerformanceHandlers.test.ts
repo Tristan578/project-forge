@@ -3,11 +3,10 @@
  * Tests for scriptLibraryHandlers, uiBuilderHandlers, and performanceHandlers.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createMockStore } from './handlerTestUtils';
+import { createMockStore, answerPerformanceRequest } from './handlerTestUtils';
 import { scriptLibraryHandlers } from '../scriptLibraryHandlers';
 import { uiBuilderHandlers } from '../uiBuilderHandlers';
 import { performanceHandlers } from '../performanceHandlers';
-import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 
 // ---------------------------------------------------------------------------
 // scriptLibraryStore mock (dynamic import in handlers)
@@ -173,7 +172,7 @@ async function invokePerf(
   args: Record<string, unknown> = {},
 ) {
   // The engine answers. Tools that do not wait for it take no notice.
-  const dispatchCommand = vi.fn(() => { offerEngineAnswer('PERFORMANCE_STATS', {}); });
+  const dispatchCommand = vi.fn((_command: string, payload: unknown) => { answerPerformanceRequest(payload); });
   const store = createMockStore();
   const result = await performanceHandlers[name](args, {
     store,
@@ -944,9 +943,10 @@ describe('performanceHandlers', () => {
     it('retrieves stats', async () => {
       const { result, dispatchCommand } = await invokePerf('get_performance_stats');
       expect(result.success).toBe(true);
-      expect(dispatchCommand).toHaveBeenCalledWith('get_performance_stats', {});
+      expect(dispatchCommand).toHaveBeenCalledWith('get_performance_stats', { requestId: expect.any(String) });
       const r = result.result as Record<string, unknown>;
-      expect(r.stats).toEqual(mockPerformanceStats);
+      expect(r.stats).toMatchObject({ fps: 60, drawCalls: 100, triangleCount: 50_000, memoryUsage: 1 });
+      expect(r.fpsSource).toBe('engine-frame');
     });
   });
 

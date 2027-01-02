@@ -26,7 +26,9 @@ pub struct SetPerformanceBudgetRequest {
 }
 
 #[derive(Debug, Clone)]
-pub struct GetPerformanceStatsRequest;
+pub struct GetPerformanceStatsRequest {
+    pub request_id: Option<String>,
+}
 
 #[derive(Debug, Clone)]
 pub struct OptimizeSceneRequest;
@@ -122,9 +124,9 @@ pub fn bridge_set_performance_budget(
     .is_some()
 }
 
-pub fn bridge_get_performance_stats() -> bool {
+pub fn bridge_get_performance_stats(request_id: Option<String>) -> bool {
     super::with_pending(|pc| {
-        pc.queue_get_performance_stats(GetPerformanceStatsRequest);
+        pc.queue_get_performance_stats(GetPerformanceStatsRequest { request_id });
     })
     .is_some()
 }

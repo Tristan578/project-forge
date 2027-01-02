@@ -112,4 +112,14 @@ pub struct PerformanceMetrics {
     pub mesh_memory_bytes: u64,
     /// Frame counter for throttling metrics collection.
     pub frame_counter: u32,
+    /// True only after expensive metrics were collected for the current scene.
+    pub scene_sample_valid: bool,
+}
+
+impl PerformanceMetrics {
+    /// A newly opened scene must not inherit the previous scene's cached measurements.
+    pub fn invalidate_scene_sample(&mut self) {
+        self.scene_sample_valid = false;
+        self.frame_counter = 0;
+    }
 }

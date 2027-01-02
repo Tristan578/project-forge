@@ -1,17 +1,27 @@
-/** `get_performance_stats` with the real store and the real event handler. */
+/** @vitest-environment jsdom */
+/** Correlated performance answers, using the real store and event handler. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlePerformanceEvent } from '@/hooks/events/performanceEvents';
 import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { DEFAULT_PERFORMANCE_STATS, usePerformanceStore } from '@/stores/performanceStore';
+import { useEditorStore } from '@/stores/editorStore';
 import { createMockStore } from './handlerTestUtils';
 import { performanceHandlers } from '../performanceHandlers';
 
-const ask = (dispatchCommand: () => { success: boolean } | void) =>
-  performanceHandlers.get_performance_stats({}, { store: createMockStore(), dispatchCommand });
+const ask = (dispatchCommand: (command: string, payload: unknown) => { success: boolean } | void) =>
+  performanceHandlers.get_performance_stats({}, { store: createMockStore(), getCurrentStore: useEditorStore.getState, dispatchCommand });
 
-/** What `useEngineEvents` does with the event of a later frame. */
-function engineReports(triangleCount: number): void {
+function dispatch() {
+  return vi.fn((_command: string, _payload: unknown) => ({ success: true }));
+}
+function requestId(mock: ReturnType<typeof dispatch>) {
+  return (mock.mock.calls[0][1] as { requestId?: string }).requestId;
+}
+
+/** What the event hub does with a later-frame answer. */
+function engineReports(triangleCount: number, id?: string, metricsAvailable = true): void {
   const payload = {
+    requestId: id, metricsAvailable,
     fps: 3, frameTimeMs: 333, entityCount: 1000, triangleCount, drawCallEstimate: 900, wasmHeapBytes: 0, meshMemoryBytes: 1024 * 1024,
   };
   offerEngineAnswer('PERFORMANCE_STATS', payload);
@@ -20,29 +30,86 @@ function engineReports(triangleCount: number): void {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  // From the scene that was open before. The profiler has measured the frame rate since.
+  useEditorStore.setState({ projectId: 'test-project', projectRevision: 10, sceneOperationRevision: 20 });
   usePerformanceStore.setState({ stats: { ...DEFAULT_PERFORMANCE_STATS, fps: 58, triangleCount: 12, entityCount: 1 } });
 });
 afterEach(() => vi.useRealTimers());
 
 describe('get_performance_stats', () => {
-  it('gives the numbers that the engine sends for this question, with the measured frame rate', async () => {
-    const answer = ask(() => ({ success: true }));
-    engineReports(12_000);
-
+  it('ignores an earlier or panel answer and returns only the correlated frame', async () => {
+    const d = dispatch();
+    const answer = ask(d);
+    const id = requestId(d);
+    engineReports(77, 'other-request');
+    engineReports(12_000, id);
     expect(await answer).toMatchObject({
       success: true,
-      result: { stats: { triangleCount: 12_000, drawCalls: 900, entityCount: 1000, memoryUsage: 1, fps: 58 } },
+      result: {
+        stats: { triangleCount: 12_000, drawCalls: 900, entityCount: 1000, memoryUsage: 1, fps: 3 },
+        fpsSource: 'engine-frame',
+      },
     });
+    expect(id).toEqual(expect.any(String));
+  });
+
+  it('does not cross-wire two concurrent requests with out-of-order responses', async () => {
+    const a = dispatch(), b = dispatch();
+    const first = ask(a), second = ask(b);
+    engineReports(22, requestId(b));
+    engineReports(11, requestId(a));
+    expect(await first).toMatchObject({ success: true, result: { stats: { triangleCount: 11 } } });
+    expect(await second).toMatchObject({ success: true, result: { stats: { triangleCount: 22 } } });
+  });
+
+  it('fails when the captured scene context changes before the matching reply', async () => {
+    const d = dispatch(); const answer = ask(d);
+    useEditorStore.setState({ sceneOperationRevision: 21 });
+    engineReports(123, requestId(d));
+    expect(await answer).toMatchObject({ success: false, error: expect.stringMatching(/scene|project/i) });
+  });
+
+  it('does not return zeroes from an unmeasured engine resource', async () => {
+    const d = dispatch(); const answer = ask(d);
+    engineReports(0, requestId(d), false);
+    expect(await answer).toMatchObject({ success: false, error: expect.stringMatching(/not.*measur|unavailable/i) });
+  });
+
+  it('rejects malformed measurements bearing the correct request ID', async () => {
+    const d = dispatch(); const answer = ask(d);
+    offerEngineAnswer('PERFORMANCE_STATS', { requestId: requestId(d), metricsAvailable: true, fps: Number.NaN });
+    expect(await answer).toMatchObject({ success: false, error: expect.stringContaining('invalid performance measurement') });
+  });
+
+  it('an untagged legacy event cannot satisfy a correlated pending request', async () => {
+    const answer = ask(dispatch());
+    engineReports(77);
+    await vi.advanceTimersByTimeAsync(ENGINE_ANSWER_TIMEOUT_MS);
+    expect(await answer).toMatchObject({ success: false, error: expect.stringContaining('did not send its numbers') });
+  });
+
+  it('accepts real measured zero triangles', async () => {
+    const d = dispatch(); const answer = ask(d);
+    engineReports(0, requestId(d));
+    expect(await answer).toMatchObject({ success: true, result: { stats: { triangleCount: 0 } } });
   });
 
   it('fails with a reason when no answer comes, and gives no old numbers', async () => {
-    const answer = ask(() => ({ success: true }));
+    const answer = ask(dispatch());
     await vi.advanceTimersByTimeAsync(ENGINE_ANSWER_TIMEOUT_MS);
     expect(await answer).toEqual({ success: false, error: expect.stringContaining('did not send its numbers') });
   });
 
   it('fails at once when the engine refuses the question', async () => {
     expect((await ask(() => ({ success: false }))).success).toBe(false);
+  });
+
+  it('does not dispatch while the tab is hidden', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      const d = dispatch();
+      const answer = ask(d);
+      expect(await answer).toMatchObject({ success: false });
+      expect(d).not.toHaveBeenCalled();
+    } finally { hidden.mockRestore(); }
   });
 });

@@ -28,6 +28,7 @@ use crate::core::{
     environment::EnvironmentSettings,
     history::{EntitySnapshot as HistEntitySnapshot, HistoryStack},
     input::InputMap,
+    lod::PerformanceMetrics,
     pending_commands::{EntityType, PendingCommands, SetProjectTypeRequest},
     post_processing::PostProcessingSettings,
     quality::QualitySettings,
@@ -364,7 +365,7 @@ pub(super) fn apply_scene_load(
     // this system is at the cap, so `tilesets` below and `quality` here could
     // not be added flat.
     (mut meshes, mut materials, mut quality): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<QualitySettings>),
-    (mut tilesets, mode, mut snapshot): (ResMut<TilesetRegistry>, Res<EngineMode>, ResMut<SceneSnapshot>),
+    (mut tilesets, mode, mut snapshot, mut performance): (ResMut<TilesetRegistry>, Res<EngineMode>, ResMut<SceneSnapshot>, Option<ResMut<PerformanceMetrics>>),
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
 ) {
@@ -383,6 +384,11 @@ pub(super) fn apply_scene_load(
             return;
         }
     };
+
+    // Only a successfully accepted scene change retires the expensive sample.
+    if let Some(metrics) = performance.as_mut() {
+        metrics.invalidate_scene_sample();
+    }
 
     // 1. Despawn all existing entities
     for entity in existing_entities.iter() {
@@ -584,7 +590,7 @@ pub(super) fn apply_new_scene(
     mut asset_registry: ResMut<AssetRegistry>,
     mut post_processing_settings: ResMut<PostProcessingSettings>,
     mut bus_config: ResMut<AudioBusConfig>,
-    (mut tilesets, mode, mut snapshot): (ResMut<TilesetRegistry>, Res<EngineMode>, ResMut<SceneSnapshot>),
+    (mut tilesets, mode, mut snapshot, mut performance): (ResMut<TilesetRegistry>, Res<EngineMode>, ResMut<SceneSnapshot>, Option<ResMut<PerformanceMetrics>>),
     mut quality: ResMut<QualitySettings>,
     existing_entities: Query<Entity, (With<EntityId>, Without<entity_factory::Undeletable>)>,
     mut selection: ResMut<Selection>,
@@ -594,6 +600,11 @@ pub(super) fn apply_new_scene(
         return;
     }
     pending.new_scene_requests.clear();
+
+    // Only a successfully accepted scene change retires the expensive sample.
+    if let Some(metrics) = performance.as_mut() {
+        metrics.invalidate_scene_sample();
+    }
 
     // 1. Despawn all existing entities
     for entity in existing_entities.iter() {

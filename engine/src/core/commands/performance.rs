@@ -18,7 +18,7 @@ pub fn dispatch(command: &str, payload: &Value) -> Option<CommandResult> {
         "set_lod" => Some(handle_set_lod(payload)),
         "generate_lods" => Some(handle_generate_lods(payload)),
         "set_performance_budget" => Some(handle_set_performance_budget(payload)),
-        "get_performance_stats" => Some(handle_get_performance_stats()),
+        "get_performance_stats" => Some(handle_get_performance_stats(payload)),
         "optimize_scene" => Some(handle_optimize_scene()),
         "set_lod_distances" => Some(handle_set_lod_distances(payload)),
         "set_simplification_backend" => Some(handle_set_simplification_backend(payload)),
@@ -144,12 +144,15 @@ fn handle_set_performance_budget(payload: &Value) -> CommandResult {
     ))
 }
 
-fn handle_get_performance_stats() -> CommandResult {
+fn handle_get_performance_stats(payload: &Value) -> CommandResult {
+    // Legacy callers may omit the ID; reuse the canonical bounded, control-
+    // character-free correlation contract for the optional identifier.
+    let request_id = super::scene::parse_request_id(payload, "get_performance_stats")?;
     #[cfg(feature = "runtime")]
-    return editor_only("get_performance_stats", ());
+    return editor_only("get_performance_stats", request_id);
 
     #[cfg(not(feature = "runtime"))]
-    queued(bridge_get_performance_stats())
+    queued(bridge_get_performance_stats(request_id))
 }
 
 fn handle_optimize_scene() -> CommandResult {
@@ -322,10 +325,8 @@ mod tests {
         }
     }
 
-    /// The commands that read a payload at all. `get_performance_stats` and
-    /// `optimize_scene` take none, so there is no field for them to be missing
-    /// or wrongly typed; `a_payloadless_command_ignores_its_payload` covers what
-    /// they do instead.
+    /// The commands with required fields. Performance stats accepts only an
+    /// optional correlation ID, tested separately; optimize_scene has none.
     const PAYLOAD_COMMANDS: &[&str] = &[
         "set_lod",
         "generate_lods",
@@ -382,6 +383,18 @@ mod tests {
     fn get_performance_stats_queues_a_request() {
         let pending = queue_after("get_performance_stats", json!({}));
         assert_eq!(pending.get_performance_stats_requests.len(), 1);
+        assert_eq!(pending.get_performance_stats_requests[0].request_id, None);
+    }
+
+    #[test]
+    fn get_performance_stats_preserves_bounded_request_id() {
+        let pending = queue_after("get_performance_stats", json!({ "requestId": "performance-42" }));
+        assert_eq!(pending.get_performance_stats_requests[0].request_id.as_deref(), Some("performance-42"));
+        for invalid in [json!(42), json!(""), json!("x".repeat(65)), json!("bad\nline")] {
+            let (result, pending) = dispatch_with_queue("get_performance_stats", json!({ "requestId": invalid }));
+            assert!(result.is_err());
+            assert!(pending.get_performance_stats_requests.is_empty());
+        }
     }
 
     #[test]
@@ -414,9 +427,8 @@ mod tests {
         }
     }
 
-    /// `get_performance_stats` and `optimize_scene` take no arguments, so
-    /// whatever arrives with them is inert. Pin that: if either grows a payload,
-    /// this test is where the decision has to be made explicitly.
+    /// Unrelated fields stay inert for legacy callers; performance stats now
+    /// optionally accepts requestId, explicitly tested above.
     #[test]
     fn a_payloadless_command_ignores_its_payload() {
         for command in ["get_performance_stats", "optimize_scene"] {
@@ -424,7 +436,7 @@ mod tests {
                 dispatch_with_queue(command, json!({ "nonsense": [1, 2, 3], "target": null }));
             assert!(
                 result.is_ok(),
-                "`{command}` takes no payload but rejected one: {result:?}"
+                "`{command}` rejected unrelated legacy payload fields: {result:?}"
             );
         }
     }

@@ -170,13 +170,6 @@ function triangleGlb(): string {
 // #10635. A model has no mesh on the object that the author selects: its meshes are on parts below it.
 test('a merge or a cut without two shapes changes nothing and says why @engine-smoke', async ({ page, editor }) => {
   await editor.load();
-  // The engine reports an animation when it finds the player on a part of the model. So
-  // a report proves that the parts are there.
-  const animated = await page.evaluateHandle(() => {
-    const ids = new Set<string>();
-    (window.__EDITOR_STORE as Store).subscribe(({ primaryAnimation }) => { if (primaryAnimation) ids.add(primaryAnimation.entityId); });
-    return ids;
-  });
   await page.evaluate((glb) => {
     const { spawnEntity, importGltf } = (window.__EDITOR_STORE as Store).getState();
     spawnEntity('cube', 'Box', [1, 0, 0]);
@@ -187,10 +180,18 @@ test('a merge or a cut without two shapes changes nothing and says why @engine-s
     }
   }, triangleGlb());
   await expect.poll(() => parents(page), soon).toMatchObject({ Box: null, Lamp: null, Robot: null, Car: null });
-  await expect.poll(() => animated.evaluate((ids) => {
-    const { nodes } = (window.__EDITOR_STORE as Store).getState().sceneGraph;
-    return [...ids].map((id) => nodes[id]?.name).sort();
-  }), soon).toEqual(['Car', 'Robot']);
+  // The engine reports the animation of a selected model when it has found the player on a part
+  // of it. So a report proves that the parts are there.
+  for (const name of ['Robot', 'Car']) {
+    const model = await page.evaluate((wanted) => {
+      const { sceneGraph, selectEntity } = (window.__EDITOR_STORE as Store).getState();
+      const { entityId } = Object.values(sceneGraph.nodes).find((node) => node.name === wanted)!;
+      selectEntity(entityId, 'replace');
+      return entityId;
+    }, name);
+    await expect.poll(() => page.evaluate(() =>
+      (window.__EDITOR_STORE as Store).getState().primaryAnimation?.entityId), soon).toBe(model);
+  }
   const before = await parents(page);
 
   const run = (action: 'combineMeshes' | 'csgUnion' | 'csgSubtract' | 'csgIntersect', a: string, b: string) => page.evaluate(([name, ...wanted]) => {

@@ -13,11 +13,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 beforeEach(() => {
   vi.resetModules();
 });
-import { invokeHandler, createMockStore } from './handlerTestUtils';
+import { invokeHandler, createMockStore, answerPerformanceRequest } from './handlerTestUtils';
 import { assetHandlers } from '../assetHandlers';
 import { materialHandlers } from '../materialHandlers';
 import { performanceHandlers } from '../performanceHandlers';
-import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { RAW_BASE64_REFUSAL } from '@/lib/engine/textureFormatGuard';
 import type { ToolCallContext } from '../types';
 
@@ -543,18 +542,18 @@ describe('performanceHandlers — set_performance_budget', () => {
 describe('performanceHandlers — get_performance_stats', () => {
   it('dispatches get_performance_stats command', async () => {
     const store = createMockStore();
-    const dispatchCommand = vi.fn(() => { offerEngineAnswer('PERFORMANCE_STATS', {}); });
+    const dispatchCommand = vi.fn((_command: string, payload: unknown) => { answerPerformanceRequest(payload); });
     const result = await performanceHandlers['get_performance_stats'](
       {},
       { store, dispatchCommand } as ToolCallContext
     );
     expect(result.success).toBe(true);
-    expect(dispatchCommand).toHaveBeenCalledWith('get_performance_stats', {});
+    expect(dispatchCommand).toHaveBeenCalledWith('get_performance_stats', { requestId: expect.any(String) });
   });
 
-  it('returns stats from performanceStore', async () => {
+  it('returns stats from the correlated engine response', async () => {
     const store = createMockStore();
-    const dispatchCommand = vi.fn(() => { offerEngineAnswer('PERFORMANCE_STATS', {}); });
+    const dispatchCommand = vi.fn((_command: string, payload: unknown) => { answerPerformanceRequest(payload); });
     const result = await performanceHandlers['get_performance_stats'](
       {},
       { store, dispatchCommand } as ToolCallContext

@@ -1211,6 +1211,8 @@ pub fn emit_lod_changed(entity_id: &str, current_lod: u8, distances: &[f32; 3]) 
 
 /// Emit performance stats with full metrics.
 pub fn emit_performance_stats(
+    request_id: Option<String>,
+    metrics_available: bool,
     fps: f32,
     frame_time_ms: f32,
     entity_count: u32,
@@ -1222,6 +1224,9 @@ pub fn emit_performance_stats(
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct PerformanceStatsPayload {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        request_id: Option<String>,
+        metrics_available: bool,
         fps: f32,
         frame_time_ms: f32,
         entity_count: u32,
@@ -1232,6 +1237,8 @@ pub fn emit_performance_stats(
     }
 
     emit_event("PERFORMANCE_STATS", &PerformanceStatsPayload {
+        request_id,
+        metrics_available,
         fps,
         frame_time_ms,
         entity_count,

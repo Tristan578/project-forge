@@ -218,6 +218,10 @@ function storeBaseline(report: PerformanceReport | null): void {
 
 interface PerformanceState {
   stats: PerformanceStats;
+  /** Scene context of the last correlated engine counts; null means unavailable. */
+  engineStatsContext: string | null;
+  /** True only after the browser has measured a full second of frames. */
+  hasBrowserFrameSample: boolean;
   /** The Performance box is on screen. Closed until someone asks for it (#10805). */
   isProfilerVisible: boolean;
   /** The box shows all its details. */
@@ -248,6 +252,8 @@ interface PerformanceState {
 
   // Actions
   updateStats: (stats: Partial<PerformanceStats>) => void;
+  setEngineStatsContext: (context: string | null) => void;
+  setBrowserFrameSampleAvailable: (available: boolean) => void;
   setProfilerVisible: (visible: boolean) => void;
   setProfilerOpen: (open: boolean) => void;
   setBudget: (budget: Partial<PerformanceBudget>) => void;
@@ -298,6 +304,8 @@ const defaultBudget: PerformanceBudget = {
 
 export const usePerformanceStore = create<PerformanceState>((set) => ({
   stats: { ...DEFAULT_PERFORMANCE_STATS },
+  engineStatsContext: null,
+  hasBrowserFrameSample: false,
   isProfilerVisible: false,
   isProfilerOpen: false,
   history: [],
@@ -322,19 +330,29 @@ export const usePerformanceStore = create<PerformanceState>((set) => ({
 
       // Check budget violations
       const checks: [string, boolean][] = [
-        ['Triangle count approaching budget limit', updatedStats.triangleCount > state.budget.maxTriangles * state.budget.warningThreshold],
-        ['Draw calls approaching budget limit', updatedStats.drawCalls > state.budget.maxDrawCalls * state.budget.warningThreshold],
-        ['FPS below target', updatedStats.fps < state.budget.targetFps * 0.9],
+        ['Triangle count approaching budget limit', (state.engineStatsContext !== null || newStats.triangleCount !== undefined) && updatedStats.triangleCount > state.budget.maxTriangles * state.budget.warningThreshold],
+        ['Draw calls approaching budget limit', (state.engineStatsContext !== null || newStats.drawCalls !== undefined) && updatedStats.drawCalls > state.budget.maxDrawCalls * state.budget.warningThreshold],
+        ['FPS below target', (state.hasBrowserFrameSample || newStats.fps !== undefined) && updatedStats.fps < state.budget.targetFps * 0.9],
       ];
       const otherWarnings = state.warnings.filter((warning) => !checks.some(([text]) => text === warning));
 
       return {
         stats: updatedStats,
+        hasBrowserFrameSample: state.hasBrowserFrameSample || newStats.fps !== undefined,
         history: newHistory,
         warnings: [...otherWarnings, ...checks.filter(([, isOver]) => isOver).map(([text]) => text)],
       };
     }),
 
+  setEngineStatsContext: (context) => set((state) => ({
+    engineStatsContext: context,
+    warnings: context === null ? state.warnings.filter((warning) =>
+      warning !== 'Triangle count approaching budget limit' && warning !== 'Draw calls approaching budget limit') : state.warnings,
+  })),
+  setBrowserFrameSampleAvailable: (available) => set((state) => ({
+    hasBrowserFrameSample: available,
+    warnings: available ? state.warnings : state.warnings.filter((warning) => warning !== 'FPS below target'),
+  })),
   setProfilerVisible: (visible) => set({ isProfilerVisible: visible }),
   setProfilerOpen: (open) => set({ isProfilerOpen: open }),
 

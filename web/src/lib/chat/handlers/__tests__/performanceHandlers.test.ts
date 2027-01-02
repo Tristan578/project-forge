@@ -129,9 +129,9 @@ describe('performanceHandlers', () => {
       const { result } = await invokeHandler(performanceHandlers, 'get_performance_stats', {});
 
       expect(result.success).toBe(true);
-      const stats = (result.result as { stats: typeof mockStats }).stats;
-      expect(stats.triangles).toBe(50000);
-      expect(stats.drawCalls).toBe(80);
+      const stats = (result.result as { stats: { triangleCount: number; drawCalls: number; fps: number } }).stats;
+      expect(stats.triangleCount).toBe(50000);
+      expect(stats.drawCalls).toBe(100);
       expect(stats.fps).toBe(60);
     });
   });

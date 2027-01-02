@@ -199,6 +199,7 @@ describe('handlePhysicsEvent', () => {
         // so PHYSICS_CHANGED for the newly picked entity is handled while the
         // store still reports the PREVIOUS primary.
         actions.primaryId = 'old-entity';
+        Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new-entity' });
 
         const result = handlePhysicsEvent(
           'PHYSICS_CHANGED',
@@ -242,7 +243,7 @@ describe('handlePhysicsEvent', () => {
         expect(actions.setPrimaryPhysics).not.toHaveBeenCalled();
       });
 
-      it('applies once the user selects the entity the event described', async () => {
+      it('drops a report before any description even if the user then selects that entity', async () => {
         actions.primaryId = null;
 
         handlePhysicsEvent(
@@ -256,8 +257,16 @@ describe('handlePhysicsEvent', () => {
         await Promise.resolve();
         await Promise.resolve();
 
+        expect(actions.setPrimaryPhysics).not.toHaveBeenCalled();
+        handlePhysicsEvent(
+          'PHYSICS_CHANGED',
+          { entityId: 'crate-3', enabled: true, bodyType: 'dynamic', friction: 0.9 },
+          mockSetGet.set,
+          mockSetGet.get
+        );
+
         expect(actions.setPrimaryPhysics).toHaveBeenCalledWith(
-          { bodyType: 'dynamic', friction: 0.6 },
+          { bodyType: 'dynamic', friction: 0.9 },
           true
         );
       });
@@ -332,6 +341,7 @@ describe('handlePhysicsEvent', () => {
 
     it('applies a late-resolving selection change (viewport pick)', async () => {
       actions.primaryId = 'old-entity';
+      Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new-entity' });
 
       handlePhysicsEvent('JOINT_CHANGED', wire('new-entity'), mockSetGet.set, mockSetGet.get);
       expect(actions.setPrimaryJoint).not.toHaveBeenCalled();
@@ -1165,6 +1175,7 @@ describe('handlePhysicsEvent', () => {
      */
     it('JOINT_REMOVED clears once the entity becomes primary on the next microtask', async () => {
       actions.primaryId = 'old';
+      Object.defineProperty(actions, 'describedId', { configurable: true, value: 'new' });
 
       expect(
         handlePhysicsEvent('JOINT_REMOVED', { entityId: 'new' }, mockSetGet.set, mockSetGet.get)

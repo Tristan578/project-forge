@@ -67,7 +67,7 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
   'components/editor/PerformanceProfiler.tsx': {
     calls: 1,
     reason:
-      'a fixed {} for get_performance_stats, asked once a second; through the store dispatcher each question would also be an analytics event',
+      'a bounded generated requestId only for get_performance_stats, at most once per second per visible panel; through the store dispatcher each question would also be an analytics event',
   },
   'hooks/usePointerLock.ts': { calls: 1, reason: 'fixed { dx, dy } literal' },
   'lib/play/startPublishedGame.ts': {

@@ -157,10 +157,15 @@ pub fn apply_performance_budget_commands(
         }
     }
 
-    // Process get_performance_stats requests — emit cached metrics
-    for _request in pending.get_performance_stats_requests.drain(..) {
-        if let Some(ref m) = metrics {
+    // A replacement queued in this frame may not have reached its drain yet.
+    // Do not associate the outgoing sample with a query for the new scene.
+    let replacement_pending = scene_replacement_pending(&pending);
+    // Process get_performance_stats requests — emit only current-scene metrics.
+    for request in pending.get_performance_stats_requests.drain(..) {
+        if let Some(m) = metrics.as_ref().filter(|m| current_scene_sample_available(m, replacement_pending)) {
             events::emit_performance_stats(
+                request.request_id,
+                true,
                 m.fps,
                 m.frame_time_ms,
                 m.entity_count,
@@ -170,9 +175,19 @@ pub fn apply_performance_budget_commands(
                 m.mesh_memory_bytes,
             );
         } else {
-            events::emit_performance_stats(0.0, 0.0, 0, 0, 0, 0, 0);
+            events::emit_performance_stats(request.request_id, false, 0.0, 0.0, 0, 0, 0, 0, 0);
         }
     }
+}
+
+#[cfg(not(feature = "runtime"))]
+fn current_scene_sample_available(metrics: &PerformanceMetrics, replacement_pending: bool) -> bool {
+    metrics.scene_sample_valid && !replacement_pending
+}
+
+#[cfg(not(feature = "runtime"))]
+fn scene_replacement_pending(pending: &PendingCommands) -> bool {
+    !pending.scene_load_requests.is_empty() || !pending.new_scene_requests.is_empty()
 }
 
 /// System that detects entities with `LodData` (auto_generate=true) but missing
@@ -327,4 +342,48 @@ pub(super) fn collect_performance_metrics(
         }
     }
     metrics.mesh_memory_bytes = mesh_mem;
+    metrics.scene_sample_valid = true;
+}
+
+#[cfg(all(test, not(feature = "runtime")))]
+mod scene_sample_tests {
+    use super::*;
+
+    #[test]
+    fn replacement_retires_the_old_sample_until_the_tenth_fresh_frame() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<PerformanceMetrics>()
+            .add_systems(Update, collect_performance_metrics);
+        let a = app.world_mut().spawn(EntityId("outgoing-a".into())).id();
+        let b = app.world_mut().spawn(EntityId("outgoing-b".into())).id();
+        for _ in 0..METRICS_COLLECTION_INTERVAL {
+            app.update();
+        }
+        let measured = app.world().resource::<PerformanceMetrics>();
+        assert!(current_scene_sample_available(measured, false));
+        assert_eq!(measured.entity_count, 2);
+
+        let mut pending = PendingCommands::default();
+        pending.queue_new_scene();
+        assert!(!current_scene_sample_available(measured, scene_replacement_pending(&pending)));
+        pending.new_scene_requests.clear();
+        pending.queue_scene_load(crate::core::pending::SceneLoadRequest { json: "{}".into() });
+        assert!(!current_scene_sample_available(measured, scene_replacement_pending(&pending)));
+        pending.scene_load_requests.clear();
+        assert!(!scene_replacement_pending(&pending));
+
+        app.world_mut().resource_mut::<PerformanceMetrics>().invalidate_scene_sample();
+        app.world_mut().despawn(a);
+        app.world_mut().despawn(b);
+        for _ in 1..METRICS_COLLECTION_INTERVAL {
+            app.update();
+            assert!(!current_scene_sample_available(app.world().resource::<PerformanceMetrics>(), false));
+        }
+        app.update();
+        let measured = app.world().resource::<PerformanceMetrics>();
+        assert!(current_scene_sample_available(measured, false));
+        assert_eq!(measured.entity_count, 0, "a measured empty scene is not unavailable");
+    }
 }
