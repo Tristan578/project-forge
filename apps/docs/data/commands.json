@@ -10073,7 +10073,7 @@
           },
           "sliceMode": {
             "type": "object",
-            "description": "Slicing mode (grid or manual); omit to slice as a single manual region",
+            "description": "How to slice: grid cuts even tiles, manual takes one frame from each of its regions",
             "properties": {
               "type": {
                 "type": "string",
@@ -10098,6 +10098,34 @@
                 "minItems": 2,
                 "maxItems": 2,
                 "description": "[width, height] of each tile in pixels (grid mode, default [32, 32])"
+              },
+              "regions": {
+                "type": "array",
+                "minItems": 1,
+                "description": "The frames in pixels from the top left of the sheet, in the order of their index (manual mode, required there)",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number"
+                    },
+                    "height": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ]
+                }
               }
             },
             "required": [
@@ -10135,7 +10163,8 @@
         },
         "required": [
           "entityId",
-          "assetId"
+          "assetId",
+          "sliceMode"
         ]
       },
       "tokenCost": 1,

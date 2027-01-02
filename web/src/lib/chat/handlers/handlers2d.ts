@@ -404,12 +404,20 @@ const zGridSliceMode = z.object({
   tileSize: zVec2.optional(),
 });
 
-const zManualSliceMode = z.object({ type: z.literal('manual') });
+const zManualSliceMode = z.object({
+  type: z.literal('manual'),
+  regions: z.array(z.object({
+    x: z.number().nonnegative(),
+    y: z.number().nonnegative(),
+    width: z.number().positive(),
+    height: z.number().positive(),
+  })).nonempty(),
+});
 
 const zClipInput = z.object({
   name: z.string(),
   frames: z.array(z.number().int().nonnegative()),
-  fps: z.number().optional(),
+  fps: z.number().positive().optional(),
   looping: z.boolean().optional(),
 });
 
@@ -420,7 +428,7 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
         z.object({
           entityId: zEntityId,
           assetId: z.string(),
-          sliceMode: z.union([zGridSliceMode, zManualSliceMode]).optional(),
+          sliceMode: z.discriminatedUnion('type', [zGridSliceMode, zManualSliceMode]),
           clips: z.array(zClipInput).optional(),
         }),
         args,
@@ -432,15 +440,15 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
       let sliceMode: SliceMode;
       let frames: FrameRect[];
 
-      if (sliceModeArg?.type === 'grid') {
+      if (sliceModeArg.type === 'grid') {
         const columns = sliceModeArg.columns ?? 1;
         const rows = sliceModeArg.rows ?? 1;
         const tileSize: [number, number] = sliceModeArg.tileSize ?? [32, 32];
         sliceMode = { type: 'grid', columns, rows, tileSize, padding: [0, 0], offset: [0, 0] };
         frames = buildGridFrames(columns, rows, tileSize);
       } else {
-        sliceMode = { type: 'manual', regions: [] };
-        frames = [];
+        frames = sliceModeArg.regions.map((region, index) => ({ index, ...region }));
+        sliceMode = { type: 'manual', regions: frames };
       }
 
       // Clip names are creator data. A normal object treats an own
@@ -448,6 +456,10 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
       const clips: Record<string, SpriteAnimClip> = Object.create(null) as Record<string, SpriteAnimClip>;
       if (clipsArg) {
         for (const clip of clipsArg) {
+          const unknown = clip.frames.find((frame) => frame >= frames.length);
+          if (unknown !== undefined) {
+            return { success: false, error: `Clip "${clip.name}": frame ${unknown} not found. The sheet has frames 0 to ${frames.length - 1}. Nothing was changed.` };
+          }
           const fps = clip.fps ?? 12;
           clips[clip.name] = {
             name: clip.name,
