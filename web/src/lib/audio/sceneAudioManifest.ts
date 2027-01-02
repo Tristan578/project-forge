@@ -89,6 +89,7 @@ function readAudioData(raw: Record<string, unknown>): AudioData {
     rolloffFactor: readNumber(raw.rolloffFactor, ENGINE_AUDIO_DEFAULTS.rolloffFactor),
     autoplay: readBoolean(raw.autoplay, ENGINE_AUDIO_DEFAULTS.autoplay),
     bus: typeof raw.bus === 'string' && raw.bus.length > 0 ? raw.bus : ENGINE_AUDIO_DEFAULTS.bus,
+    ...readClipField(raw.clip),
   };
 }
 
@@ -135,11 +136,10 @@ export function parseSceneAudio(json: string): Record<string, AudioData> {
 // Clip documents (trim/fade/gain/loop) — additive, backward-compatible.
 //
 // A scene entity MAY carry `audioData.clip`, the persisted `AudioClipDocument`
-// describing how its source is trimmed/faded/gained/looped (#9903). It is read
-// and written entirely separately from `AudioData` above, which keeps mirroring
-// the Rust struct byte-for-byte. An old manifest has no `clip` key, so it reads
-// back as "no clip edits" and round-trips unchanged — the same fallback the
-// existing `loopAudio`/`readBoolean` pattern gives every other field.
+// describing how its source is trimmed/faded/gained/looped (#9903). The engine
+// keeps it without reading it, so every reader here checks it. An old manifest has
+// no `clip` key, so it reads back as "no clip edits" and round-trips unchanged — the
+// same fallback the existing `loopAudio`/`readBoolean` pattern gives every other field.
 // ---------------------------------------------------------------------------
 
 /**
@@ -185,6 +185,12 @@ export function readClipDocument(raw: unknown): AudioClipDocument | null {
     loopStartSec,
     loopEndSec,
   };
+}
+
+/** The `clip` of an `AudioData`, left out when there is no usable one. */
+export function readClipField(raw: unknown): Pick<AudioData, 'clip'> {
+  const clip = readClipDocument(raw);
+  return clip ? { clip } : {};
 }
 
 /**

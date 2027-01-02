@@ -41,6 +41,15 @@ describe('parseSceneAudio', () => {
     expect(audio).toEqual({ e1: FULL_AUDIO });
   });
 
+  it('reads the edit of a sound with it, and leaves out a damaged one (#10010)', () => {
+    const clip = FULL_CLIP;
+    const audio = parseSceneAudio(scene([
+      { entityId: 'e1', audioData: { ...FULL_AUDIO, clip } },
+      { entityId: 'e2', audioData: { ...FULL_AUDIO, clip: { ...clip, trimEndSec: -1 } } },
+    ]));
+    expect(audio).toEqual({ e1: { ...FULL_AUDIO, clip }, e2: FULL_AUDIO });
+  });
+
   it('drops keys the scene file invented rather than spreading them into state', () => {
     const audio = parseSceneAudio(
       scene([{ entityId: 'e1', audioData: { ...FULL_AUDIO, evil: 'payload' } }])

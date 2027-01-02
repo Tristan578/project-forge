@@ -28,6 +28,7 @@ pub struct AudioUpdate {
     pub rolloff_factor: Option<f32>,
     pub autoplay: Option<bool>,
     pub bus: Option<String>,
+    pub clip: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone)]
