@@ -11,6 +11,7 @@ use super::entity_factory::Undeletable;
 use super::entity_id::{EntityId, EntityName};
 use super::history::{HierarchyMove, HierarchyPlace, HistoryStack, UndoableAction};
 use super::pending_commands::{PendingCommands, ReparentRequest};
+use super::scene_file::MAX_SCENE_DEPTH;
 #[cfg(target_arch = "wasm32")]
 use crate::bridge::events::emit_event;
 
@@ -121,6 +122,10 @@ fn process_reparent(world: &mut World, ids: &HashMap<String, Entity>, request: &
         if is_in(world, parent, entity) {
             return Err("An object cannot be put into itself, or into an object that it contains".to_string());
         }
+        // A deeper scene could be saved and not be opened again.
+        if level_of(world, parent) + levels_in(world, entity) > MAX_SCENE_DEPTH {
+            return Err(format!("Objects can be nested up to {MAX_SCENE_DEPTH} levels deep"));
+        }
     }
 
     // Also when the parent stays: the place counts the other children.
@@ -153,6 +158,23 @@ fn is_in(world: &World, entity: Entity, container: Entity) -> bool {
             None => return false,
         }
     }
+}
+
+/// 1 at the top, 2 for its children, and so on.
+fn level_of(world: &World, entity: Entity) -> usize {
+    1 + std::iter::successors(Some(entity), |e| world.get::<ChildOf>(*e).map(ChildOf::parent)).skip(1).count()
+}
+
+/// How many levels `entity` has with what is in it. Only objects with an `EntityId` are saved.
+fn levels_in(world: &World, entity: Entity) -> usize {
+    let mut levels = 0;
+    let mut level = vec![entity];
+    while !level.is_empty() {
+        levels += 1;
+        level = level.iter().filter_map(|e| world.get::<Children>(*e)).flat_map(|children| children.iter())
+            .filter(|child| world.entity(*child).contains::<EntityId>()).collect();
+    }
+    levels
 }
 
 /// Emit reparent result event to JavaScript.
@@ -368,6 +390,26 @@ mod tests {
         assert!(refusal("x", "a").contains("no longer in the scene"));
         assert!(refusal("a", "x").contains("no longer in the scene"));
         assert_eq!(parent(&world, e[0]), None);
+    }
+
+    /// The scene could be saved and not be opened again.
+    #[test]
+    fn a_move_does_not_nest_deeper_than_a_scene_may() {
+        let names: Vec<String> = (0..=MAX_SCENE_DEPTH).map(|i| i.to_string()).collect();
+        let (mut world, e) = world(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        for i in 1..MAX_SCENE_DEPTH {
+            ask(&mut world, &[(&names[i], Some(&names[i - 1]), None)]);
+        }
+        // A part of an imported model is not saved, so it does not count.
+        let part = world.spawn_empty().id();
+        world.entity_mut(e[MAX_SCENE_DEPTH - 1]).add_child(part);
+        let last = &names[MAX_SCENE_DEPTH];
+        ask(&mut world, &[(last, Some(&names[MAX_SCENE_DEPTH - 1]), None)]);
+        assert_eq!(parent(&world, e[MAX_SCENE_DEPTH]), None, "one level too many");
+        ask(&mut world, &[("0", Some(last), None)]);
+        assert_eq!(parent(&world, e[0]), None, "what is in the object counts too");
+        ask(&mut world, &[(last, Some(&names[MAX_SCENE_DEPTH - 2]), None)]);
+        assert_eq!(parent(&world, e[MAX_SCENE_DEPTH]), Some(e[MAX_SCENE_DEPTH - 2]));
     }
 
     #[test]

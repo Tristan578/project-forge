@@ -1,5 +1,6 @@
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
+import { save } from '../lib/saveScene';
 
 type Store = typeof useEditorStore;
 
@@ -25,4 +26,28 @@ test('objects that are made and moved at once find their places, and a loop is r
   await page.evaluate(([outer, inner]) => (window.__EDITOR_STORE as Store).getState().reparentEntity(outer, inner), [box, lid]);
   await expect(page.getByText(/^Couldn't move "Box" in the hierarchy\./)).toHaveCount(1);
   expect(await parents()).toEqual([null, box]);
+
+  // #10609. The stack of the WebAssembly build exists only here. 100 is `MAX_SCENE_DEPTH`.
+  const scene = JSON.parse(await save(page)) as { entities: { entityId: string }[] };
+  const cube = scene.entities.find(({ entityId }) => entityId === box);
+  const open = (levels: number) => page.evaluate((json) => window.__FORGE_DISPATCH?.('load_scene', { json }), JSON.stringify({
+    ...scene,
+    entities: Array.from({ length: levels }, (_, i) => ({ ...cube, entityId: `level-${i}`, parentId: i ? `level-${i - 1}` : null })),
+  }));
+  const levels = () => page.evaluate(() => Object.keys((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes)
+    .filter((id) => id.startsWith('level-')).length);
+  await open(100);
+  await expect.poll(levels).toBe(100);
+  await open(101);
+  const { entities } = JSON.parse(await save(page)) as typeof scene;
+  expect(entities.filter(({ entityId }) => entityId.startsWith('level-'))).toHaveLength(100);
+  // Replaced, and then deleted by its outermost object.
+  await open(100);
+  await save(page);
+  await page.evaluate(() => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    store.setSelection(['level-0'], 'level-0', 'Level');
+    store.deleteSelectedEntities();
+  });
+  await expect.poll(levels).toBe(0);
 });
