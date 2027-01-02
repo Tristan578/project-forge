@@ -63,7 +63,7 @@ export function useNewScene({ aboveNotice = false }: { aboveNotice?: boolean } =
     // asked for it. Preemption/unmount also invalidates this ticket before
     // an asynchronous cloud check or confirmation may finish.
     const origin = aboveNotice ? useEditorStore.getState() : null;
-    const originReplacement = getSceneReplacementRevision();
+    const originReplacement = origin ? getSceneReplacementRevision() : null;
     const current = () => ticket === request.current && (!origin || (
       useEditorStore.getState().projectId === origin.projectId &&
       useEditorStore.getState().projectRevision === origin.projectRevision &&
