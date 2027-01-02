@@ -72,6 +72,20 @@ describe('createPlaybackGate', () => {
     expect(store.listeners.size).toBe(0);
   });
 
+  it('waits for the next Play when a Stop is on its way', () => {
+    const engine = vi.fn();
+    const store = modes('play');
+    const gate = createPlaybackGate(engine, store, true);
+    gate.dispatch('play_animation', {});
+    store.go('edit');
+    gate.dispatch('play_animation', {});
+    expect(engine).not.toHaveBeenCalled();
+    store.go('play');
+    expect(engine).toHaveBeenCalledTimes(2);
+    store.go('edit');
+    expect(store.listeners.size).toBe(0);
+  });
+
   it('is open at once when the game is running, and stays closed once it is closed', () => {
     const engine = vi.fn();
     const store = modes('play');

@@ -175,19 +175,24 @@ interface ModeSource {
  *   frame, and a keyframe at 0 can come before that.
  * - After Play has ended they are dropped, also when the person pressed Stop while the
  *   cutscene was running.
+ *
+ * @param isStopping A Stop was sent before this Play, and the engine has not reported it yet.
+ * The store still says Play then, but of the game before.
  */
 export function createPlaybackGate(
-  dispatch: CommandDispatcher, store: ModeSource,
+  dispatch: CommandDispatcher, store: ModeSource, isStopping = false,
 ): { dispatch: CommandDispatcher; close: () => void } {
   const waiting: Parameters<CommandDispatcher>[] = [];
-  let phase: 'waiting' | 'open' | 'closed' = 'waiting';
+  let phase: 'stopping' | 'waiting' | 'open' | 'closed' = isStopping ? 'stopping' : 'waiting';
   const close = () => {
     phase = 'closed';
     waiting.length = 0;
     unsubscribe();
   };
   const follow = ({ engineMode }: { engineMode: EngineMode }) => {
-    if (phase === 'waiting' && engineMode !== 'edit') {
+    if (phase === 'stopping' && engineMode === 'edit') {
+      phase = 'waiting';
+    } else if (phase === 'waiting' && engineMode !== 'edit') {
       phase = 'open';
       for (const args of waiting.splice(0)) dispatch(...args);
     } else if (phase === 'open' && engineMode === 'edit') {
@@ -199,7 +204,7 @@ export function createPlaybackGate(
   return {
     dispatch: (...args) => {
       if (phase === 'open') dispatch(...args);
-      else if (phase === 'waiting') waiting.push(args);
+      else if (phase !== 'closed') waiting.push(args);
     },
     close,
   };

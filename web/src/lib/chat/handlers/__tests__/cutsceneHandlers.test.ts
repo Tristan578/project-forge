@@ -28,7 +28,7 @@ const mockStop = vi.fn();
  * unasserted, which is exactly how a dialogue keyframe reached an engine that
  * silently drops what it does not know.
  */
-const playerOptions: { dispatchCommand: (command: string, payload: unknown) => void }[] = [];
+const playerOptions: { dispatchCommand: (command: string, payload: unknown) => void; onStop: () => void; onComplete: () => void }[] = [];
 
 class MockCutscenePlayer {
   load = mockLoad;
@@ -254,6 +254,69 @@ describe('stop_cutscene', () => {
     const { result } = await invokeHandler(cutsceneHandlers, 'stop_cutscene', {});
     expect(result.success).toBe(false);
     expect(result.error).toContain('No cutscene');
+  });
+});
+
+// ============================================================================
+// one cutscene after another (#10622)
+// ============================================================================
+
+describe('one cutscene after another', () => {
+  const dispatchCommand = vi.fn();
+  const ctx = { store: {} as unknown as import('../types').ToolCallContext['store'], dispatchCommand };
+  const play = () => cutsceneHandlers['play_cutscene']({ cutsceneId: 'cs1' }, ctx);
+  /** A stopped player says so, as the real one does. */
+  const tellStop = () => { mockStop.mockImplementationOnce(() => { playerOptions[0].onStop(); }); };
+  const stop = () => { tellStop(); return cutsceneHandlers['stop_cutscene']({}, ctx); };
+  const replace = () => { tellStop(); return play(); };
+  const sent = (command: string) => dispatchCommand.mock.calls.filter(([name]) => name === command).length;
+
+  /** A cutscene that runs, in a game that the engine has reported. */
+  async function running() {
+    useCutsceneStore.getState().addCutscene(makeCutscene('cs1'));
+    await play();
+    useEditorStore.setState({ engineMode: 'play' });
+    useCutsceneStore.setState({ playbackState: 'playing' });
+    playerOptions.splice(0, playerOptions.length - 1);
+    dispatchCommand.mockClear();
+  }
+
+  it.each([
+    ['stopped', stop],
+    ['at its end', () => { playerOptions[0].onComplete(); }],
+  ])('plays the second one in full when the first is %s in the same frame', async (_how, end) => {
+    await running();
+    await end();
+    await play();
+    playerOptions[1].dispatchCommand('play_animation', { entityId: 'e1' });
+    expect(sent('play_animation')).toBe(0);
+    // What the engine reports for a Stop and a Play of one frame.
+    useEditorStore.setState({ engineMode: 'edit' });
+    expect(sent('play_animation')).toBe(0);
+    useEditorStore.setState({ engineMode: 'play' });
+    expect(sent('play_animation')).toBe(1);
+    playerOptions[1].dispatchCommand('play_animation', { entityId: 'e1' });
+    expect(sent('play_animation')).toBe(2);
+  });
+
+  it('plays at once in a game that was started again after the Stop', async () => {
+    await running();
+    await stop();
+    useEditorStore.setState({ engineMode: 'edit' });
+    useEditorStore.setState({ engineMode: 'play' });
+    await play();
+    playerOptions[1].dispatchCommand('play_animation', { entityId: 'e1' });
+    expect(sent('play_animation')).toBe(1);
+  });
+
+  it.each([
+    ['replaced', replace],
+    ['stopped', stop],
+  ])('sends nothing more of a cutscene that was %s', async (_how, end) => {
+    await running();
+    await end();
+    playerOptions[0].dispatchCommand('play_animation', { entityId: 'e1' });
+    expect(sent('play_animation')).toBe(0);
   });
 });
 
