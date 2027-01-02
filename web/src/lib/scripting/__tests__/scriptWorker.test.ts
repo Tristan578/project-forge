@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { RUNNER_TEMPLATE } from '@/data/templates/runner';
 // We don't import scriptWorker directly because it's a web worker file that executes immediately on import.
 // Instead, we test the sandboxing logic by simulating the worker environment with dynamic imports.
 
@@ -331,6 +332,163 @@ describe('scriptWorker', () => {
     const cmdMsg = mockPostMessage.mock.calls.find((c) => c[0]?.type === 'commands');
     const rotCmd = cmdMsg![0].commands.find((c: Record<string, unknown>) => c.rotation);
     expect(rotCmd.rotation[0]).toBeCloseTo(Math.PI / 2);
+  });
+
+  describe('several moves of one object in a frame (#10780)', () => {
+    const at = (position: number[], rotation = [0, 0, 0]) => ({ position, rotation, scale: [1, 1, 1] });
+
+    /** The last place each update sent to the engine. The engine reports `reported` for each update. */
+    async function play(source: string, reported: ReturnType<typeof at>[]) {
+      const handler = await setupWorker();
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], { entities: { e1: reported[0] } }));
+      const sent: Array<Record<string, unknown> | undefined> = [];
+      for (const e1 of reported) {
+        mockPostMessage.mockClear();
+        await handler({ data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: { e1 }, removed: [], isKeyframe: false } } });
+        sent.push(pushedCommands().at(-1));
+      }
+      return sent;
+    }
+
+    it('adds up translate, also after setPosition', async () => {
+      expect(await play('function onUpdate() { forge.translate("e1", 0, 0, -1); forge.translate("e1", 2, 0, 0); }', [at([10, 20, 30])]))
+        .toEqual([expect.objectContaining({ position: [12, 20, 29] })]);
+      expect(await play('function onUpdate() { forge.setPosition("e1", 1, 1, 1); forge.translate("e1", 2, 0, 0); }', [at([10, 20, 30])]))
+        .toEqual([expect.objectContaining({ position: [3, 1, 1] })]);
+    });
+
+    it('adds up rotate', async () => {
+      const [last] = await play('function onUpdate() { forge.rotate("e1", 0, 90, 0); forge.rotate("e1", 0, 90, 0); }', [at([0, 0, 0], [0, 1, 0])]);
+      expect((last?.rotation as number[])[1]).toBeCloseTo(1 + Math.PI);
+    });
+
+    it('answers getTransform with the moves of this frame', async () => {
+      await play('function onUpdate() { forge.translate("e1", 1, 0, 0); forge.log(JSON.stringify(forge.getTransform("e1").position)); }', [at([5, 0, 0])]);
+      expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'log', message: '[6,0,0]' }));
+    });
+
+    it('starts the next frame from what the engine reports, moved or not', async () => {
+      const step = 'function onUpdate() { forge.translate("e1", 1, 0, 0); forge.translate("e1", 1, 0, 0); }';
+      // Taken once, then refused by a wall.
+      expect(await play(step, [at([0, 0, 0]), at([2, 0, 0]), at([2, 0, 0])])).toEqual([2, 4, 4].map((x) => expect.objectContaining({ position: [x, 0, 0] })));
+    });
+
+    it('starts from there too when the engine reports only what changed', async () => {
+      const handler = await setupWorker();
+      const source = 'function onUpdate() { forge.translate("e1", 1, 0, 0); }';
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], { entities: { e1: at([0, 0, 0]) } }));
+      for (let i = 0; i < 2; i += 1) {
+        await handler({ data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: {}, removed: [], isKeyframe: false } } });
+      }
+      expect(pushedCommands().map(({ position }) => position)).toEqual([[1, 0, 0], [1, 0, 0]]);
+    });
+
+    it('moves the shipped Runner through distinct intermediate positions at 100ms ticks', async () => {
+      const handler = await setupWorker();
+      let position = [0, 1, 0];
+      await handler(initMsg([{ entityId: 'player', enabled: true, source: RUNNER_TEMPLATE.scripts.player.source }], {
+        entities: { player: at(position) },
+      }));
+      const positions: number[][] = [];
+      for (let i = 0; i < 8; i += 1) {
+        mockPostMessage.mockClear();
+        await handler({ data: { type: 'tick', dt: 0.1,
+          entitiesDelta: { changed: { player: at(position) }, removed: [], isKeyframe: false },
+          inputState: { pressed: { move_right: i === 0 }, justPressed: { move_right: i === 0 }, justReleased: {}, axes: {} },
+        } });
+        const moves = pushedCommands().filter(c => c.cmd === 'update_transform' && c.entityId === 'player');
+        expect(moves).toHaveLength(1);
+        position = moves[0]!.position as number[];
+        positions.push(position);
+      }
+      expect(positions[0]![0]).toBeGreaterThan(0.05);
+      expect(positions[0]![0]).toBeLessThan(1.94);
+      expect(positions[1]![0]).toBeGreaterThan(positions[0]![0]! + 0.01);
+      expect(positions[1]![0]).toBeLessThan(1.94);
+      positions.forEach((p, i) => {
+        expect(p[0]).toBeLessThanOrEqual(2);
+        expect(p[2]).toBeCloseTo(-0.8 * (i + 1));
+      });
+      expect(positions.at(-1)![0]).toBeCloseTo(2, 1);
+    });
+
+    it('isolates queued and current transforms from returned vector mutations', async () => {
+      const handler = await setupWorker();
+      const source = `function onUpdate() {
+        forge.setPosition("e1", 10, 20, 30);
+        forge.setRotation("e1", 1, 2, 3);
+        forge.setScale("e1", 2, 3, 4);
+        const value = forge.getTransform("e1");
+        value.position[0] = 90; value.rotation[1] = 90; value.scale[2] = 90;
+        const enumerated = forge.scene.getEntities().find(e => e.id === "e1");
+        enumerated.position[1] = 90;
+        forge.log(JSON.stringify(forge.getTransform("e1")));
+        forge.translate("e1", 1, 0, 0);
+      }`;
+      const state = at([5, 6, 7]);
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], {
+        entities: { e1: state }, entityInfos: { e1: { name: 'Entity', type: 'Cube' } },
+      }));
+      mockPostMessage.mockClear();
+      await handler({ data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: {}, removed: [], isKeyframe: false } } });
+      expect(pushedCommands()).toEqual([
+        expect.objectContaining({ position: [10, 20, 30] }),
+        expect.objectContaining({ rotation: [1, 2, 3] }),
+        expect.objectContaining({ scale: [2, 3, 4] }),
+        expect.objectContaining({ position: [11, 20, 30] }),
+      ]);
+      expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'log', message: '{"position":[10,20,30],"rotation":[1,2,3],"scale":[2,3,4]}',
+      }));
+    });
+
+    it('isolates retained pre-move and enumeration snapshots from the unchanged engine report', async () => {
+      const handler = await setupWorker();
+      const source = `let ticks = 0; function onUpdate() {
+        if (ticks++ === 0) {
+          const old = forge.getTransform("e1");
+          const oldPosition = forge.scene.getEntities().find(e => e.id === "e1").position;
+          forge.setPosition("e1", 10, 20, 30);
+          forge.setRotation("e1", 1, 2, 3);
+          forge.setScale("e1", 2, 3, 4);
+          old.position[0] = 99; old.rotation[1] = 99; old.scale[2] = 99; oldPosition[1] = 99;
+        } else {
+          forge.log(JSON.stringify(forge.getTransform("e1")));
+          forge.translate("e1", 1, 0, 0);
+        }
+      }`;
+      const state = at([5, 6, 7], [0.1, 0.2, 0.3]);
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], {
+        entities: { e1: state }, entityInfos: { e1: { name: 'Entity', type: 'Cube' } },
+      }));
+      const unchanged = { data: { type: 'tick', dt: 0.016, entitiesDelta: { changed: {}, removed: [], isKeyframe: false } } };
+      await handler(unchanged);
+      mockPostMessage.mockClear();
+      await handler(unchanged);
+      expect(pushedCommands()).toEqual([expect.objectContaining({ position: [6, 6, 7] })]);
+      expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'log', message: '{"position":[5,6,7],"rotation":[0.1,0.2,0.3],"scale":[1,1,1]}',
+      }));
+    });
+
+    it('keeps missing transform and prototype-named enumeration entries safe', async () => {
+      const handler = await setupWorker();
+      const source = `function onStart() {
+        forge.log(JSON.stringify([forge.getTransform("constructor"), forge.scene.getEntities()]));
+      }`;
+      await handler(initMsg([{ entityId: 'e1', enabled: true, source }], {
+        entities: {},
+        entityInfos: { constructor: { name: 'Missing', type: 'Cube' } },
+      }));
+      expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'log', message: '[null,[{"id":"constructor","name":"Missing","type":"Cube","position":[0,0,0]}]]',
+      }));
+    });
+
+    it('does not add to a position that is no number', async () => {
+      expect(await play('function onUpdate() { forge.setPosition("e1", NaN, 0, 0); forge.translate("e1", 1, 0, 0); }', [at([5, 0, 0])]))
+        .toEqual([expect.objectContaining({ position: [6, 0, 0] })]);
+    });
   });
 
   it('forge.spawn returns runtime ID and pushes spawn_entity command', async () => {

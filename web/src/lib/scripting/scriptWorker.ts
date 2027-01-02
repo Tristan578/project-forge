@@ -112,6 +112,8 @@ interface Physics2dVelocityState {
 // Accumulated commands from forge.* calls
 let pendingCommands: EngineCommand[] = [];
 let entityStates: Record<string, EntityState> = {};
+/** What the engine reported for the objects that scripts have moved in this frame. */
+const reportedStates = new Map<string, EntityState>();
 let entityInfos: Record<string, EntityInfo> = {};
 let currentInput: InputState = { pressed: {}, justPressed: {}, justReleased: {}, axes: {} };
 
@@ -460,15 +462,36 @@ function distanceBetween(a: [number, number, number], b: [number, number, number
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+/**
+ * Move an object. Until the next frame the scripts read it as moved, so moves add up. The next
+ * frame starts from what the engine reports, which can have refused the move.
+ */
+function setTransform(eid: string, change: Partial<EntityState>) {
+  pendingCommands.push({ cmd: 'update_transform', entityId: eid, ...change });
+  if (!Object.hasOwn(entityStates, eid) || !Object.values(change).flat().every(Number.isFinite)) return;
+  if (!reportedStates.has(eid)) reportedStates.set(eid, entityStates[eid]);
+  entityStates[eid] = { ...entityStates[eid], ...change };
+}
+
+/** Queries return snapshots: script-owned arrays must never alias a queued
+ * command or the authoritative state retained for the next delta. */
+function copyTransform(state: EntityState): EntityState {
+  return {
+    position: [...state.position],
+    rotation: [...state.rotation],
+    scale: [...state.scale],
+  };
+}
+
 // Build the forge API object that scripts can call
 function buildForgeApi(scriptEntityId: string) {
   return {
-    getTransform: (eid: string) => entityStates[eid] || null,
+    getTransform: (eid: string) => Object.hasOwn(entityStates, eid) ? copyTransform(entityStates[eid]) : null,
     setPosition: (eid: string, x: number, y: number, z: number) => {
-      pendingCommands.push({ cmd: 'update_transform', entityId: eid, position: [x, y, z] });
+      setTransform(eid, { position: [x, y, z] });
     },
     setRotation: (eid: string, x: number, y: number, z: number) => {
-      pendingCommands.push({ cmd: 'update_transform', entityId: eid, rotation: [x, y, z] });
+      setTransform(eid, { rotation: [x, y, z] });
     },
     // ADDED, not removed, unlike the seven above. `forge.setScale` is the one
     // name in this file's sweep that was missing rather than imaginary: the
@@ -479,25 +502,19 @@ function buildForgeApi(scriptEntityId: string) {
     // thing absent was the method — so the template's projectiles have always
     // spawned at full size, and the script died there rather than continuing.
     setScale: (eid: string, x: number, y: number, z: number) => {
-      pendingCommands.push({ cmd: 'update_transform', entityId: eid, scale: [x, y, z] });
+      setTransform(eid, { scale: [x, y, z] });
     },
     translate: (eid: string, dx: number, dy: number, dz: number) => {
       const state = entityStates[eid];
       if (state) {
-        pendingCommands.push({
-          cmd: 'update_transform',
-          entityId: eid,
-          position: [state.position[0] + dx, state.position[1] + dy, state.position[2] + dz],
-        });
+        setTransform(eid, { position: [state.position[0] + dx, state.position[1] + dy, state.position[2] + dz] });
       }
     },
     rotate: (eid: string, dx: number, dy: number, dz: number) => {
       const state = entityStates[eid];
       if (state) {
         const degToRad = Math.PI / 180;
-        pendingCommands.push({
-          cmd: 'update_transform',
-          entityId: eid,
+        setTransform(eid, {
           rotation: [
             state.rotation[0] + dx * degToRad,
             state.rotation[1] + dy * degToRad,
@@ -569,7 +586,7 @@ function buildForgeApi(scriptEntityId: string) {
           id,
           name: info.name,
           type: info.type,
-          position: entityStates[id]?.position ?? [0, 0, 0],
+          position: Object.hasOwn(entityStates, id) ? [...entityStates[id].position] : [0, 0, 0],
         }));
       },
       findByName: (name: string) => {
@@ -1659,6 +1676,7 @@ self.onmessage = (e: MessageEvent) => {
       physics2dVelocities = msg.physics2dVelocities ?? {};
       groundedStates = msg.groundedStates ?? {};
       prevEntityStates = {};
+      reportedStates.clear();
       // Main thread passes touch capability so the worker doesn't need navigator access
       isTouchDeviceFlag = typeof msg.isTouchDevice === 'boolean' ? msg.isTouchDevice : false;
       // Localization bundles + the locale forge.i18n should resolve against.
@@ -1728,6 +1746,11 @@ self.onmessage = (e: MessageEvent) => {
       if (msg.asyncResponses) {
         processAsyncResponses(msg.asyncResponses);
       }
+
+      for (const [eid, state] of reportedStates) {
+        if (Object.hasOwn(entityStates, eid)) entityStates[eid] = state;
+      }
+      reportedStates.clear();
 
       timeData.delta = msg.dt ?? 0;
       timeData.elapsed = msg.elapsed ?? 0;

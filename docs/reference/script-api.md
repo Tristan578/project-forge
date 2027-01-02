@@ -22,16 +22,16 @@ namespace set).
 
 ## forge (Core)
 
-The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. In the editor and hosted player Web Worker, the relative call takes degrees. Absolute getTransform/setRotation rotation values use radians in both; prefer absolute setRotation when targeting both runtimes. Export parity remains separate work (#11087).
+The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. In the editor and hosted player Web Worker, the relative call takes degrees. Absolute getTransform/setRotation rotation values use radians in both; prefer absolute setRotation when targeting both runtimes. Export rotation-unit parity remains separate work (#11087). Same-frame transform accumulation and reads are implemented by the shared editor and hosted player Web Worker and covered by worker tests; the legacy standalone HTML/ZIP shim does not yet provide that guarantee (#10794). In the shared worker, `getTransform` and `scene.getEntities` return detached transform vectors; editing a returned vector does not change the scene or queued commands.
 
 | Function | Returns | Description |
 |----------|---------|-------------|
-| `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform. The rotation is in euler radians |
+| `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform; in the editor and hosted player Web Worker it includes the moves scripts have made in this frame. The next frame starts from where the engine has it, which can differ, for example at a wall. The rotation is in euler radians |
 | `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. |
 | `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler radians: a quarter turn is `Math.PI / 2`) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
-| `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position |
-| `forge.rotate(entityId, dx, dy, dz)` | `void` | Rotate relative to current rotation (Euler degrees in the Web Worker; radians in the legacy standalone shim) |
+| `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position. Several moves in a frame add up in the editor and hosted player Web Worker |
+| `forge.rotate(entityId, dx, dy, dz)` | `void` | Rotate relative to current rotation (Euler degrees in the Web Worker; radians in the legacy standalone shim). Several turns in a frame add up in the editor and hosted player Web Worker |
 | `forge.spawn(type, options?)` | `string` | Spawn entity, returns its ID. Options: `{name?, position?}` |
 | `forge.destroy(entityId)` | `void` | Remove an entity |
 | `forge.log(message)` | `void` | Log to console |

@@ -4,7 +4,7 @@ import { RUNNER_TEMPLATE } from './runner';
 
 type Position = [number, number, number];
 
-/** The player's script against an engine that, as the real one, keeps the last move of a frame. */
+/** The player's script against a synthetic one-move-per-frame transform report. */
 function run(frameSeconds: number, frames: number): { track: Position[] } {
   let position: Position = [0, 1, 0];
   let next = position;
@@ -29,13 +29,23 @@ function run(frameSeconds: number, frames: number): { track: Position[] } {
 
 describe('Endless Runner', () => {
   // At a second for each frame, x grew ninefold in each until the engine refused it (#10781).
-  it.each([1 / 60, 0.15, 0.25, 1])('reaches the next lane and stays in it with frames of %s s', (seconds) => {
+  it.each([1 / 60, 0.1, 0.15, 0.25, 1])('reaches the next lane and stays in it with frames of %s s', (seconds) => {
     const { track } = run(seconds, 120);
     for (const [x] of track) {
       expect(x).toBeLessThanOrEqual(0);
       expect(x).toBeGreaterThanOrEqual(-2);
     }
     expect(track.at(-1)![0]).toBeCloseTo(-2, 1);
+  });
+
+  it('crosses distinct interior positions while moving forward at a 100 ms tick', () => {
+    const { track } = run(0.1, 8);
+    expect(track[1]![0]).toBeLessThan(-0.05);
+    expect(track[1]![0]).toBeGreaterThan(-1.94);
+    expect(track[2]![0]).toBeLessThan(track[1]![0] - 0.01);
+    expect(track[2]![0]).toBeGreaterThan(-1.94);
+    expect(track.at(-1)![0]).toBeCloseTo(-2, 1);
+    track.forEach((position, i) => expect(position[2]).toBeCloseTo(-0.8 * (i + 1)));
   });
 
   it('goes on running while it changes lanes', () => {

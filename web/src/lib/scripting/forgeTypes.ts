@@ -7,7 +7,7 @@
  */
 export const FORGE_TYPE_DEFINITIONS = `
 declare namespace forge {
-  /** Get transform of an entity in the Web Worker. Its rotation is in Euler radians, as setRotation takes it. */
+  /** Get a detached transform snapshot in the Web Worker, with the moves that scripts have made in this frame. The next frame starts from where the engine has it, which can differ, for example at a wall. Its rotation is in Euler radians, as setRotation takes it. */
   function getTransform(entityId: string): { position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] } | null;
   /** Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. */
   function setPosition(entityId: string, x: number, y: number, z: number): void;
@@ -15,9 +15,9 @@ declare namespace forge {
   function setRotation(entityId: string, x: number, y: number, z: number): void;
   /** Set absolute scale */
   function setScale(entityId: string, x: number, y: number, z: number): void;
-  /** Translate relative to current position */
+  /** Translate relative to current position. Several moves in a frame add up in the editor and hosted player Web Worker, not the legacy standalone HTML/ZIP shim. */
   function translate(entityId: string, dx: number, dy: number, dz: number): void;
-  /** Rotate relative to current rotation (Euler degrees in the editor/hosted player Web Worker). The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. */
+  /** Rotate relative to current rotation (Euler degrees in the editor/hosted player Web Worker). Several turns in a frame add up in the editor and hosted player Web Worker, not the legacy standalone HTML/ZIP shim. The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. */
   function rotate(entityId: string, dx: number, dy: number, dz: number): void;
   /** Spawn a new entity, returns its ID */
   function spawn(type: string, options?: { name?: string; position?: [number, number, number] }): string;
@@ -39,7 +39,7 @@ declare namespace forge {
   function setEmissive(entityId: string, r: number, g: number, b: number, intensity?: number): void;
 
   namespace scene {
-    /** Get all entities in the scene */
+    /** Get all entities in the scene; position vectors are detached snapshots in the Web Worker. */
     function getEntities(): Array<{ id: string; name: string; type: string; position: [number, number, number] }>;
     /** Find entities whose name contains the search string (case-insensitive) */
     function findByName(name: string): string[];
