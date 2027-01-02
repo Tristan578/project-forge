@@ -425,3 +425,63 @@ describe('R2 decision target and mutation contract', () => {
   });
 
 });
+
+describe('R3 invalid runtime nested config patches', () => {
+  it.each(['bigint', 'cycle'] as const)('refuses a %s array before remapping an open decision', kind => {
+    const original = { choices: [{ label: 'A' }, { label: 'B' }] };
+    const openDecisions = [{ id: 'pending', path: 'systems.0.config.choices.0.label', question: '?', options: ['new'] }];
+    expect(s().replaceBrief({ ...FIXTURE, systems: [{ ...FIXTURE.systems[0], config: original }, ...FIXTURE.systems.slice(1)], openDecisions }).ok).toBe(true);
+    // Retain a real redo step and at least one earlier undo step. A refused
+    // patch cannot clear either history or mint/change any identity.
+    expect(s().setFields({ title: 'Temporary' }).ok).toBe(true);
+    expect(s().undo().ok).toBe(true);
+    const before = s();
+    expect(before.past.length).toBeGreaterThan(0);
+    expect(before.future.length).toBeGreaterThan(0);
+    const cyclic: unknown[] = [];
+    cyclic.push(cyclic);
+    const choices = kind === 'bigint' ? [BigInt(1)] : cyclic;
+    let result: BriefEditResult | undefined;
+    try { result = s().updateItem('systems', 'sys-movement', { config: { choices } }); }
+    finally {
+      expect(s()).toBe(before);
+      expect(s().past).toBe(before.past);
+      expect(s().future).toBe(before.future);
+    }
+    expect(result).toMatchObject({ ok: false, issues: [expect.objectContaining({
+      code: 'SCHEMA', severity: 'error',
+      path: ['systems', 0, 'config', 'choices', 0],
+    })] });
+    expect(result?.issues[0]?.message).toContain(kind === 'bigint' ? 'BigInt' : 'cyclic');
+    expect(s().issues).toBe(before.issues);
+    expect(s().brief).toBe(before.brief);
+    expect(s().brief?.openDecisions).toEqual(openDecisions);
+    expect(s().redo().ok).toBe(true);
+    expect(s().brief?.title).toBe('Temporary');
+    expect(s().resolveDecision('pending', 'new').ok).toBe(true);
+    expect(s().brief?.systems[0]?.config).toEqual({ choices: [{ label: 'new' }, { label: 'B' }] });
+  });
+  it('accepts repeated acyclic JSON references and still remaps valid decisions', () => {
+    const shared = { label: 'A' };
+    expect(s().replaceBrief({ ...FIXTURE, systems: [{ ...FIXTURE.systems[0], config: { choices: [shared, shared] } }, ...FIXTURE.systems.slice(1)],
+      openDecisions: [{ id: 'pending', path: 'systems.0.config.choices.0.label', question: '?', options: ['new'] }],
+    }).ok).toBe(true);
+    expect(s().updateItem('systems', 'sys-movement', { config: { choices: [shared, shared] } }).ok).toBe(true);
+    expect(s().resolveDecision('pending', 'new').ok).toBe(true);
+    expect(s().brief?.systems[0]?.config).toEqual({ choices: [{ label: 'new' }, { label: 'A' }] });
+  });
+
+  it('refuses an invalid feel array before comparing it and keeps the decision', () => {
+    expect(s().replaceBrief({ ...FIXTURE, feelDirective: { ...FIXTURE.feelDirective, referenceGames: ['A', 'B'] },
+      openDecisions: [{ id: 'pending', path: 'feelDirective.referenceGames.0', question: '?', options: ['new'] }],
+    }).ok).toBe(true);
+    const before = s();
+    expect(s().setFeel({ referenceGames: [BigInt(1)] as unknown as string[] })).toMatchObject({
+      ok: false, issues: [expect.objectContaining({ code: 'SCHEMA', path: ['feelDirective', 'referenceGames', 0] })],
+    });
+    expect(s()).toBe(before);
+    expect(s().resolveDecision('pending', 'new').ok).toBe(true);
+    expect(s().brief?.feelDirective.referenceGames).toEqual(['new', 'B']);
+  });
+
+});

@@ -58,8 +58,14 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
   const record = (next: GameBrief | null) =>
     set((s) => ({ ...showing(next), past: [...s.past, s.brief].slice(-HISTORY_LIMIT), future: [] }));
 
-  const commit = (draft: unknown): BriefEditResult => {
-    const { brief, issues } = validateBrief(draft);
+  const commit = (draft: unknown, remapFrom?: GameBrief): BriefEditResult => {
+    const parsed = validateBrief(draft);
+    if (!parsed.brief) return { ok: false, issues: parsed.issues };
+    // Only a validated JSON-compatible patch may be compared/remapped.
+    // Revalidate changed decision paths so the returned issues describe them.
+    const { brief, issues } = remapFrom
+      ? validateBrief(preservePatchedDecisionTargets(remapFrom, parsed.brief))
+      : parsed;
     if (!brief) return { ok: false, issues };
     const next = withItemIds(brief);
     // A field that was left without a change is not a step of undo.
@@ -67,10 +73,10 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
     return { ok: true, issues };
   };
 
-  const edit = (change: (brief: GameBrief) => BriefOpResult): BriefEditResult => {
+  const edit = (change: (brief: GameBrief) => BriefOpResult, remapPatchedTargets = false): BriefEditResult => {
     const { brief } = get();
     const result = brief ? change(brief) : staleEdit([], 'there is no brief to change');
-    return 'draft' in result ? commit(result.draft) : { ok: false, issues: [result.issue] };
+    return 'draft' in result ? commit(result.draft, remapPatchedTargets ? brief ?? undefined : undefined) : { ok: false, issues: [result.issue] };
   };
 
   const restore = (direction: 'undo' | 'redo'): BriefEditResult => {
@@ -102,9 +108,9 @@ export const createBriefSlice: StateCreator<BriefSlice, [], [], BriefSlice> = (s
       const extra = Object.keys(fields).find(key => !['title', 'description', 'styleDirective', 'projectType', 'completionMode'].includes(key));
       return extra === undefined ? { draft: { ...brief, ...fields } } : staleEdit([extra], 'this field is not editable here');
     }),
-    setFeel: (feel) => edit((brief) => ({ draft: preservePatchedDecisionTargets(brief, { ...brief, feelDirective: { ...brief.feelDirective, ...feel } }) })),
+    setFeel: (feel) => edit((brief) => ({ draft: { ...brief, feelDirective: { ...brief.feelDirective, ...feel } } }), true),
     addItem: (list, item) => edit((brief) => addItem(brief, list, item)),
-    updateItem: (list, id, patch) => edit((brief) => updateItem(brief, list, id, patch)),
+    updateItem: (list, id, patch) => edit((brief) => updateItem(brief, list, id, patch), true),
     removeItem: (list, id) => edit((brief) => removeItem(brief, list, id)),
     moveItem: (list, id, toIndex) => edit((brief) => moveItem(brief, list, id, toIndex)),
     setConstraint: (index, expected, next) => edit((brief) => setConstraint(brief, index, expected, next)),

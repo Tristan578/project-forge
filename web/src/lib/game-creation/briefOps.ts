@@ -185,10 +185,9 @@ export function addItem(brief: GameBrief, list: BriefList, item: object): BriefO
 }
 
 export function updateItem(brief: GameBrief, list: BriefList, id: string, patch: object): BriefOpResult {
-  const result = editList(brief, list, id, (items) => items.map((item) => (item.id === id ? { ...item, ...patch, id } : item)));
-  // Whole-item patches can replace nested idless lists. A scene's replacement
-  // entity list explicitly adds/removes identities; retained IDs still remap.
-  return 'draft' in result ? { draft: preservePatchedDecisionTargets(brief, result.draft as GameBrief) } : result;
+  // A patch is untrusted until the store validates the draft. The store
+  // remaps decision targets afterwards, using only parsed JSON values.
+  return editList(brief, list, id, (items) => items.map((item) => (item.id === id ? { ...item, ...patch, id } : item)));
 }
 
 export function removeItem(brief: GameBrief, list: BriefList, id: string): BriefOpResult {
