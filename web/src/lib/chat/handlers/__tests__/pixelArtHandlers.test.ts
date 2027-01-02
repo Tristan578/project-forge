@@ -100,16 +100,13 @@ describe('handleSetPixelArtPalette', () => {
     expect(result.error).toContain('Unknown palette');
   });
 
-  it('should accept valid preset palette', async () => {
-    const result = await handleSetPixelArtPalette({ palette: 'endesga-32' }, mockCtx);
-    expect(result.success).toBe(true);
-    expect(result.message).toContain('Endesga 32');
-  });
-
-  it('should accept valid custom palette', async () => {
-    const result = await handleSetPixelArtPalette({ palette: 'custom', colors: ['#ff0000', '#00ff00'] }, mockCtx);
-    expect(result.success).toBe(true);
-    expect(result.message).toContain('2 colors');
+  // It stores nothing, so it must not say that a palette was set.
+  it.each([
+    ['a preset', { palette: 'endesga-32' }],
+    ['a custom palette', { palette: 'custom', colors: ['#ff0000', '#00ff00'] }],
+  ])('says that nothing was changed for %s', async (_name, args) => {
+    const result = await handleSetPixelArtPalette(args, mockCtx);
+    expect(result).toEqual({ success: false, error: expect.stringContaining('nothing was changed') });
   });
 
   it('should reject custom palette without colors', async () => {
