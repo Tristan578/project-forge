@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { X } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { CanvasArea } from './CanvasArea';
+import { disposeEditorGameSounds, pauseGameSounds, resumeGameSounds, startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { SceneHierarchy } from './SceneHierarchy';
 import { InspectorPanel } from './InspectorPanel';
 import { lazyPart } from './PartBoundary';
@@ -365,6 +366,24 @@ export function EditorLayout() {
   const setRightPanelTab = useChatStore((s) => s.setRightPanelTab);
   const toggleChatOverlay = useWorkspaceStore((s) => s.toggleChatOverlay);
   const sceneName = useEditorStore((s) => s.sceneName);
+  // Observe the confirmed mode synchronously, before further engine events
+  // or scripts can change the authored audio map. Do not start from a mode
+  // inherited at mount; the editor owns this subscription until route exit,
+  // including responsive canvas remounts.
+  useEffect(() => {
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.engineMode === previous.engineMode) return;
+      if (state.engineMode === 'edit') stopGameSounds();
+      else if (state.engineMode === 'paused') pauseGameSounds();
+      else if (previous.engineMode === 'edit') startGameSounds();
+      else resumeGameSounds();
+    });
+    return () => {
+      unsubscribe();
+      disposeEditorGameSounds();
+    };
+  }, []);
+
   const hydrateFromServer = useGenerationStore((s) => s.hydrateFromServer);
   const layout = useResponsiveLayout();
 

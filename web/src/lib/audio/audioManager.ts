@@ -77,6 +77,23 @@ interface AdaptiveMusicTrack {
   bus: string;
 }
 
+export interface AdaptiveMusicSnapshot {
+  trackId: string;
+  stems: Array<StemConfig & { name: string }>;
+  intensity: number;
+  bus: string;
+}
+
+interface PendingAudioStop {
+  entityId: string;
+  slot: string | undefined;
+  instance: AudioInstance;
+  source: AudioBufferSourceNode;
+  session: number;
+  deadline: number;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 /**
  * Coerce a number into a range Web Audio will accept.
  *
@@ -113,6 +130,14 @@ const ROLLOFF_RANGE = { min: 0, max: 10, fallback: 1 } as const;
  */
 const NORMALIZED_RANGE = { min: 0, max: 1, fallback: 0 } as const;
 
+export interface EntityAuxiliaryAudioSnapshot {
+  readonly occludedIds: readonly string[];
+  readonly layers: readonly {
+    entityId: string; slot: string; assetId: string; volume: number; pitch: number;
+    loop: boolean; spatial: boolean; bus: string;
+  }[];
+}
+
 class AudioManager {
   private ctx: AudioContext | null = null;
   private instances: Map<string, AudioInstance> = new Map();
@@ -129,6 +154,11 @@ class AudioManager {
   // Note: Reverb-based occlusion is not yet implemented. Only lowpass filter + Q modulation is active.
   private adaptiveTracks: Map<string, AdaptiveMusicTrack> = new Map();
   private snapshots: Map<string, AudioSnapshot> = new Map();
+  /** A paused game: the whole context stands still, and only `resumeAll` or `stopAll` starts it. */
+  private isHeld = false;
+  /** Goes up with `stopAll`, so that the end of an old fade cannot stop a sound of the next game. */
+  private session = 0;
+  private pendingStops = new Map<string, PendingAudioStop>();
 
   /**
    * Lazily initialize AudioContext (handles browser autoplay policy).
@@ -136,6 +166,7 @@ class AudioManager {
   ensureContext(): AudioContext {
     if (!this.ctx) {
       this.ctx = new AudioContext();
+      if (this.isHeld) this.ctx.suspend().catch(() => { /* closed */ });
       // Resume context on first user interaction if suspended
       if (this.ctx.state === 'suspended') {
         const resumeOnInteraction = () => {
@@ -143,6 +174,7 @@ class AudioManager {
             document.removeEventListener('click', resumeOnInteraction);
             document.removeEventListener('keydown', resumeOnInteraction);
           };
+          if (this.isHeld) return;
           if (this.ctx?.state !== 'suspended') {
             detach();
             return;
@@ -377,8 +409,16 @@ class AudioManager {
     // Detect when non-looping sounds finish naturally
     if (!source.loop) {
       source.onended = () => {
+        // WebAudio queues ended even when stop() explicitly retired a source.
+        // The same instance may already own its replacement after Stop/Play
+        // or Pause/Resume. A retired callback must not change that ownership.
+        if (this.instances.get(key) !== instance || instance.source !== source) return;
+        instance.source = null;
         instance.isPlaying = false;
         instance.pauseOffset = 0;
+        source.onended = null;
+        source.disconnect();
+        this.checkDuckingOnStop(instance.bus);
       };
     }
 
@@ -390,16 +430,21 @@ class AudioManager {
    */
   stop(entityId: string, slot?: string): void {
     const key = this.instanceKey(entityId, slot);
+    this.cancelPendingStop(key);
     const instance = this.instances.get(key);
     if (!instance) return;
+    const wasPlaying = instance.isPlaying;
 
     if (instance.source) {
+      const source = instance.source;
+      instance.source = null;
+      source.onended = null;
       try {
-        instance.source.stop();
+        source.stop();
       } catch {
         // Already stopped
       }
-      instance.source = null;
+      source.disconnect();
     }
 
     instance.isPlaying = false;
@@ -407,7 +452,7 @@ class AudioManager {
     instance.pauseOffset = 0;
     instance.startTime = 0;
 
-    this.checkDuckingOnStop(instance.bus);
+    if (wasPlaying) this.checkDuckingOnStop(instance.bus);
   }
 
   /**
@@ -417,22 +462,27 @@ class AudioManager {
     const key = this.instanceKey(entityId, slot);
     const instance = this.instances.get(key);
     if (!instance || !instance.isPlaying) return;
+    this.cancelPendingStop(key);
 
     const ctx = this.ensureContext();
     const elapsed = ctx.currentTime - instance.startTime;
     instance.pauseOffset = elapsed;
 
     if (instance.source) {
+      const source = instance.source;
+      instance.source = null;
+      source.onended = null;
       try {
-        instance.source.stop();
+        source.stop();
       } catch {
         // Already stopped
       }
-      instance.source = null;
+      source.disconnect();
     }
 
     instance.isPlaying = false;
     instance.isPaused = true;
+    this.checkDuckingOnStop(instance.bus);
   }
 
   /**
@@ -444,6 +494,16 @@ class AudioManager {
     if (!instance || !instance.isPaused) return;
 
     this.play(entityId, slot);
+  }
+
+  /** Update only the levels of the still-owned primary instance. Never rebuild
+   * a live source or its layers just because a script changes gain or pitch. */
+  updateInstanceLevels(entityId: string, assetId: string, volume?: number, pitch?: number): boolean {
+    const instance = this.instances.get(this.instanceKey(entityId));
+    if (!instance || instance.assetId !== assetId) return false;
+    if (volume !== undefined) this.setVolume(entityId, volume);
+    if (pitch !== undefined) this.setPitch(entityId, pitch);
+    return true;
   }
 
   /**
@@ -548,6 +608,13 @@ class AudioManager {
     this.teardownInstance(entityId, slot);
   }
 
+  /** Retire an outgoing clip while its replacement decodes. The entity is
+   * still present, so preserve its occlusion just as createInstance does. */
+  retireClipForReplacement(entityId: string): void {
+    this.teardownInstance(entityId);
+    this.removeAllLayers(entityId);
+  }
+
   /**
    * Tear down an instance's nodes without touching the entity's occlusion.
    *
@@ -627,6 +694,122 @@ class AudioManager {
     this.cancelAllOneShots();
   }
 
+  private cancelPendingStop(key: string): void {
+    const pending = this.pendingStops.get(key);
+    if (pending && pending.timer !== null) clearTimeout(pending.timer);
+    this.pendingStops.delete(key);
+  }
+
+  private schedulePendingStop(key: string, pending: PendingAudioStop): void {
+    if (pending.timer !== null) {
+      clearTimeout(pending.timer);
+      pending.timer = null;
+    }
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed' || this.pendingStops.get(key) !== pending
+      || this.session !== pending.session || this.instances.get(key) !== pending.instance
+      || pending.instance.source !== pending.source) {
+      if (this.pendingStops.get(key) === pending) this.cancelPendingStop(key);
+      return;
+    }
+    if (this.isHeld) return;
+    const remaining = Math.max(0, Math.ceil((pending.deadline - ctx.currentTime) * 1000 - 1e-6));
+    pending.timer = setTimeout(() => {
+      pending.timer = null;
+      if (this.pendingStops.get(key) !== pending) return;
+      // AudioContext time does not advance during Pause (or while autoplay is
+      // suspended). A wall-clock timer is only a wake-up to check that clock.
+      if (this.isHeld || ctx.currentTime + 1e-6 < pending.deadline
+        || ctx.state !== 'running' || this.instances.get(key) !== pending.instance
+        || pending.instance.source !== pending.source || this.session !== pending.session) {
+        this.schedulePendingStop(key, pending);
+        return;
+      }
+      this.stop(pending.entityId, pending.slot);
+    }, ctx.state !== 'running' ? Math.max(50, remaining) : remaining);
+  }
+
+  private stopLater(entityId: string, delayMs: number, slot?: string): void {
+    const key = this.instanceKey(entityId, slot);
+    this.cancelPendingStop(key);
+    const instance = this.instances.get(key);
+    if (!instance?.source || !this.ctx) return;
+    const pending: PendingAudioStop = {
+      entityId, slot, instance, source: instance.source, session: this.session,
+      deadline: this.ctx.currentTime + Math.max(0, delayMs) / 1000, timer: null,
+    };
+    this.pendingStops.set(key, pending);
+    this.schedulePendingStop(key, pending);
+  }
+
+  /**
+   * End every sound: those of objects, their layers, the stems of adaptive music and one-shots.
+   * The instances stay, ready to play again, with their fades taken back.
+   */
+  stopAll(): void {
+    this.session += 1;
+    for (const key of this.pendingStops.keys()) this.cancelPendingStop(key);
+    for (const [key, { entityId, gainNode }] of this.instances) {
+      this.stop(entityId, key === entityId ? undefined : key.slice(entityId.length + 1));
+      gainNode.gain.cancelScheduledValues(0);
+    }
+    this.cancelAllOneShots();
+    // A one-shot that was cut off never reported its end.
+    this.activeDuckTriggers.clear();
+    for (const rule of this.duckingRules) this.releaseDuck(rule);
+    this.resumeAll();
+  }
+
+  /** Hold every sound where it is. New ones wait, too. */
+  pauseAll(): void {
+    this.isHeld = true;
+    for (const pending of this.pendingStops.values()) {
+      if (pending.timer !== null) clearTimeout(pending.timer);
+      pending.timer = null;
+    }
+    this.ctx?.suspend().catch(() => { /* closed */ });
+  }
+
+  resumeAll(): void {
+    if (!this.isHeld) return;
+    this.isHeld = false;
+    this.ctx?.resume().catch(() => { /* the browser still waits for a click or a key */ });
+    for (const [key, pending] of this.pendingStops) this.schedulePendingStop(key, pending);
+  }
+
+  /** The tracks of adaptive music that are set up. */
+  getAdaptiveTracks(): string[] {
+    return Array.from(this.adaptiveTracks.keys());
+  }
+
+  /** Copy authored definitions, not mutable track objects or playing instances. */
+  captureAdaptiveMusic(): AdaptiveMusicSnapshot[] {
+    return Array.from(this.adaptiveTracks.values(), (track) => ({
+      trackId: track.trackId,
+      intensity: track.intensity,
+      bus: track.bus,
+      stems: Array.from(track.stems, ([name, config]) => ({
+        name, ...config, intensityRange: [...config.intensityRange] as [number, number],
+      })),
+    }));
+  }
+
+  /** Recreate the authored tracks silently; another Play starts them. */
+  restoreAdaptiveMusic(tracks: readonly AdaptiveMusicSnapshot[]): void {
+    for (const id of this.getAdaptiveTracks()) this.stopAdaptiveMusic(id);
+    for (const track of tracks) {
+      this.setAdaptiveMusic(track.trackId, track.stems, {
+        bus: track.bus, initialIntensity: track.intensity, autoplay: false,
+      });
+    }
+  }
+
+  /** Start the stems of a track that are not playing. */
+  playAdaptiveMusic(trackId: string): void {
+    const entityId = `adaptive_${trackId}`;
+    for (const slot of this.getEntitySlots(entityId)) this.play(entityId, slot);
+  }
+
   /**
    * Check if an entity's audio is currently playing.
    */
@@ -653,7 +836,7 @@ class AudioManager {
 
   // --- Audio Layers ---
   addLayer(entityId: string, slotName: string, assetId: string, options?: {
-    volume?: number | undefined; pitch?: number | undefined; loop?: boolean | undefined; spatial?: boolean | undefined; bus?: string | undefined;
+    volume?: number | undefined; pitch?: number | undefined; loop?: boolean | undefined; spatial?: boolean | undefined; bus?: string | undefined; autoplay?: boolean | undefined;
   }): void {
     const ctx = this.ensureContext();
     const buffer = this.buffers.get(assetId);
@@ -706,8 +889,8 @@ class AudioManager {
       pitch: clampFinite(options?.pitch, PITCH_RANGE.min, PITCH_RANGE.max, PITCH_RANGE.fallback),
     };
     this.instances.set(key, instance);
-    // Auto-play the layer
-    this.play(entityId, slotName);
+    // Authored adaptive music can be rebuilt silently on Stop.
+    if (options?.autoplay !== false) this.play(entityId, slotName);
   }
 
   removeLayer(entityId: string, slotName: string): void {
@@ -719,6 +902,35 @@ class AudioManager {
     for (const key of layerKeys) {
       const parts = key.split(':');
       this.destroyInstance(entityId, parts.slice(1).join(':'));
+    }
+  }
+
+  /** Capture the authored auxiliary configuration of actual scene entities;
+   * adaptive stems have their own snapshot. Playback position is not authoring. */
+  captureEntityAuxiliaryAudio(entityIds: readonly string[]): EntityAuxiliaryAudioSnapshot {
+    const occludedIds = entityIds.filter(id => this.isOcclusionEnabled(id));
+    const layers: EntityAuxiliaryAudioSnapshot['layers'][number][] = [];
+    for (const entityId of entityIds) {
+      for (const slot of this.getEntitySlots(entityId)) {
+        if (!slot) continue;
+        const instance = this.instances.get(this.instanceKey(entityId, slot));
+        if (!instance) continue;
+        layers.push({ entityId, slot, assetId: instance.assetId, volume: instance.gainNode.gain.value,
+          pitch: instance.pitch, loop: instance.loop, spatial: instance.pannerNode !== null, bus: instance.bus });
+      }
+    }
+    return { occludedIds, layers };
+  }
+
+  /** Recreate authored flags and layers silently after a same-scene rebuild.
+   * No runtime-only sources or occlusion flags are added by this snapshot. */
+  restoreEntityAuxiliaryAudio(snapshot: EntityAuxiliaryAudioSnapshot): void {
+    for (const entityId of snapshot.occludedIds) this.setOcclusion(entityId, true);
+    for (const layer of snapshot.layers) {
+      this.addLayer(layer.entityId, layer.slot, layer.assetId, {
+        volume: layer.volume, pitch: layer.pitch, loop: layer.loop, spatial: layer.spatial,
+        bus: layer.bus, autoplay: false,
+      });
     }
   }
 
@@ -750,9 +962,10 @@ class AudioManager {
       fromInstance.gainNode.gain.cancelScheduledValues(now);
       fromInstance.gainNode.gain.setValueAtTime(fromInstance.gainNode.gain.value, now);
       fromInstance.gainNode.gain.linearRampToValueAtTime(0, now + duration);
-      setTimeout(() => this.stop(fromEntityId, fromSlot), durationMs);
+      this.stopLater(fromEntityId, durationMs, fromSlot);
     }
     if (toInstance) {
+      this.cancelPendingStop(toKey);
       const rawCrossfadeGain = toInstance.gainNode.gain.value;
       const targetVolume = Number.isFinite(rawCrossfadeGain) && rawCrossfadeGain > 0 ? rawCrossfadeGain : 1.0;
       toInstance.gainNode.gain.cancelScheduledValues(now);
@@ -769,6 +982,7 @@ class AudioManager {
     const now = ctx.currentTime;
     const key = this.instanceKey(entityId, slot);
     const instance = this.instances.get(key);
+    this.cancelPendingStop(key);
     if (!instance) return;
     const rawFadeInGain = instance.gainNode.gain.value;
     const targetVolume = Number.isFinite(rawFadeInGain) && rawFadeInGain > 0 ? rawFadeInGain : 1.0;
@@ -790,7 +1004,7 @@ class AudioManager {
     instance.gainNode.gain.setValueAtTime(instance.gainNode.gain.value, now);
     instance.gainNode.gain.linearRampToValueAtTime(0, now + durationMs / 1000);
     if (stopAfter) {
-      setTimeout(() => this.stop(entityId, slot), durationMs);
+      this.stopLater(entityId, durationMs, slot);
     }
   }
 
@@ -1195,7 +1409,7 @@ class AudioManager {
   setAdaptiveMusic(
     trackId: string,
     stems: Array<{ name: string; assetId: string; baseVolume?: number | undefined; intensityRange?: [number, number] | undefined }>,
-    options?: { bus?: string | undefined; initialIntensity?: number | undefined }
+    options?: { bus?: string | undefined; initialIntensity?: number | undefined; autoplay?: boolean | undefined }
   ): void {
     // Stop any existing track with this ID
     this.stopAdaptiveMusic(trackId);
@@ -1239,6 +1453,7 @@ class AudioManager {
         volume: vol,
         loop: true,
         bus,
+        autoplay: options?.autoplay,
       });
     }
   }

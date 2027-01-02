@@ -116,8 +116,6 @@ describe('CanvasArea', () => {
     expect(useScriptRunner).toHaveBeenCalledTimes(1);
   });
 
-  // #8887: the render-error notice must be mounted over the viewport, or a
-  // stopped viewport is back to freezing with no explanation.
   it('shows the Getting Started list while editing, and gives the view to the game in Play (#10805)', () => {
     mockEditorStore();
     const { getByText, rerender } = render(<CanvasArea />);
@@ -135,6 +133,8 @@ describe('CanvasArea', () => {
     expect(list).toBeVisible();
   });
 
+  // #8887: the render-error notice must be mounted over the viewport, or a
+  // stopped viewport is back to freezing with no explanation.
   it('shows the render-error notice over the viewport when the engine reports one', () => {
     mockEditorStore();
     useRenderErrorStore.getState().reset();

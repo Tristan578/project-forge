@@ -8,6 +8,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@/test/utils/componentTestUtils';
 import { EditorLayout } from '../EditorLayout';
+import { startGameSounds, pauseGameSounds, stopGameSounds, disposeEditorGameSounds, resumeGameSounds } from '@/lib/audio/gameSounds';
+vi.mock('@/lib/audio/gameSounds', () => ({ startGameSounds: vi.fn(), pauseGameSounds: vi.fn(), stopGameSounds: vi.fn(), disposeEditorGameSounds: vi.fn(), resumeGameSounds: vi.fn() }));
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
@@ -38,10 +40,20 @@ vi.mock('@/stores/workspaceStore', () => ({
   }),
 }));
 
+const audioModeSubscription = vi.hoisted(() => ({
+  mode: 'edit' as 'edit' | 'play' | 'paused',
+  listener: null as null | ((state: { engineMode: 'edit' | 'play' | 'paused' }, previous: { engineMode: 'edit' | 'play' | 'paused' }) => void),
+}));
+
 vi.mock('@/stores/editorStore', () => ({
   // `getState` (not just the hook) because the periodic-autosave ticker reads
   // the store imperatively from inside its callbacks.
-  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})),
+    subscribe: vi.fn((listener: NonNullable<typeof audioModeSubscription.listener>) => {
+      audioModeSubscription.listener = listener;
+      return () => { audioModeSubscription.listener = null; };
+    }),
+  }),
   getCommandDispatcher: vi.fn(() => null),
   setCommandDispatcher: vi.fn(),
 }));
@@ -132,7 +144,10 @@ const mockToggleChatOverlay = vi.fn();
 const mockHydrateFromServer = vi.fn();
 const mockSetChatOverlayOpen = vi.fn();
 
-function setupStores(mode: 'desktop' | 'compact' = 'desktop') {
+function setupStores(mode: 'desktop' | 'compact' = 'desktop', engineMode: 'edit' | 'play' | 'paused' = 'edit') {
+  const previous = audioModeSubscription.mode;
+  audioModeSubscription.mode = engineMode;
+  audioModeSubscription.listener?.({ engineMode }, { engineMode: previous });
   vi.mocked(useResponsiveLayout).mockReturnValue({
     mode,
     isMobile: mode === 'compact',
@@ -163,7 +178,7 @@ function setupStores(mode: 'desktop' | 'compact' = 'desktop') {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-    const state = { sceneName: 'My Game' };
+    const state = { sceneName: 'My Game', engineMode };
     return selector(state);
   });
 
@@ -202,6 +217,49 @@ describe('EditorLayout', () => {
   });
 
   // ── Desktop layout ────────────────────────────────────────────────────
+
+  it('owns audio for the whole editor session, not the responsive canvas, and disposes on exit', () => {
+    setupStores('desktop', 'edit');
+    const { rerender, unmount } = render(<EditorLayout />);
+    expect(startGameSounds).not.toHaveBeenCalled();
+    setupStores('desktop', 'play');
+    // Mode notification captures authored state before any subsequent render.
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+    rerender(<EditorLayout />);
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+    setupStores('compact', 'play');
+    rerender(<EditorLayout />);
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+    expect(disposeEditorGameSounds).not.toHaveBeenCalled();
+    setupStores('compact', 'paused');
+    rerender(<EditorLayout />);
+    expect(pauseGameSounds).toHaveBeenCalledTimes(1);
+    expect(stopGameSounds).not.toHaveBeenCalled();
+    setupStores('compact', 'play');
+    rerender(<EditorLayout />);
+    expect(resumeGameSounds).toHaveBeenCalledTimes(1);
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+    setupStores('compact', 'edit');
+    rerender(<EditorLayout />);
+    expect(stopGameSounds).toHaveBeenCalledTimes(1);
+    setupStores('compact', 'play');
+    rerender(<EditorLayout />);
+    expect(startGameSounds).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(disposeEditorGameSounds).toHaveBeenCalledTimes(1);
+    expect(audioModeSubscription.listener).toBeNull();
+  });
+
+  it('does not restart audio from a mode left in the singleton store when another editor mounts', () => {
+    setupStores('desktop', 'play');
+    const { rerender } = render(<EditorLayout />);
+    expect(startGameSounds).not.toHaveBeenCalled();
+    setupStores('desktop', 'edit');
+    rerender(<EditorLayout />);
+    setupStores('desktop', 'play');
+    rerender(<EditorLayout />);
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+  });
 
   it('renders desktop layout with SpawnForge branding', () => {
     setupStores('desktop');

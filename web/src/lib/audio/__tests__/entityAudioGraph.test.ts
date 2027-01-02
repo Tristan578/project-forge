@@ -3,17 +3,23 @@ import type { AudioData } from '@/stores/slices/types';
 
 const loadBuffer = vi.fn<(assetId: string, data: ArrayBuffer) => Promise<void>>();
 const createInstance = vi.fn();
+const updateInstanceLevels = vi.fn();
 const destroyInstance = vi.fn();
+const retireClipForReplacement = vi.fn();
 const destroyAll = vi.fn();
 const releaseBuffer = vi.fn();
+const getBuffer = vi.fn((assetId: string): unknown => (assetId === 'not-there' ? undefined : {}));
 
 vi.mock('../audioManager', () => ({
   audioManager: {
     loadBuffer: (assetId: string, data: ArrayBuffer) => loadBuffer(assetId, data),
     createInstance: (...args: unknown[]) => createInstance(...args),
+    updateInstanceLevels: (...args: unknown[]) => updateInstanceLevels(...args),
     destroyInstance: (...args: unknown[]) => destroyInstance(...args),
+    retireClipForReplacement: (...args: unknown[]) => retireClipForReplacement(...args),
     destroyAll: (...args: unknown[]) => destroyAll(...args),
     releaseBuffer: (...args: unknown[]) => releaseBuffer(...args),
+    getBuffer: (assetId: string) => getBuffer(assetId),
   },
 }));
 
@@ -52,7 +58,9 @@ beforeEach(() => {
   resetEntityAudioGraph();
   loadBuffer.mockReset().mockResolvedValue(undefined);
   createInstance.mockReset();
+  updateInstanceLevels.mockReset().mockReturnValue(true);
   destroyInstance.mockReset();
+  retireClipForReplacement.mockReset();
   destroyAll.mockReset();
   releaseBuffer.mockReset();
 });
@@ -236,6 +244,13 @@ describe('releaseEntityAudio', () => {
 });
 
 describe('resetEntityAudioGraphForScene', () => {
+  // A sound was silent after a change of scene, until its entity was selected.
+  it('makes the sounds of the scene that is open now, as far as they are loaded', () => {
+    resetEntityAudioGraphForScene({ bell: audio({ assetId: 'ding' }), whale: audio({ assetId: 'not-there' }) });
+    expect(destroyAll).toHaveBeenCalledOnce();
+    expect(createInstance.mock.calls.map(([entityId]) => entityId)).toEqual(['bell']);
+  });
+
   it('tears down every instance as well as the module state', () => {
     // Instances outlive a scene load otherwise — they are keyed by an entity id
     // the incoming scene will reuse for something else entirely.
@@ -326,13 +341,31 @@ describe('syncEntityAudioInstance', () => {
     expect(createInstance).toHaveBeenCalledTimes(1);
   });
 
-  it('rebuilds when any field of the component changes', () => {
-    // The signature covers the whole component, not just the clip: volume and
-    // spatial settings are baked into the nodes at creation.
+  it('updates only a changed level in place when routing is unchanged', () => {
     syncEntityAudioInstance('e1', audio());
     syncEntityAudioInstance('e1', audio({ volume: 0.5 }));
+    expect(updateInstanceLevels).toHaveBeenCalledExactlyOnceWith('e1', 'asset-1', 0.5, undefined);
+    expect(createInstance).toHaveBeenCalledTimes(1);
+  });
 
+  it('rebuilds when routing changes, or the matching instance is absent', () => {
+    syncEntityAudioInstance('e1', audio());
+    syncEntityAudioInstance('e1', audio({ spatial: true }));
+    expect(updateInstanceLevels).not.toHaveBeenCalled();
     expect(createInstance).toHaveBeenCalledTimes(2);
+    updateInstanceLevels.mockReturnValue(false);
+    syncEntityAudioInstance('e1', audio({ spatial: true, volume: 0.4 }));
+    expect(createInstance).toHaveBeenCalledTimes(3);
+  });
+
+  it('retires an old instance when its replacement buffer is not yet decoded', () => {
+    syncEntityAudioInstance('e1', audio());
+    syncEntityAudioInstance('e1', audio({ assetId: 'not-there' }));
+    expect(retireClipForReplacement).toHaveBeenCalledWith('e1');
+    expect(destroyInstance).not.toHaveBeenCalled();
+    expect(createInstance).toHaveBeenLastCalledWith('e1', 'not-there', audio({ assetId: 'not-there' }));
+    syncEntityAudioInstance('e1', audio({ assetId: 'not-there' }), { force: true });
+    expect(createInstance).toHaveBeenCalledTimes(3);
   });
 
   it('guards each entity separately', () => {

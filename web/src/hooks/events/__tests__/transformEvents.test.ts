@@ -19,12 +19,15 @@ vi.mock('@/lib/audio/entityAudioGraph', () => ({
   resetEntityAudioGraphForScene: vi.fn(),
 }));
 
+vi.mock('@/lib/audio/gameSounds', () => ({ discardGameSounds: vi.fn() }));
+
 vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showError: vi.fn() }));
 
 import { askToMove } from '@/lib/engine/reparentResults';
 import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
+import { discardGameSounds } from '@/lib/audio/gameSounds';
 import { handleTransformEvent } from '../transformEvents';
 import * as autoSave from '@/lib/storage/autoSave';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
@@ -1089,6 +1092,18 @@ describe('handleTransformEvent', () => {
     beforeEach(() => {
       clearStagedSceneAudio();
       takeStagedSceneCompletionMode();
+    });
+
+    it('hands the sounds of the opened scene over, so that they need no selection (#10673)', () => {
+      const entityAudio = { speaker: { assetId: 'ding' } };
+      vi.mocked(useEditorStore.getState).mockReturnValue({ ...useEditorStore.getState(), entityAudio } as never);
+      handleTransformEvent('SCENE_LOADED', { name: 'Opened' }, mockSetGet.set, mockSetGet.get);
+      expect(resetEntityAudioGraphForScene).toHaveBeenCalledExactlyOnceWith(entityAudio);
+      expect(discardGameSounds).toHaveBeenCalledExactlyOnceWith();
+      expect(vi.mocked(discardGameSounds).mock.invocationCallOrder[0]!)
+        .toBeLessThan(vi.mocked(useEditorStore.setState).mock.invocationCallOrder[0]!);
+      expect(vi.mocked(discardGameSounds).mock.invocationCallOrder[0]!)
+        .toBeLessThan(vi.mocked(resetEntityAudioGraphForScene).mock.invocationCallOrder[0]!);
     });
 
     it('notifies checkpoint recovery only after scene metadata and audio are adopted', () => {

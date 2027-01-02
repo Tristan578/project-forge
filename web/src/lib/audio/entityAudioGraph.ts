@@ -77,7 +77,20 @@ const assetIdByImportName = new Map<string, string>();
  * (`emit_audio_on_selection`) and on every audio query, so clicking an entity
  * in the hierarchy during Play would otherwise tear down its own music.
  */
-const appliedSignatures = new Map<string, string>();
+interface AppliedAudio {
+  signature: string;
+  routing: string;
+  assetId: string | null;
+  audio: AudioData | null;
+}
+const appliedSignatures = new Map<string, AppliedAudio>();
+
+/** Game lifecycle owns this callback; the graph only reports a late buffer. */
+let lateAudioReady: ((entityId: string, audio: AudioData) => void) | null = null;
+
+export function setLateAudioReadyHandler(handler: ((entityId: string, audio: AudioData) => void) | null): void {
+  lateAudioReady = handler;
+}
 
 /**
  * Decode a base64 payload into bytes, tolerating a `data:…;base64,` prefix.
@@ -205,15 +218,35 @@ export function syncEntityAudioInstance(
 ): void {
   const assetId = audio && audio.assetId !== null ? resolveAudioAssetId(audio.assetId) : null;
   const signature = assetId === null ? 'none' : `${assetId}\0${JSON.stringify(audio)}`;
-  if (!options?.force && appliedSignatures.get(entityId) === signature) return;
-  appliedSignatures.set(entityId, signature);
+  const previous = appliedSignatures.get(entityId);
+  if (!options?.force && previous?.signature === signature) return;
+  const routing = audio && assetId !== null ? JSON.stringify([
+    assetId, audio.loopAudio, audio.spatial, audio.maxDistance, audio.refDistance,
+    audio.rolloffFactor, audio.autoplay, audio.bus,
+  ]) : 'none';
+  appliedSignatures.set(entityId, { signature, routing, assetId, audio: audio ? { ...audio } : null });
 
   if (assetId === null || !audio) {
     audioManager.destroyInstance(entityId);
     return;
   }
+  if (!options?.force && previous?.routing === routing && previous.audio &&
+      audioManager.updateInstanceLevels(entityId, assetId,
+        previous.audio.volume === audio.volume ? undefined : audio.volume,
+        previous.audio.pitch === audio.pitch ? undefined : audio.pitch)) return;
+
+  // A replacement whose bytes are still decoding must not keep sounding the
+  // outgoing clip. The forced late-buffer sync below can create its own graph.
+  if (previous?.assetId && !audioManager.getBuffer(assetId)) audioManager.retireClipForReplacement(entityId);
   audioManager.createInstance(entityId, assetId, audio);
 }
+
+const syncAll = (entityAudio: Record<string, AudioData>) => {
+  for (const [entityId, audio] of Object.entries(entityAudio)) {
+    // One whose sound is not decoded yet follows when it is (`ingestImportedAudioAsset`).
+    if (audio.assetId !== null && audioManager.getBuffer(resolveAudioAssetId(audio.assetId))) syncEntityAudioInstance(entityId, audio);
+  }
+};
 
 /**
  * Re-create instances for every entity pointing at `assetId`.
@@ -231,6 +264,7 @@ export function syncEntitiesUsingAudioAsset(
     if (audio.assetId !== null && resolveAudioAssetId(audio.assetId) === assetId) {
       // Forced: the component is unchanged — the buffer is what just arrived.
       syncEntityAudioInstance(entityId, audio, { force: true });
+      lateAudioReady?.(entityId, audio);
     }
   }
 }
@@ -276,11 +310,12 @@ export function resetEntityAudioGraph(): void {
   pendingImports.length = 0;
   assetIdByImportName.clear();
   appliedSignatures.clear();
+  lateAudioReady = null;
 }
 
 /**
  * Scene load: drop everything keyed by an entity, keep everything keyed by an
- * asset.
+ * asset. Then make the sounds of the scene that is open now.
  *
  * The alias map is deliberately NOT cleared here. It is asset-lifetime state,
  * not scene-lifetime state, and it is already torn down at the right moment —
@@ -293,8 +328,16 @@ export function resetEntityAudioGraph(): void {
  * handlers attach — see problem 2 at the top of this file) then resolves to a
  * name `createInstance` has no buffer for, and is permanently silent.
  */
-export function resetEntityAudioGraphForScene(): void {
+/** Rebuild primary instances from the author's map, dropping runtime-only
+ * instances and layers. Same-scene Stop must not discard pending imports. */
+export function rebuildEntityAudioGraph(entityAudio: Record<string, AudioData>): void {
   audioManager.destroyAll();
-  pendingImports.length = 0;
   appliedSignatures.clear();
+  // The engine reports the sound of an entity only when it is selected.
+  syncAll(entityAudio);
+}
+
+export function resetEntityAudioGraphForScene(entityAudio: Record<string, AudioData> = {}): void {
+  pendingImports.length = 0;
+  rebuildEntityAudioGraph(entityAudio);
 }
