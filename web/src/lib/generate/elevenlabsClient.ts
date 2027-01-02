@@ -110,6 +110,9 @@ export class ElevenLabsClient {
     }
 
     const arrayBuffer = await response.arrayBuffer();
+    if (arrayBuffer.byteLength === 0) {
+      throw new EmptyArtifactError('Voice', 'audio');
+    }
     const audioBase64 = Buffer.from(arrayBuffer).toString('base64');
 
     // Estimate duration based on text length (rough: ~150 words per minute)

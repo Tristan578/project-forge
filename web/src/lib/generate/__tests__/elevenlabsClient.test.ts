@@ -142,7 +142,7 @@ describe('ElevenLabsClient', () => {
     it('passes a composed (pre-aborted) signal to fetch when signal param is provided (generateVoice)', async () => {
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
-        arrayBuffer: () => Promise.resolve(new Uint8Array([]).buffer),
+        arrayBuffer: () => Promise.resolve(new Uint8Array([1]).buffer),
       } as Response);
 
       const controller = new AbortController();
@@ -159,7 +159,7 @@ describe('ElevenLabsClient', () => {
     it('passes a timeout signal to fetch when no signal param is provided (generateVoice)', async () => {
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
-        arrayBuffer: () => Promise.resolve(new Uint8Array([]).buffer),
+        arrayBuffer: () => Promise.resolve(new Uint8Array([1]).buffer),
       } as Response);
 
       const client = new ElevenLabsClient({ apiKey: mockApiKey });
@@ -199,7 +199,7 @@ describe('ElevenLabsClient', () => {
     });
 
     it('uses provided voiceId in URL', async () => {
-      const fakeBuffer = new Uint8Array([]).buffer;
+      const fakeBuffer = new Uint8Array([1]).buffer;
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
         arrayBuffer: () => Promise.resolve(fakeBuffer),
@@ -217,7 +217,7 @@ describe('ElevenLabsClient', () => {
     });
 
     it('passes voice settings to API body', async () => {
-      const fakeBuffer = new Uint8Array([]).buffer;
+      const fakeBuffer = new Uint8Array([1]).buffer;
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
         arrayBuffer: () => Promise.resolve(fakeBuffer),
@@ -238,7 +238,7 @@ describe('ElevenLabsClient', () => {
     });
 
     it('uses default voice settings when not provided', async () => {
-      const fakeBuffer = new Uint8Array([]).buffer;
+      const fakeBuffer = new Uint8Array([1]).buffer;
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
         arrayBuffer: () => Promise.resolve(fakeBuffer),
@@ -254,7 +254,7 @@ describe('ElevenLabsClient', () => {
     });
 
     it('uses eleven_multilingual_v2 model', async () => {
-      const fakeBuffer = new Uint8Array([]).buffer;
+      const fakeBuffer = new Uint8Array([1]).buffer;
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
         arrayBuffer: () => Promise.resolve(fakeBuffer),
@@ -268,7 +268,7 @@ describe('ElevenLabsClient', () => {
     });
 
     it('estimates duration from word count', async () => {
-      const fakeBuffer = new Uint8Array([]).buffer;
+      const fakeBuffer = new Uint8Array([1]).buffer;
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
         arrayBuffer: () => Promise.resolve(fakeBuffer),
@@ -283,7 +283,7 @@ describe('ElevenLabsClient', () => {
     });
 
     it('returns minimum 1 second duration for short text', async () => {
-      const fakeBuffer = new Uint8Array([]).buffer;
+      const fakeBuffer = new Uint8Array([1]).buffer;
       vi.mocked(fetch).mockResolvedValue({
         ok: true,
         arrayBuffer: () => Promise.resolve(fakeBuffer),
