@@ -375,6 +375,11 @@ describe('transformHandlers', () => {
     expect(store.selectEntity).toHaveBeenCalledWith('ent9', 'replace');
   });
 
+  it.each(['undo', 'redo'] as const)('%s fails with the reason when a game is open (#10623)', async (name) => {
+    const { result } = await invokeHandler(transformHandlers, name, {}, { [name]: () => 'Stop the game first.' });
+    expect(result).toEqual({ success: false, error: 'Stop the game first.' });
+  });
+
   it('undo calls undo', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'undo');
     expect(result.success).toBe(true);

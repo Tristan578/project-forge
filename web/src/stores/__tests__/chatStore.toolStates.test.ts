@@ -183,6 +183,61 @@ describe('tool-invocation states from the wire (#8931)', () => {
     expect(executeToolCall).not.toHaveBeenCalled();
   });
 
+  describe('Undo and a running game (#10623)', () => {
+    type Store = Awaited<ReturnType<typeof freshStore>>;
+    const spawn = () => makeChatSSEEvents({ toolCalls: [{ id: 'tc', name: 'spawn_entity', input: { type: 'cube' } }] });
+    const messageId = (store: Store) => store.getState().messages[1].id;
+    /** The three ways in which a tool of the assistant runs. */
+    const routes: Record<string, (store: Store) => Promise<void>> = {
+      'at once': async (store) => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(mockSSEResponse(spawn()));
+        await store.getState().sendMessage('spawn');
+      },
+      'after its preview is accepted': async (store) => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(mockSSEResponse(spawn()));
+        store.setState({ approvalMode: true });
+        await store.getState().sendMessage('spawn');
+        await store.getState().approveToolCalls(messageId(store));
+      },
+      'after an approval': async (store) => {
+        const gate = { toolCallId: 'tc', approvalId: 'ap-1' };
+        vi.spyOn(globalThis, 'fetch')
+          .mockResolvedValueOnce(mockSSEResponse(makeApprovalRequestSSEEvents({ ...gate, toolName: 'delete_entities', input: { entityIds: ['e1'] } })))
+          .mockResolvedValueOnce(mockSSEResponse(makeApprovalResumeSSEEvents({ ...gate, approved: true })));
+        await store.getState().sendMessage('delete');
+        await store.getState().resumeAfterApproval(messageId(store), [{ toolCallId: 'tc', approved: true }]);
+      },
+    };
+    const cards = Object.keys(routes).flatMap((route) => [
+      { route, engineMode: 'edit' as const, undoable: true },
+      { route, engineMode: 'play' as const, undoable: false },
+      { route, engineMode: 'paused' as const, undoable: false },
+    ]);
+
+    it.each(cards)('a tool that runs $route in $engineMode: Undo on its card is $undoable, also after Stop', async ({ route, engineMode, undoable }) => {
+      const store = await freshStore();
+      const { useEditorStore } = await import('../editorStore');
+      useEditorStore.setState({ engineMode });
+      await routes[route](store);
+      useEditorStore.setState({ engineMode: 'edit' });
+
+      expect(executeToolCall).toHaveBeenCalledTimes(1);
+      expect(store.getState().messages[1].toolCalls?.[0]).toMatchObject({ status: 'success', undoable });
+    });
+
+    it('"Undo All" during Play marks nothing as undone', async () => {
+      const store = await freshStore();
+      const { useEditorStore } = await import('../editorStore');
+      await routes['at once'](store);
+      const undo = vi.fn(useEditorStore.getState().undo);
+      useEditorStore.setState({ engineMode: 'play', canUndo: true, undo });
+
+      store.getState().batchUndoMessage(messageId(store));
+      await vi.waitFor(() => expect(undo).toHaveBeenCalled());
+      expect(store.getState().messages[1].toolCalls?.[0]?.status).toBe('success');
+    });
+  });
+
   it('success → undone: batchUndoMessage undoes each undoable call and marks exactly those', async () => {
     // The only writer of 'undone' is batchUndoMessage, and its existing
     // coverage reached only the no-op branches (the editor store's canUndo is
