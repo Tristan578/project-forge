@@ -5,6 +5,7 @@
 import { StateCreator, StoreApi } from 'zustand';
 import type { CompletionMode, EngineMode, GameComponentData, ProjectType, SceneGraph, SceneTransitionConfig, TerrainDataState } from './types';
 import type { LoosePartial } from '@/lib/types/looseOptional';
+import type { LocalizationSlice } from './localizationSlice';
 import { DEFAULT_TRANSITION } from './types';
 import {
   loadProjectScenes,
@@ -708,7 +709,7 @@ export type SceneSliceDeps = ScenePlayData & {
   setScript: (entityId: string, source: string, enabled: boolean, template?: string) => void;
   setInputPreset: (preset: 'fps' | 'platformer' | 'topdown' | 'racing') => void;
   addGameComponent: (entityId: string, component: GameComponentData) => void;
-};
+} & Partial<Pick<LocalizationSlice, 'locales' | 'previewLocale'>>;
 
 /**
  * Resolve `true` once the expected scene has landed, `false` when it is given up or superseded.
@@ -1601,7 +1602,7 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
+    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false, locales: {}, previewLocale: null });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path
