@@ -5,7 +5,10 @@
 //! The bevy_hanabi integration (creating actual GPU particles) is WebGPU-only
 //! and lives in the bridge layer.
 
+use super::entity_id::find_entity;
+use super::history::{HistoryStack, UndoableAction};
 use super::partial_change::PartialChange;
+use super::pending::{ParticleCommand, ParticlePlayback, ParticleRemoval, ParticleToggle, ParticleUpdate, PendingCommands};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -254,6 +257,91 @@ impl ParticleChange {
 /// Separate from ParticleData to allow toggling on/off without losing config.
 #[derive(Component, Debug, Clone)]
 pub struct ParticleEnabled;
+
+/// Burst count used when `burst_particle` arrives without one. Matches the
+/// count the particle inspector's Burst button sends
+/// (`web/src/components/editor/ParticleInspector.tsx`), so an unnumbered burst
+/// from the chat surface behaves like the button.
+const DEFAULT_BURST_COUNT: u32 = 100;
+
+/// Set, play, stop and remove effects in the order in which it was sent, so that the last
+/// one counts (#10832). Returns what to tell the browser, in the same order: the effect, and
+/// whether it plays.
+///
+/// Playing is the `ParticleEnabled` marker plus, for a burst, a one-shot `SpawnerMode`.
+pub fn apply_particle_commands(world: &mut World) -> Vec<(String, Option<ParticleData>, bool)> {
+    let pending = &mut *world.resource_mut::<PendingCommands>();
+    let queued = std::mem::take(&mut pending.particle_commands);
+    let mut applied = Vec::new();
+    for command in queued {
+        let (ParticleCommand::Update(ParticleUpdate { entity_id, .. })
+        | ParticleCommand::Toggle(ParticleToggle { entity_id, .. })
+        | ParticleCommand::Playback(ParticlePlayback { entity_id, .. })
+        | ParticleCommand::Remove(ParticleRemoval { entity_id })) = &command;
+        let Some(entity) = find_entity(world, entity_id) else { continue };
+        let mut object = world.entity_mut(entity);
+        let old_particle = object.get::<ParticleData>().cloned();
+        let played = object.contains::<ParticleEnabled>();
+        // An object can be asked to play before it has an effect, and gets the default one.
+        let current = || old_particle.clone().unwrap_or_default();
+
+        let (new_particle, plays) = match &command {
+            ParticleCommand::Update(update) => match update.change.apply_to(old_particle.as_ref()) {
+                // A preset and a new effect play; a change of values leaves a stopped one stopped.
+                Ok(data) => (Some(data), played || old_particle.is_none() || matches!(update.change, ParticleChange::Preset(_))),
+                // The command checked the types already.
+                Err(error) => {
+                    tracing::warn!("set_particle was not applied to {entity_id}: {error}");
+                    continue;
+                }
+            },
+            ParticleCommand::Toggle(ParticleToggle { enabled: true, .. }) => (Some(current()), true),
+            ParticleCommand::Toggle(_) => (old_particle.clone(), false),
+            ParticleCommand::Playback(playback) => match playback.action.as_str() {
+                "play" => (Some(current()), true),
+                "stop" => (old_particle.clone(), false),
+                "burst" => {
+                    let spawner_mode = SpawnerMode::Burst { count: playback.burst_count.unwrap_or(DEFAULT_BURST_COUNT) };
+                    (Some(ParticleData { spawner_mode, ..current() }), true)
+                }
+                other => {
+                    tracing::warn!("Unknown particle playback action: {}", other);
+                    continue;
+                }
+            },
+            ParticleCommand::Remove(_) => (None, false),
+        };
+
+        // Writing the effect starts it anew, which is only right for a change and a burst.
+        let starts = match &command {
+            ParticleCommand::Update(_) => true,
+            ParticleCommand::Playback(playback) => playback.action == "burst",
+            _ => false,
+        };
+        match &new_particle {
+            Some(data) if starts || old_particle.is_none() => { object.insert(data.clone()); }
+            Some(_) => {}
+            None => { object.remove::<ParticleData>(); }
+        }
+        if plays {
+            object.insert(ParticleEnabled);
+        } else {
+            object.remove::<ParticleEnabled>();
+        }
+        let authored = matches!(command, ParticleCommand::Update(_) | ParticleCommand::Remove(_));
+        if authored {
+            world.resource_mut::<HistoryStack>().push(UndoableAction::ParticleChange {
+                entity_id: entity_id.clone(),
+                old_particle,
+                new_particle: new_particle.clone(),
+                old_enabled: played,
+                new_enabled: plays,
+            });
+        }
+        applied.push((entity_id.clone(), new_particle, plays));
+    }
+    applied
+}
 
 // ============================================================================
 // Preset Factory Functions
@@ -668,5 +756,75 @@ mod change_tests {
     fn the_count_is_limited() {
         let after = fields(json!({ "maxParticles": 4_000_000_000u32 })).apply_to(None).unwrap();
         assert_eq!(after.max_particles, MAX_PARTICLES);
+    }
+
+    use crate::core::pending::world_with_object;
+
+    /// One command for the object "a".
+    fn command(name: &str) -> ParticleCommand {
+        let entity_id = "a".to_string();
+        let playback = |burst_count| ParticlePlayback { entity_id: "a".into(), action: name.into(), burst_count };
+        match name {
+            "fire" => ParticleCommand::Update(ParticleUpdate { entity_id, change: ParticleChange::Preset(ParticlePreset::Fire) }),
+            "size" => ParticleCommand::Update(ParticleUpdate { entity_id, change: fields(json!({ "sizeStart": 7.0 })) }),
+            "on" | "off" => ParticleCommand::Toggle(ParticleToggle { entity_id, enabled: name == "on" }),
+            "play" | "stop" => ParticleCommand::Playback(playback(None)),
+            "burst" => ParticleCommand::Playback(playback(Some(250))),
+            "remove" => ParticleCommand::Remove(ParticleRemoval { entity_id }),
+            _ => unreachable!(),
+        }
+    }
+
+    /// The object after `names` came in one frame, and how many steps of undo they made.
+    fn send(names: &[&str]) -> (Option<ParticleData>, bool, usize) {
+        let (mut world, object) = world_with_object("a");
+        for name in names {
+            let mut pending = world.resource_mut::<PendingCommands>();
+            match command(name) {
+                ParticleCommand::Update(update) => pending.queue_particle_update(update),
+                ParticleCommand::Toggle(toggle) => pending.queue_particle_toggle(toggle),
+                ParticleCommand::Playback(playback) => pending.queue_particle_playback(playback),
+                ParticleCommand::Remove(removal) => pending.queue_particle_removal(removal),
+            }
+        }
+        let (_, told, told_plays) = apply_particle_commands(&mut world).pop().unwrap();
+        let has = world.get::<ParticleData>(object).cloned();
+        let plays = world.get::<ParticleEnabled>(object).is_some();
+        assert_eq!((format!("{told:?}"), told_plays), (format!("{has:?}"), plays), "the browser is told something else");
+        let mut steps = 0;
+        while world.resource_mut::<HistoryStack>().pop_undo().is_some() {
+            steps += 1;
+        }
+        (has, plays, steps)
+    }
+
+    #[test]
+    fn the_last_of_setting_and_removing_an_effect_in_a_frame_counts() {
+        let (has, plays, steps) = send(&["size", "remove", "fire"]);
+        assert_eq!((has.unwrap().preset, plays, steps), (ParticlePreset::Fire, true, 3));
+        for set in ["fire", "on", "play", "burst"] {
+            let (has, plays, _) = send(&[set, "remove"]);
+            assert!(has.is_none() && !plays, "{set}, then remove");
+            let (has, plays, _) = send(&["remove", set]);
+            assert!(has.is_some() && plays, "remove, then {set}");
+        }
+        // Nothing was there: still a step, as for a second removal in one frame (#10882).
+        assert_eq!(send(&["remove"]).2, 1);
+    }
+
+    #[test]
+    fn the_last_of_playing_and_stopping_in_a_frame_counts() {
+        for (play, stop) in [("on", "off"), ("play", "stop"), ("burst", "stop"), ("fire", "off")] {
+            assert!(!send(&["size", play, stop]).1, "{play}, then {stop}");
+            assert!(send(&["size", stop, play]).1, "{stop}, then {play}");
+            // A stop keeps the effect.
+            assert!(send(&["size", stop]).0.is_some());
+        }
+        // Playing keeps the effect that was set before it, and a burst changes only its count.
+        assert_eq!(send(&["size", "on"]).0.unwrap().size_start, 7.0);
+        let burst = send(&["size", "burst"]).0.unwrap();
+        assert_eq!((burst.size_start, burst.spawner_mode), (7.0, SpawnerMode::Burst { count: 250 }));
+        // Values that change leave a stopped effect stopped.
+        assert!(!send(&["size", "stop", "size"]).1);
     }
 }

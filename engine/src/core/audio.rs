@@ -3,7 +3,10 @@
 //! Stores audio configuration on entities. All playback execution happens in JS
 //! via the Web Audio API. This component is metadata-only.
 
-use super::pending::audio::AudioBusChange;
+use super::entity_id::find_entity;
+use super::history::{HistoryStack, UndoableAction};
+use super::pending::audio::{AudioBusChange, AudioChange, AudioRemoval, AudioUpdate};
+use super::pending::PendingCommands;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -61,6 +64,55 @@ impl Default for AudioData {
 /// Separate from AudioData to allow toggling audio on/off without losing config.
 #[derive(Component, Debug, Clone)]
 pub struct AudioEnabled;
+
+/// Set and remove sounds in the order in which the changes were sent, so that the last one
+/// counts (#10832). Returns what to tell the browser, in the same order.
+pub fn apply_audio_changes(world: &mut World) -> Vec<(String, Option<AudioData>)> {
+    let pending = &mut *world.resource_mut::<PendingCommands>();
+    let changes = std::mem::take(&mut pending.audio_changes);
+    let mut applied = Vec::new();
+    for change in changes {
+        let (AudioChange::Update(AudioUpdate { entity_id, .. }) | AudioChange::Remove(AudioRemoval { entity_id })) = &change;
+        let entity_id = entity_id.clone();
+        let Some(entity) = find_entity(world, &entity_id) else { continue };
+        let mut object = world.entity_mut(entity);
+        let old_audio = object.get::<AudioData>().cloned();
+        let old_enabled = object.contains::<AudioEnabled>();
+        let new_audio = match change {
+            AudioChange::Update(update) => {
+                // Merge partial update with existing data or defaults
+                let base = old_audio.clone().unwrap_or_default();
+                let audio = AudioData {
+                    asset_id: update.asset_id.or(base.asset_id),
+                    volume: update.volume.unwrap_or(base.volume),
+                    pitch: update.pitch.unwrap_or(base.pitch),
+                    loop_audio: update.loop_audio.unwrap_or(base.loop_audio),
+                    spatial: update.spatial.unwrap_or(base.spatial),
+                    max_distance: update.max_distance.unwrap_or(base.max_distance),
+                    ref_distance: update.ref_distance.unwrap_or(base.ref_distance),
+                    rolloff_factor: update.rolloff_factor.unwrap_or(base.rolloff_factor),
+                    autoplay: update.autoplay.unwrap_or(base.autoplay),
+                    bus: update.bus.unwrap_or(base.bus),
+                };
+                object.insert((audio.clone(), AudioEnabled));
+                Some(audio)
+            }
+            AudioChange::Remove(_) => {
+                object.remove::<(AudioData, AudioEnabled)>();
+                None
+            }
+        };
+        world.resource_mut::<HistoryStack>().push(UndoableAction::AudioChange {
+            entity_id: entity_id.clone(),
+            old_audio,
+            new_audio: new_audio.clone(),
+            old_enabled,
+            new_enabled: new_audio.is_some(),
+        });
+        applied.push((entity_id, new_audio));
+    }
+    applied
+}
 
 // ---------------------------------------------------------------------------
 // Audio Bus System (Phase A-1)
@@ -226,5 +278,65 @@ mod mixer_tests {
         // Nothing changes in a mixer that the editor made.
         assert_eq!(names(&AudioBusConfig::default().repaired()), names(&AudioBusConfig::default()));
         assert_eq!(names(&AudioBusConfig { buses: vec![] }.repaired()), ["master"]);
+    }
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+    use crate::core::pending::world_with_object;
+
+    fn update(asset_id: Option<&str>, volume: Option<f32>) -> AudioUpdate {
+        AudioUpdate {
+            entity_id: "a".into(), asset_id: asset_id.map(String::from), volume,
+            pitch: None, loop_audio: None, spatial: None, max_distance: None, ref_distance: None,
+            rolloff_factor: None, autoplay: None, bus: None,
+        }
+    }
+
+    /// Send `changes` in one frame; `None` removes. Returns the volume that the object has
+    /// then, the ones the browser is told, and the old and new one of each step of undo.
+    #[allow(clippy::type_complexity)]
+    fn send(first: Option<f32>, changes: &[Option<f32>]) -> (Option<f32>, Vec<Option<f32>>, Vec<(Option<f32>, Option<f32>)>) {
+        let (mut world, object) = world_with_object("a");
+        if let Some(volume) = first {
+            world.entity_mut(object).insert((AudioData { volume, ..Default::default() }, AudioEnabled));
+        }
+        for change in changes {
+            let mut pending = world.resource_mut::<PendingCommands>();
+            match change {
+                Some(volume) => pending.queue_audio_update(update(None, Some(*volume))),
+                None => pending.queue_audio_removal(AudioRemoval { entity_id: "a".into() }),
+            }
+        }
+        let volume = |audio: Option<&AudioData>| audio.map(|audio| audio.volume);
+        let told = apply_audio_changes(&mut world).iter().map(|(_, audio)| volume(audio.as_ref())).collect();
+        let has = volume(world.get::<AudioData>(object));
+        assert_eq!(world.get::<AudioEnabled>(object).is_some(), has.is_some());
+        let mut steps = Vec::new();
+        while let Some(UndoableAction::AudioChange { old_audio, new_audio, .. }) = world.resource_mut::<HistoryStack>().pop_undo() {
+            steps.insert(0, (volume(old_audio.as_ref()), volume(new_audio.as_ref())));
+        }
+        (has, told, steps)
+    }
+
+    #[test]
+    fn the_last_of_setting_and_removing_a_sound_in_a_frame_counts() {
+        let (old, new) = (Some(0.25), Some(0.5));
+        assert_eq!(send(old, &[None, new]), (new, vec![None, new], vec![(old, None), (None, new)]));
+        assert_eq!(send(old, &[new, None]), (None, vec![new, None], vec![(old, new), (new, None)]));
+        // Nothing was there: still a step, as for a second removal in one frame (#10882).
+        assert_eq!(send(None, &[None]), (None, vec![None], vec![(None, None)]));
+    }
+
+    #[test]
+    fn two_changes_of_one_sound_in_a_frame_add_up() {
+        let (mut world, object) = world_with_object("a");
+        let mut pending = world.resource_mut::<PendingCommands>();
+        pending.queue_audio_update(update(Some("step.ogg"), None));
+        pending.queue_audio_update(update(None, Some(0.5)));
+        apply_audio_changes(&mut world);
+        let audio = world.get::<AudioData>(object).unwrap();
+        assert_eq!((audio.asset_id.as_deref(), audio.volume), (Some("step.ogg"), 0.5));
     }
 }

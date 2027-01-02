@@ -29,23 +29,32 @@ pub struct ParticlePlayback {
     pub burst_count: Option<u32>,
 }
 
+/// One queue for all kinds, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum ParticleCommand {
+    Update(ParticleUpdate),
+    Toggle(ParticleToggle),
+    Playback(ParticlePlayback),
+    Remove(ParticleRemoval),
+}
+
 // === Queue Methods ===
 
 impl PendingCommands {
     pub fn queue_particle_update(&mut self, update: ParticleUpdate) {
-        self.particle_updates.push(update);
+        self.particle_commands.push(ParticleCommand::Update(update));
     }
 
     pub fn queue_particle_toggle(&mut self, toggle: ParticleToggle) {
-        self.particle_toggles.push(toggle);
+        self.particle_commands.push(ParticleCommand::Toggle(toggle));
     }
 
     pub fn queue_particle_removal(&mut self, removal: ParticleRemoval) {
-        self.particle_removals.push(removal);
+        self.particle_commands.push(ParticleCommand::Remove(removal));
     }
 
     pub fn queue_particle_playback(&mut self, playback: ParticlePlayback) {
-        self.particle_playback.push(playback);
+        self.particle_commands.push(ParticleCommand::Playback(playback));
     }
 }
 

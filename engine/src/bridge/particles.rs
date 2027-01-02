@@ -2,202 +2,21 @@
 //! metadata only (WebGL2 where Hanabi is unavailable).
 
 use bevy::prelude::*;
-use crate::core::{
-    entity_id::EntityId,
-    particles::{ParticleChange, ParticleData, ParticleEnabled},
-    pending_commands::PendingCommands,
-    history::HistoryStack,
-};
+use crate::core::particles;
+#[cfg(any(feature = "webgpu", not(feature = "runtime")))]
+use crate::core::particles::{ParticleData, ParticleEnabled};
+#[cfg(not(feature = "runtime"))]
+use crate::core::entity_id::EntityId;
 // Editor-only: consumed solely by the selection-emit systems below, which
 // already carry `#[cfg(not(feature = "runtime"))]`.
 #[cfg(not(feature = "runtime"))]
 use crate::core::selection::{Selection, SelectionReported};
 use super::events;
 
-/// System that applies pending particle presets and single values (always-active), in the
-/// order they were sent.
-pub(super) fn apply_particle_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ParticleData>, Option<&ParticleEnabled>)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    // What the changes before made of an object, and whether it plays: `commands` puts both
-    // there after this system.
-    let mut changed: std::collections::HashMap<Entity, (ParticleData, bool)> = Default::default();
-    for update in pending.particle_updates.drain(..) {
-        let Some((entity, _, current, enabled)) = query.iter().find(|(_, id, ..)| id.0 == update.entity_id) else {
-            continue;
-        };
-        let (old_particle, played) = match changed.get(&entity) {
-            Some((data, plays)) => (Some(data.clone()), *plays),
-            None => (current.cloned(), enabled.is_some()),
-        };
-        let new_particle = match update.change.apply_to(old_particle.as_ref()) {
-            Ok(data) => data,
-            // The command checked the types already.
-            Err(error) => {
-                tracing::warn!("set_particle was not applied to {}: {error}", update.entity_id);
-                continue;
-            }
-        };
-        // A preset and a new effect play; a change of values leaves a stopped one stopped.
-        let plays = played || old_particle.is_none() || matches!(update.change, ParticleChange::Preset(_));
-        commands.entity(entity).insert(new_particle.clone());
-        if plays {
-            commands.entity(entity).insert(ParticleEnabled);
-        }
-        history.push(crate::core::history::UndoableAction::ParticleChange {
-            entity_id: update.entity_id.clone(),
-            old_particle,
-            new_particle: Some(new_particle.clone()),
-            old_enabled: played,
-            new_enabled: plays,
-        });
-        events::emit_particle_changed(&update.entity_id, Some(&new_particle), plays);
-        changed.insert(entity, (new_particle, plays));
-    }
-}
-
-/// System that applies pending particle toggle requests (always-active).
-pub(super) fn apply_particle_toggles(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ParticleData>, Option<&ParticleEnabled>)>,
-) {
-    for toggle in pending.particle_toggles.drain(..) {
-        for (entity, entity_id, particle_data, part_enabled) in query.iter() {
-            if entity_id.0 == toggle.entity_id {
-                if toggle.enabled {
-                    // Enable particles: add ParticleEnabled marker and ParticleData if missing
-                    if part_enabled.is_none() {
-                        commands.entity(entity).insert(ParticleEnabled);
-                    }
-                    if particle_data.is_none() {
-                        let default_data = ParticleData::default();
-                        events::emit_particle_changed(&toggle.entity_id, Some(&default_data), true);
-                        commands.entity(entity).insert(default_data);
-                    } else {
-                        events::emit_particle_changed(&toggle.entity_id, particle_data, true);
-                    }
-                } else {
-                    // Disable particles: remove ParticleEnabled marker (keep ParticleData)
-                    if part_enabled.is_some() {
-                        commands.entity(entity).remove::<ParticleEnabled>();
-                    }
-                    events::emit_particle_changed(&toggle.entity_id, particle_data, false);
-                }
-                break;
-            }
-        }
-    }
-}
-
-/// System that applies pending particle removals (always-active).
-pub(super) fn apply_particle_removals(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ParticleData>, Has<ParticleEnabled>)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    let mut removed: std::collections::HashSet<Entity> = Default::default();
-    for removal in pending.particle_removals.drain(..) {
-        for (entity, entity_id, current_particle, played) in query.iter() {
-            if entity_id.0 == removal.entity_id {
-                // Deferred commands still expose the original ECS state during
-                // this batch; another removal actually follows an empty state.
-                let (old_particle, old_enabled) = if removed.insert(entity) {
-                    (current_particle.cloned(), played)
-                } else {
-                    (None, false)
-                };
-
-                // Remove particle components
-                commands.entity(entity)
-                    .remove::<ParticleData>()
-                    .remove::<ParticleEnabled>();
-
-                // Record for undo
-                history.push(crate::core::history::UndoableAction::ParticleChange {
-                    entity_id: removal.entity_id.clone(),
-                    old_particle,
-                    new_particle: None,
-                    old_enabled,
-                    new_enabled: false,
-                });
-
-                // Emit change event
-                events::emit_particle_changed(&removal.entity_id, None, false);
-                break;
-            }
-        }
-    }
-}
-
-/// Burst count used when `burst_particle` arrives without one. Matches the
-/// count the particle inspector's Burst button sends
-/// (`web/src/components/editor/ParticleInspector.tsx`), so an unnumbered burst
-/// from the chat surface behaves like the button.
-const DEFAULT_BURST_COUNT: u32 = 100;
-
-/// System that applies pending particle playback actions (always-active).
-///
-/// Playback is expressed as the `ParticleEnabled` marker plus, for a burst, a
-/// one-shot `SpawnerMode`. `sync_hanabi_effects` (WebGPU) watches both and
-/// rebuilds the effect; on WebGL2 the marker is the whole story.
-///
-/// This system used to `clear()` the queue without reading `action`, so
-/// `play_particle`, `stop_particle` and `burst_particle` all answered `Ok` and
-/// did nothing. `core::commands::particles`'
-/// `the_bridge_actually_reads_the_playback_action` fails if it regresses to a
-/// drain — `bridge/` is wasm-only and has no native test to catch it.
-pub(super) fn apply_particle_playback(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ParticleData>, Option<&ParticleEnabled>)>,
-) {
-    for playback in pending.particle_playback.drain(..) {
-        for (entity, entity_id, particle_data, part_enabled) in query.iter() {
-            if entity_id.0 != playback.entity_id {
-                continue;
-            }
-
-            match playback.action.as_str() {
-                "play" => {
-                    // An entity can be asked to play before it has any config;
-                    // give it the default rather than silently doing nothing.
-                    let data = particle_data.cloned().unwrap_or_default();
-                    if particle_data.is_none() {
-                        commands.entity(entity).insert(data.clone());
-                    }
-                    if part_enabled.is_none() {
-                        commands.entity(entity).insert(ParticleEnabled);
-                    }
-                    events::emit_particle_changed(&playback.entity_id, Some(&data), true);
-                }
-                "stop" => {
-                    if part_enabled.is_some() {
-                        commands.entity(entity).remove::<ParticleEnabled>();
-                    }
-                    events::emit_particle_changed(&playback.entity_id, particle_data, false);
-                }
-                "burst" => {
-                    let mut data = particle_data.cloned().unwrap_or_default();
-                    data.spawner_mode = crate::core::particles::SpawnerMode::Burst {
-                        count: playback.burst_count.unwrap_or(DEFAULT_BURST_COUNT),
-                    };
-                    commands
-                        .entity(entity)
-                        .insert(data.clone())
-                        .insert(ParticleEnabled);
-                    events::emit_particle_changed(&playback.entity_id, Some(&data), true);
-                }
-                other => {
-                    tracing::warn!("Unknown particle playback action: {}", other);
-                }
-            }
-            break;
-        }
+/// System that sets, plays, stops and removes effects, in the order that was sent (always-active).
+pub(super) fn apply_particle_commands(world: &mut World) {
+    for (entity_id, data, plays) in particles::apply_particle_commands(world) {
+        events::emit_particle_changed(&entity_id, data.as_ref(), plays);
     }
 }
 

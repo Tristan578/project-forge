@@ -599,10 +599,7 @@ impl Plugin for SelectionPlugin {
                 physics::apply_raycast_queries,
             ))
             // Script and audio systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, (
-                audio::apply_audio_updates.in_set(PlayCommandSet),
-                audio::apply_audio_removals.in_set(PlayCommandSet),
-            ))
+            .add_systems(Update, audio::apply_audio_changes.in_set(PlayCommandSet))
             .add_systems(Update, (
                 audio::apply_audio_playback,
                 audio::apply_audio_bus_changes.in_set(PlayCommandSet),
@@ -631,10 +628,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, entity_factory::apply_delete_requests
                 .in_set(PlayCommandSet)
                 .before(entity_factory::apply_undo_requests))
-            .add_systems(Update, particles::apply_particle_updates.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_toggles.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_removals.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_playback.in_set(PlayCommandSet));
+            .add_systems(Update, particles::apply_particle_commands.in_set(PlayCommandSet));
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects
         #[cfg(feature = "webgpu")]

@@ -188,8 +188,7 @@ pub struct PendingCommands {
     pub debug_physics2d_toggles: Vec<DebugPhysics2dToggle>,
     // audio domain
     pub script_changes: Vec<ScriptChange>,
-    pub audio_updates: Vec<AudioUpdate>,
-    pub audio_removals: Vec<AudioRemoval>,
+    pub audio_changes: Vec<AudioChange>,
     pub audio_playback: Vec<AudioPlayback>,
     pub audio_bus_changes: Vec<AudioBusChange>,
     /// One ordered queue for `set` / `toggle` / `remove`, so "the later command
@@ -227,10 +226,7 @@ pub struct PendingCommands {
     /// Undo/redo skeleton re-reports; see `crate::core::skeleton2d::Skeleton2dResync`.
     pub skeleton2d_resyncs: Vec<crate::core::skeleton2d::Skeleton2dResync>,
     // particles domain
-    pub particle_updates: Vec<ParticleUpdate>,
-    pub particle_toggles: Vec<ParticleToggle>,
-    pub particle_removals: Vec<ParticleRemoval>,
-    pub particle_playback: Vec<ParticlePlayback>,
+    pub particle_commands: Vec<ParticleCommand>,
     // procedural domain
     pub csg_requests: Vec<CsgRequest>,
     pub terrain_spawn_requests: Vec<TerrainSpawnRequest>,
@@ -307,6 +303,16 @@ pub struct PendingCommands {
     // simulation clock (#10007): drained in `First` by
     // `core::simulation_clock::apply_frame_rate_pin_requests`, in BOTH builds.
     pub frame_rate_pin_requests: Vec<crate::core::simulation_clock::FrameRatePinRequest>,
+}
+
+/// A world with one object, for the tests of what the queues do to it.
+#[cfg(test)]
+pub fn world_with_object(id: &str) -> (World, Entity) {
+    let mut world = World::new();
+    world.init_resource::<PendingCommands>();
+    world.init_resource::<crate::core::history::HistoryStack>();
+    let object = world.spawn(crate::core::entity_id::EntityId(id.into())).id();
+    (world, object)
 }
 
 // === Thread-Local Bridge Access ===

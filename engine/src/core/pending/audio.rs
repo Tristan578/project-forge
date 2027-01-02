@@ -35,6 +35,13 @@ pub struct AudioRemoval {
     pub entity_id: String,
 }
 
+/// One queue for setting and removing, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum AudioChange {
+    Update(AudioUpdate),
+    Remove(AudioRemoval),
+}
+
 #[derive(Debug, Clone)]
 pub struct AudioPlayback {
     pub entity_id: String,
@@ -92,11 +99,11 @@ impl PendingCommands {
     }
 
     pub fn queue_audio_update(&mut self, update: AudioUpdate) {
-        self.audio_updates.push(update);
+        self.audio_changes.push(AudioChange::Update(update));
     }
 
     pub fn queue_audio_removal(&mut self, removal: AudioRemoval) {
-        self.audio_removals.push(removal);
+        self.audio_changes.push(AudioChange::Remove(removal));
     }
 
     pub fn queue_audio_playback(&mut self, playback: AudioPlayback) {
