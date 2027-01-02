@@ -127,13 +127,12 @@ export const sceneCreateExecutor: ExecutorDefinition = {
     // creation (PF-1138).
     //
     // A game that runs ends first. What is made during Play is gone after Stop, the new game with it.
-    if (!await stopRunningGame(ctx)) {
-      return failResult(
-        ctx.signal.aborted
-          ? makeStepError('ABORTED', 'Executor was aborted while the running game was stopped', this.userFacingErrorMessage)
-          : makeStepError('GAME_STILL_RUNS', 'The engine did not leave Play', 'The running game could not be stopped. Press Stop, then build again.'),
-      );
-    }
+    const gameNotStopped = () => failResult(
+      ctx.signal.aborted
+        ? makeStepError('ABORTED', 'Executor was aborted while the running game was stopped', this.userFacingErrorMessage)
+        : makeStepError('GAME_STILL_RUNS', 'The engine did not leave Play', 'The running game could not be stopped. Press Stop, then build again.'),
+    );
+    if (!await stopRunningGame(ctx)) return gameNotStopped();
     // The scene that is open can have changes that are stored nowhere, and `newScene()` below ends it
     // (#10746). Before the snapshot, so that a step that fails later does not take them back.
     const notStored = await ctx.getStore().storeOpenScene();
@@ -150,6 +149,8 @@ export const sceneCreateExecutor: ExecutorDefinition = {
     if (ctx.signal.aborted) {
       return failResult(makeStepError('ABORTED', 'Executor was aborted while the open scene was stored', this.userFacingErrorMessage));
     }
+    // Storing takes some frames, and Play can have been pressed in them (#10830).
+    if (!await stopRunningGame(ctx)) return gameNotStopped();
     const projectId = ctx.getStore().projectId;
     // What was stored and what the editor listed before this step, taken before
     // anything is written (#10380). A project with no stored registry yet loads

@@ -106,6 +106,19 @@ describe('sceneCreateExecutor', () => {
       expect(order).toEqual(['stopped', 'stored', 'replaced', '2d']);
     });
 
+    it('is replaced only after a game has ended that was started while it was stored (#10830)', async () => {
+      const { order, store } = track({ engineMode: 'edit' });
+      Object.assign(store, {
+        storeOpenScene: vi.fn(async () => { order.push('stored'); Object.assign(store, { engineMode: 'play' }); return null; }),
+        stop: vi.fn(() => { order.push('stopped'); Object.assign(store, { engineMode: 'edit' }); }),
+      });
+      const ctx = makeCtx({ projectType: '2d', store });
+      ctx.getStore = () => ({ ...store }) as never;
+      const result = await sceneCreateExecutor.execute({ name: 'Cave' }, ctx);
+      expect(result.success).toBe(true);
+      expect(order).toEqual(['stored', 'stopped', 'replaced', '2d']);
+    });
+
     it('stays when the game does not stop', async () => {
       vi.useFakeTimers();
       try {
