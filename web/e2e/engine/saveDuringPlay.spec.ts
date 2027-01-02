@@ -96,6 +96,13 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
     (window.__EDITOR_STORE as Store).getState().audioBuses.find(({ name }) => name === 'music')?.volume), soon).toBeCloseTo(0.05, 3);
   await expect.poll(() => page.evaluate(() =>
     (window.__EDITOR_STORE as Store).getState().scriptLogs.some(({ message }) => message === 'Table moved')), soon).toBe(true);
+  // Query the real engine, not the worker's optimistic same-frame mirror.
+  // A lost relative move would leave Y=0 even if the log still reports X>40.
+  await expect.poll(() => page.evaluate(async id => {
+    if (!window.__FORGE_DISPATCH?.('get_entity_details', { entityId: id })) throw new Error('Native transform query refused');
+    for (let i = 0; i < 3; ++i) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    return window.__FORGE_READ_ENTITY_OBSERVATION?.(id)?.transform?.position ?? null;
+  }, ids[0]), soon).toEqual([50, 1, 0]);
   expect(await stored(page)).toEqual(before);
 
   await act(page, 'pause');

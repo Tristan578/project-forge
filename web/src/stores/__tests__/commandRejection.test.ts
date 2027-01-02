@@ -190,6 +190,16 @@ describe('engine command rejection reporting', () => {
     },
   );
 
+  it('still notifies when the raw scene import alias reports an uncertain outcome', async () => {
+    const { store, notifications, sentry } = await loadStore();
+    store.setCommandDispatcher(() => ({ success: false, error: 'serialize failed', threw: true }));
+    store.getCommandDispatcher()?.('import_scene_json', { json: '{}' });
+    expect(notifications.showError).toHaveBeenCalledExactlyOnceWith(
+      "Couldn't load the scene. The engine ran into an error.",
+    );
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+  });
+
   it('control: a clean refusal of the same command still says the engine rejected the change', async () => {
     const { store, notifications } = await loadStore();
     store.setCommandDispatcher(() => ({ success: false, error: 'Scene JSON too large' }));

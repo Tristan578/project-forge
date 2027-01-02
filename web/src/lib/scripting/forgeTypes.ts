@@ -15,9 +15,9 @@ declare namespace forge {
   function setRotation(entityId: string, x: number, y: number, z: number): void;
   /** Set absolute scale */
   function setScale(entityId: string, x: number, y: number, z: number): void;
-  /** Translate relative to current position. Several moves in a frame add up. */
+  /** Translate relative to current position. Several moves in a frame add up in the editor and hosted player Web Worker, not the legacy standalone HTML/ZIP shim. */
   function translate(entityId: string, dx: number, dy: number, dz: number): void;
-  /** Rotate relative to current rotation (Euler degrees in the editor/hosted player Web Worker). Several turns in a frame add up. The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. */
+  /** Rotate relative to current rotation (Euler degrees in the editor/hosted player Web Worker). Several turns in a frame add up in the editor and hosted player Web Worker, not the legacy standalone HTML/ZIP shim. The legacy standalone HTML/ZIP export shim currently takes radians for relative rotate. */
   function rotate(entityId: string, dx: number, dy: number, dz: number): void;
   /** Spawn a new entity, returns its ID */
   function spawn(type: string, options?: { name?: string; position?: [number, number, number] }): string;

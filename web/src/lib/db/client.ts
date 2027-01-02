@@ -96,7 +96,9 @@ export type Db = ReturnType<typeof getDb>;
  * failures) a CircuitBreakerOpenError is thrown immediately without hitting the
  * database. On transient errors the operation is retried up to 3 times with
  * exponential backoff. Non-transient errors (auth, syntax, constraints) are
- * propagated immediately.
+ * propagated immediately. Wrapped Drizzle failures are classified by their
+ * driver cause and retried only when `retryWrappedTransientErrors: true` is
+ * explicitly provided for an operation safe to replay after a committed write.
  */
 export async function queryWithResilience<T>(
   operation: () => Promise<T>,
