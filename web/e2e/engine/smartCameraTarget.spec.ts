@@ -32,11 +32,32 @@ test('camera preset preserves the existing target in the real engine export @eng
   };
   await expect.poll(async () => (await exportedCamera())?.gameCameraData?.target_entity, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(player);
 
-  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().selectEntity(id, 'replace'), camera);
-  await expect.poll(() => page.evaluate(() => {
-    const state = (window.__EDITOR_STORE as Store).getState();
-    return state.primaryId === state.describedId && state.primaryTransform !== null ? state.primaryId : null;
-  }), { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(camera);
+  const originalFile = await save(page);
+  const replace = async (json: string) => {
+    const before = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount);
+    expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().newScene())).toBe(true);
+    await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount),
+      { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBeGreaterThan(before);
+    const blank = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount);
+    expect(await page.evaluate(file => (window.__EDITOR_STORE as Store).getState().loadScene(file, { projectSet: 'ignore' }), json)).toBe(true);
+    await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount),
+      { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBeGreaterThan(blank);
+    await expect.poll(() => page.evaluate(id => Object.hasOwn((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, id), camera),
+      { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
+  };
+  const select = async (target: string | null) => {
+    await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().selectEntity(id, 'replace'), camera);
+    await expect.poll(() => page.evaluate(() => {
+      const state = (window.__EDITOR_STORE as Store).getState();
+      const report = state.cameraSelectionReport;
+      return state.primaryId === state.describedId && state.primaryTransform !== null &&
+        report?.entityId === state.primaryId && report.descriptionRevision === state.descriptionRevision
+        ? { entityId: report.entityId, target: report.targetEntity } : null;
+    }), { timeout: E2E_TIMEOUT_INTERACTION_MS }).toEqual({ entityId: camera, target });
+  };
+  // Reopen the actual saved file; the selected ID is deliberately reused.
+  await replace(originalFile);
+  await select(player);
 
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
   await page.getByRole('button', { name: 'Smart Camera', exact: true }).click();
@@ -49,4 +70,21 @@ test('camera preset preserves the existing target in the real engine export @eng
     const entity = await exportedCamera();
     return { target: entity?.gameCameraData?.target_entity, mode: Object.keys(entity?.gameCameraData?.mode ?? {})[0], active: entity?.activeGameCamera };
   }, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toEqual({ target: player, mode: 'ThirdPersonFollow', active: true });
+
+  // A second scene uses the exact same ID but has no game camera at all.
+  // The actual engine must report absence before the preset can be applied.
+  const nonCamera = JSON.parse(originalFile) as { entities: Array<{ entityId: string; gameCameraData?: unknown; activeGameCamera?: boolean }> };
+  const previous = nonCamera.entities.find(entity => entity.entityId === camera);
+  if (!previous) throw new Error('Saved camera fixture missing');
+  delete previous.gameCameraData;
+  delete previous.activeGameCamera;
+  await replace(JSON.stringify(nonCamera));
+  await expect(apply).toBeDisabled();
+  await select(null);
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect.poll(async () => {
+    const entity = await exportedCamera();
+    return { target: entity?.gameCameraData?.target_entity ?? null, mode: Object.keys(entity?.gameCameraData?.mode ?? {})[0], active: entity?.activeGameCamera };
+  }, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toEqual({ target: null, mode: 'ThirdPersonFollow', active: true });
 });

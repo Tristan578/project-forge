@@ -28,6 +28,18 @@ import {
 // without an import cycle. Re-exported here for the hub and for tests.
 export { resetPlayTickSnapshot } from './playTickSnapshot';
 
+// Selection descriptions are reported synchronously even though primaryId is
+// batched. Stamp only the described entity after the scene receipt; an
+// unrecognized camera mode is not proof of absence.
+function noteCameraSelectionReport(entityId: string, target: { targetEntity: string | null } | null): void {
+  const state = useEditorStore.getState();
+  if (state.cameraScenePending || state.describedId !== entityId ||
+      state.descriptionRevision <= state.cameraSceneDescriptionFloor) return;
+  useEditorStore.setState({
+    cameraSelectionReport: target === null ? null : { entityId, descriptionRevision: state.descriptionRevision, targetEntity: target.targetEntity },
+  });
+}
+
 export function handleGameEvent(
   type: string,
   data: Record<string, unknown>,
@@ -73,14 +85,15 @@ export function handleGameEvent(
       // those params AND made an engine-side rename invisible to the type
       // checker. A null parse means "unrecognized mode", NOT "clear the camera".
       const parsed = parseGameCameraWire(data);
-      if (!parsed) return true;
       const payload = castPayload<{ entityId: string }>(data);
       // `castPayload` is an unchecked assertion, and this id becomes a KEY in
       // `allGameCameras`. An absent one would key the record under the string
       // "undefined", which no `primaryId` ever equals — so the inspector would
       // read null while the store held the camera under a phantom entity.
       if (typeof payload.entityId !== 'string' || payload.entityId === '') return true;
+      if (!parsed) { noteCameraSelectionReport(payload.entityId, null); return true; }
       useEditorStore.getState().setEntityGameCamera(payload.entityId, parsed);
+      noteCameraSelectionReport(payload.entityId, { targetEntity: parsed.targetEntity ?? null });
       return true;
     }
 
@@ -88,6 +101,7 @@ export function handleGameEvent(
       const payload = castPayload<{ entityId: string }>(data);
       if (typeof payload.entityId !== 'string' || payload.entityId === '') return true;
       useEditorStore.getState().setEntityGameCamera(payload.entityId, null);
+      noteCameraSelectionReport(payload.entityId, { targetEntity: null });
       return true;
     }
 

@@ -333,6 +333,13 @@ export function handleTransformEvent(
       sceneOpened();
       useEditorStore.setState({
         sceneName: payload.name,
+        // A late receipt from the outgoing project cannot authorize it while
+        // the new project has not dispatched a replacement of its own.
+        cameraScenePending: useEditorStore.getState().cameraSceneAwaitingRequest,
+        cameraSelectionReport: null,
+        // The next engine description, even with the same entity ID, must
+        // belong to this opened scene. Old primary fields prove nothing.
+        cameraSceneDescriptionFloor: useEditorStore.getState().descriptionRevision,
         sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).

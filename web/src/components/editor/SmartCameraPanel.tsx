@@ -154,7 +154,12 @@ export function SmartCameraPanel() {
   const primaryId = useEditorStore((s) => s.primaryId);
   const describedId = useEditorStore((s) => s.describedId);
   const primaryTransform = useEditorStore((s) => s.primaryTransform);
-  const selectionReady = primaryId !== null && primaryId === describedId && primaryTransform !== null;
+  const cameraReport = useEditorStore((s) => s.cameraSelectionReport);
+  const cameraScenePending = useEditorStore((s) => s.cameraScenePending);
+  const descriptionRevision = useEditorStore((s) => s.descriptionRevision);
+  const selectionReady = !cameraScenePending && primaryId !== null && primaryId === describedId &&
+    primaryTransform !== null && cameraReport?.entityId === primaryId &&
+    cameraReport.descriptionRevision === descriptionRevision;
   const setGameCamera = useEditorStore((s) => s.setGameCamera);
   const setActiveGameCamera = useEditorStore((s) => s.setActiveGameCamera);
   const sceneGraph = useEditorStore((s) => s.sceneGraph);
@@ -206,11 +211,12 @@ export function SmartCameraPanel() {
     const state = useEditorStore.getState();
     // Match the Inspector's description boundary and recheck it at the
     // mutation. A pending selection must not be treated as a new camera.
-    if (state.primaryId !== primaryId || state.describedId !== primaryId || !state.primaryTransform) return;
-    // A preset names no target, and setting a camera replaces all of it.
-    // A non-own record cannot describe this camera.
-    const camera = Object.hasOwn(state.allGameCameras, primaryId) ? state.allGameCameras[primaryId] : null;
-    const targetEntity = camera?.targetEntity ?? null;
+    const report = state.cameraSelectionReport;
+    if (state.cameraScenePending || state.primaryId !== primaryId || state.describedId !== primaryId ||
+        !state.primaryTransform || report?.entityId !== primaryId || report.descriptionRevision !== state.descriptionRevision) return;
+    // Preserve only the target from the actual engine report (including a
+    // confirmed absence); the optimistic or hydrated map is not authority.
+    const targetEntity = report.targetEntity;
     setGameCamera(primaryId, { ...presetToGameCameraData(activePreset), targetEntity });
     setActiveGameCamera(primaryId);
   }, [primaryId, activePreset, selectionReady, setGameCamera, setActiveGameCamera]);
