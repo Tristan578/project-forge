@@ -18,7 +18,7 @@ on:
         type: string
 
   workflow_run:
-    workflows: [CD]
+    workflows: [CD, Rollback Production]
     types: [completed]
     branches: [main]
 
