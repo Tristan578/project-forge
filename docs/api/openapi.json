@@ -2055,7 +2055,19 @@
                   "resolution": { "type": "string", "enum": ["1024", "2048"], "default": "1024" },
                   "style": { "type": "string", "enum": ["realistic", "stylized", "cartoon"], "default": "realistic" },
                   "tiling": { "type": "boolean", "default": true },
-                  "entityId": { "type": "string", "description": "Optional entity ID for context" }
+                  "entityId": { "type": "string", "description": "Optional entity ID for context" },
+                  "generateMaps": {
+                    "type": "object",
+                    "description": "Which maps to make besides the albedo",
+                    "additionalProperties": false,
+                    "properties": {
+                      "normal": { "type": "boolean" },
+                      "roughness": { "type": "boolean" },
+                      "metallic": { "type": "boolean" },
+                      "ao": { "type": "boolean" },
+                      "emissive": { "type": "boolean" }
+                    }
+                  }
                 }
               }
             }
@@ -2166,7 +2178,8 @@
                   "voiceId": { "type": "string", "description": "ElevenLabs voice ID" },
                   "stability": { "type": "number", "minimum": 0, "maximum": 1 },
                   "similarityBoost": { "type": "number", "minimum": 0, "maximum": 1 },
-                  "style": { "type": "number", "minimum": 0, "maximum": 1 }
+                  "style": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "voiceStyle": { "type": "string", "enum": ["neutral", "friendly", "calm", "excited", "sinister"], "description": "Named value for `style`, which it replaces" }
                 }
               }
             }
@@ -2371,7 +2384,7 @@
       "post": {
         "tags": ["Asset Generation"],
         "summary": "Generate sprite sheet",
-        "description": "Generates an animation sprite sheet from a source sprite asset using Replicate/ControlNet. Token cost scales with frame count (15 tokens per frame).",
+        "description": "Generates an animation sprite sheet from a text prompt using Replicate/SDXL. Token cost scales with frame count (15 tokens per frame).",
         "security": [{ "ClerkSession": [] }],
         "requestBody": {
           "required": true,
@@ -2379,9 +2392,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["sourceAssetId"],
+                "required": ["prompt"],
                 "properties": {
-                  "sourceAssetId": { "type": "string", "description": "Asset ID of the source sprite" },
+                  "prompt": { "type": "string", "minLength": 3 },
                   "frameCount": { "type": "integer", "minimum": 2, "maximum": 8, "default": 4 },
                   "style": { "type": "string", "enum": ["pixel-art", "hand-drawn", "vector", "realistic"] },
                   "size": { "type": "string", "enum": ["32x32", "64x64", "128x128", "256x256"], "default": "64x64" }
