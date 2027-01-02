@@ -377,8 +377,11 @@ class AudioManager {
     // Detect when non-looping sounds finish naturally
     if (!source.loop) {
       source.onended = () => {
+        // A source that was stopped or paused reports its end later. The next one may play by then.
+        if (instance.source !== source) return;
         instance.isPlaying = false;
         instance.pauseOffset = 0;
+        this.checkDuckingOnStop(instance.bus);
       };
     }
 
@@ -402,12 +405,11 @@ class AudioManager {
       instance.source = null;
     }
 
+    if (instance.isPlaying) this.checkDuckingOnStop(instance.bus);
     instance.isPlaying = false;
     instance.isPaused = false;
     instance.pauseOffset = 0;
     instance.startTime = 0;
-
-    this.checkDuckingOnStop(instance.bus);
   }
 
   /**
@@ -431,6 +433,7 @@ class AudioManager {
       instance.source = null;
     }
 
+    this.checkDuckingOnStop(instance.bus);
     instance.isPlaying = false;
     instance.isPaused = true;
   }
@@ -839,7 +842,7 @@ class AudioManager {
       source.disconnect();
       gainNode.disconnect();
       pannerNode?.disconnect();
-      this.oneShotInstances.delete(id);
+      if (this.oneShotInstances.delete(id)) this.checkDuckingOnStop(busName);
     };
     source.start();
     this.oneShotInstances.set(id, { source, gainNode, output, bus: busName });
@@ -855,6 +858,7 @@ class AudioManager {
       oneshot.source.disconnect();
       oneshot.gainNode.disconnect();
       this.oneShotInstances.delete(id);
+      this.checkDuckingOnStop(oneshot.bus);
     }
   }
 
