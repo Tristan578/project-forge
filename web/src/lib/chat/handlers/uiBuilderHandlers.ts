@@ -314,7 +314,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
-    useUIBuilderStore.getState().applyTheme(p.data as Parameters<ReturnType<typeof useUIBuilderStore.getState>['applyTheme']>[0]);
+    useUIBuilderStore.getState().applyTheme(omitUndefinedValues(p.data));
     return { success: true };
   },
 

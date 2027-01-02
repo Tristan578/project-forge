@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { createPresetWidgets } from './uiBuilderPresets';
 import { screensAtStart, showsInScene } from '@/lib/ui/screenScenes';
-import { getWidgetDefaults, DEFAULT_WIDGET_STYLE } from '@/components/editor/ui-builder/widgetDefaults';
+import { getWidgetDefaults, DEFAULT_WIDGET_STYLE, THEME_DEFAULTS } from '@/components/editor/ui-builder/widgetDefaults';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 
 // Re-export all types so existing consumers don't break
 export type {
@@ -92,7 +93,8 @@ interface UIBuilderState {
   removeBinding: (screenId: string, widgetId: string, property: string) => void;
 
   updateWidgetStyle: (screenId: string, widgetId: string, style: Partial<WidgetStyle>) => void;
-  applyTheme: (theme: UITheme) => void;
+  /** Values that are left out stay as they are, in the theme and on each widget. */
+  applyTheme: (theme: Partial<UITheme>) => void;
 
   copyWidget: (screenId: string, widgetId: string) => void;
   pasteWidget: (screenId: string, parentWidgetId?: string | null) => string | null;
@@ -624,23 +626,22 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
     }));
   },
 
-  applyTheme: (theme: UITheme) => {
+  applyTheme: (theme: Partial<UITheme>) => {
     set((state) => ({
-      globalTheme: theme,
+      globalTheme: { ...THEME_DEFAULTS, ...state.globalTheme, ...theme },
       screens: state.screens.map((screen) => ({
         ...screen,
         widgets: screen.widgets.map((widget) => ({
           ...widget,
           style: {
             ...widget.style,
-            color: theme.textColor,
-            fontFamily: theme.fontFamily,
-            fontSize: theme.fontSize,
-            borderRadius: theme.borderRadius,
-            backgroundColor:
-              widget.type === 'button' || widget.type === 'panel'
-                ? theme.secondaryColor
-                : widget.style.backgroundColor,
+            ...omitUndefinedValues({
+              color: theme.textColor,
+              fontFamily: theme.fontFamily,
+              fontSize: theme.fontSize,
+              borderRadius: theme.borderRadius,
+              backgroundColor: widget.type === 'button' || widget.type === 'panel' ? theme.secondaryColor : undefined,
+            }),
           },
         })),
       })),

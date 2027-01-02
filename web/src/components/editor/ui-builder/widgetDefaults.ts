@@ -4,7 +4,7 @@
  * Default configurations and styles for each widget type.
  */
 
-import type { WidgetType, WidgetStyle } from '@/stores/uiBuilderTypes';
+import type { UITheme, WidgetType, WidgetStyle } from '@/stores/uiBuilderTypes';
 
 export const DEFAULT_WIDGET_STYLE: WidgetStyle = {
   backgroundColor: null,
@@ -24,6 +24,16 @@ export const DEFAULT_WIDGET_STYLE: WidgetStyle = {
   rotation: 0,
   scaleX: 1,
   scaleY: 1,
+};
+
+export const THEME_DEFAULTS: UITheme = {
+  primaryColor: '#3b82f6',
+  secondaryColor: '#1f2937',
+  backgroundColor: '#111827',
+  textColor: '#ffffff',
+  fontFamily: 'system-ui',
+  fontSize: 16,
+  borderRadius: 4,
 };
 
 // For each widget type, return the default config object, default size, and style overrides
