@@ -79,6 +79,13 @@ const assetIdByImportName = new Map<string, string>();
  */
 const appliedSignatures = new Map<string, string>();
 
+/** Game lifecycle owns this callback; the graph only reports a late buffer. */
+let lateAudioReady: ((entityId: string, audio: AudioData) => void) | null = null;
+
+export function setLateAudioReadyHandler(handler: ((entityId: string, audio: AudioData) => void) | null): void {
+  lateAudioReady = handler;
+}
+
 /**
  * Decode a base64 payload into bytes, tolerating a `data:…;base64,` prefix.
  *
@@ -238,6 +245,7 @@ export function syncEntitiesUsingAudioAsset(
     if (audio.assetId !== null && resolveAudioAssetId(audio.assetId) === assetId) {
       // Forced: the component is unchanged — the buffer is what just arrived.
       syncEntityAudioInstance(entityId, audio, { force: true });
+      lateAudioReady?.(entityId, audio);
     }
   }
 }
@@ -283,6 +291,7 @@ export function resetEntityAudioGraph(): void {
   pendingImports.length = 0;
   assetIdByImportName.clear();
   appliedSignatures.clear();
+  lateAudioReady = null;
 }
 
 /**

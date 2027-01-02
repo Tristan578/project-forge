@@ -5,11 +5,14 @@
  */
 import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
-import { audioManager } from './audioManager';
+import { audioManager, type AdaptiveMusicSnapshot } from './audioManager';
+import { setLateAudioReadyHandler } from './entityAudioGraph';
 
 let running = false;
 /** The music that its author set up. What a script sets up goes with the game. */
-let ownTracks: ReadonlySet<string> = new Set();
+let ownTracks: AdaptiveMusicSnapshot[] = [];
+/** Autoplay instances that were still waiting for their decoded buffer at Play. */
+const pendingAutoplay = new Map<string, string>();
 
 type Sounds = Readonly<Record<string, AudioData>>;
 
@@ -20,17 +23,26 @@ function soundsOfOpenScene(): Sounds {
 }
 
 function begin(sounds: Sounds): void {
-  for (const trackId of ownTracks) audioManager.playAdaptiveMusic(trackId);
+  pendingAutoplay.clear();
+  for (const track of ownTracks) audioManager.playAdaptiveMusic(track.trackId);
   for (const [entityId, audio] of Object.entries(sounds)) {
-    if (audio.autoplay && audio.assetId) audioManager.play(entityId);
+    if (!audio.autoplay || !audio.assetId) continue;
+    if (audioManager.getEntitySlots(entityId).includes('')) audioManager.play(entityId);
+    else pendingAutoplay.set(entityId, audio.assetId);
   }
 }
 
+function startLateAudio(entityId: string, audio: AudioData): void {
+  if (!running || !audio.autoplay || !audio.assetId || pendingAutoplay.get(entityId) !== audio.assetId) return;
+  if (!audioManager.getEntitySlots(entityId).includes('')) return;
+  pendingAutoplay.delete(entityId);
+  audioManager.play(entityId);
+}
+
 function end(sounds: Sounds): void {
+  pendingAutoplay.clear();
   audioManager.stopAll();
-  for (const trackId of audioManager.getAdaptiveTracks()) {
-    if (!ownTracks.has(trackId)) audioManager.stopAdaptiveMusic(trackId);
-  }
+  audioManager.restoreAdaptiveMusic(ownTracks);
   // A script can have faded a sound out, or changed its speed.
   for (const [entityId, audio] of Object.entries(sounds)) {
     audioManager.setVolume(entityId, audio.volume);
@@ -45,7 +57,8 @@ export function startGameSounds(): void {
     return;
   }
   running = true;
-  ownTracks = new Set(audioManager.getAdaptiveTracks());
+  ownTracks = audioManager.captureAdaptiveMusic();
+  setLateAudioReadyHandler(startLateAudio);
   begin(soundsOfOpenScene());
 }
 
@@ -67,5 +80,7 @@ export function stopGameSounds(): void {
   // Without this, opening the editor would end the preview of a sound.
   if (!running) return;
   running = false;
+  setLateAudioReadyHandler(null);
   end(soundsOfOpenScene());
+  ownTracks = [];
 }

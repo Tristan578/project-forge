@@ -77,6 +77,23 @@ interface AdaptiveMusicTrack {
   bus: string;
 }
 
+export interface AdaptiveMusicSnapshot {
+  trackId: string;
+  stems: Array<StemConfig & { name: string }>;
+  intensity: number;
+  bus: string;
+}
+
+interface PendingAudioStop {
+  entityId: string;
+  slot: string | undefined;
+  instance: AudioInstance;
+  source: AudioBufferSourceNode;
+  session: number;
+  deadline: number;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 /**
  * Coerce a number into a range Web Audio will accept.
  *
@@ -133,6 +150,7 @@ class AudioManager {
   private isHeld = false;
   /** Goes up with `stopAll`, so that the end of an old fade cannot stop a sound of the next game. */
   private session = 0;
+  private pendingStops = new Map<string, PendingAudioStop>();
 
   /**
    * Lazily initialize AudioContext (handles browser autoplay policy).
@@ -140,6 +158,7 @@ class AudioManager {
   ensureContext(): AudioContext {
     if (!this.ctx) {
       this.ctx = new AudioContext();
+      if (this.isHeld) this.ctx.suspend().catch(() => { /* closed */ });
       // Resume context on first user interaction if suspended
       if (this.ctx.state === 'suspended') {
         const resumeOnInteraction = () => {
@@ -395,6 +414,7 @@ class AudioManager {
    */
   stop(entityId: string, slot?: string): void {
     const key = this.instanceKey(entityId, slot);
+    this.cancelPendingStop(key);
     const instance = this.instances.get(key);
     if (!instance) return;
 
@@ -422,6 +442,7 @@ class AudioManager {
     const key = this.instanceKey(entityId, slot);
     const instance = this.instances.get(key);
     if (!instance || !instance.isPlaying) return;
+    this.cancelPendingStop(key);
 
     const ctx = this.ensureContext();
     const elapsed = ctx.currentTime - instance.startTime;
@@ -632,9 +653,52 @@ class AudioManager {
     this.cancelAllOneShots();
   }
 
+  private cancelPendingStop(key: string): void {
+    const pending = this.pendingStops.get(key);
+    if (pending && pending.timer !== null) clearTimeout(pending.timer);
+    this.pendingStops.delete(key);
+  }
+
+  private schedulePendingStop(key: string, pending: PendingAudioStop): void {
+    if (pending.timer !== null) {
+      clearTimeout(pending.timer);
+      pending.timer = null;
+    }
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed' || this.pendingStops.get(key) !== pending
+      || this.session !== pending.session || this.instances.get(key) !== pending.instance
+      || pending.instance.source !== pending.source) {
+      if (this.pendingStops.get(key) === pending) this.cancelPendingStop(key);
+      return;
+    }
+    if (this.isHeld) return;
+    const remaining = Math.max(0, Math.ceil((pending.deadline - ctx.currentTime) * 1000 - 1e-6));
+    pending.timer = setTimeout(() => {
+      pending.timer = null;
+      if (this.pendingStops.get(key) !== pending) return;
+      // AudioContext time does not advance during Pause (or while autoplay is
+      // suspended). A wall-clock timer is only a wake-up to check that clock.
+      if (this.isHeld || ctx.currentTime + 1e-6 < pending.deadline
+        || ctx.state !== 'running' || this.instances.get(key) !== pending.instance
+        || pending.instance.source !== pending.source || this.session !== pending.session) {
+        this.schedulePendingStop(key, pending);
+        return;
+      }
+      this.stop(pending.entityId, pending.slot);
+    }, ctx.state !== 'running' ? Math.max(50, remaining) : remaining);
+  }
+
   private stopLater(entityId: string, delayMs: number, slot?: string): void {
-    const { session } = this;
-    setTimeout(() => { if (session === this.session) this.stop(entityId, slot); }, delayMs);
+    const key = this.instanceKey(entityId, slot);
+    this.cancelPendingStop(key);
+    const instance = this.instances.get(key);
+    if (!instance?.source || !this.ctx) return;
+    const pending: PendingAudioStop = {
+      entityId, slot, instance, source: instance.source, session: this.session,
+      deadline: this.ctx.currentTime + Math.max(0, delayMs) / 1000, timer: null,
+    };
+    this.pendingStops.set(key, pending);
+    this.schedulePendingStop(key, pending);
   }
 
   /**
@@ -643,6 +707,7 @@ class AudioManager {
    */
   stopAll(): void {
     this.session += 1;
+    for (const key of this.pendingStops.keys()) this.cancelPendingStop(key);
     for (const [key, { entityId, gainNode }] of this.instances) {
       this.stop(entityId, key === entityId ? undefined : key.slice(entityId.length + 1));
       gainNode.gain.cancelScheduledValues(0);
@@ -657,6 +722,10 @@ class AudioManager {
   /** Hold every sound where it is. New ones wait, too. */
   pauseAll(): void {
     this.isHeld = true;
+    for (const pending of this.pendingStops.values()) {
+      if (pending.timer !== null) clearTimeout(pending.timer);
+      pending.timer = null;
+    }
     this.ctx?.suspend().catch(() => { /* closed */ });
   }
 
@@ -664,11 +733,34 @@ class AudioManager {
     if (!this.isHeld) return;
     this.isHeld = false;
     this.ctx?.resume().catch(() => { /* the browser still waits for a click or a key */ });
+    for (const [key, pending] of this.pendingStops) this.schedulePendingStop(key, pending);
   }
 
   /** The tracks of adaptive music that are set up. */
   getAdaptiveTracks(): string[] {
     return Array.from(this.adaptiveTracks.keys());
+  }
+
+  /** Copy authored definitions, not mutable track objects or playing instances. */
+  captureAdaptiveMusic(): AdaptiveMusicSnapshot[] {
+    return Array.from(this.adaptiveTracks.values(), (track) => ({
+      trackId: track.trackId,
+      intensity: track.intensity,
+      bus: track.bus,
+      stems: Array.from(track.stems, ([name, config]) => ({
+        name, ...config, intensityRange: [...config.intensityRange] as [number, number],
+      })),
+    }));
+  }
+
+  /** Recreate the authored tracks silently; another Play starts them. */
+  restoreAdaptiveMusic(tracks: readonly AdaptiveMusicSnapshot[]): void {
+    for (const id of this.getAdaptiveTracks()) this.stopAdaptiveMusic(id);
+    for (const track of tracks) {
+      this.setAdaptiveMusic(track.trackId, track.stems, {
+        bus: track.bus, initialIntensity: track.intensity, autoplay: false,
+      });
+    }
   }
 
   /** Start the stems of a track that are not playing. */
@@ -703,7 +795,7 @@ class AudioManager {
 
   // --- Audio Layers ---
   addLayer(entityId: string, slotName: string, assetId: string, options?: {
-    volume?: number | undefined; pitch?: number | undefined; loop?: boolean | undefined; spatial?: boolean | undefined; bus?: string | undefined;
+    volume?: number | undefined; pitch?: number | undefined; loop?: boolean | undefined; spatial?: boolean | undefined; bus?: string | undefined; autoplay?: boolean | undefined;
   }): void {
     const ctx = this.ensureContext();
     const buffer = this.buffers.get(assetId);
@@ -756,8 +848,8 @@ class AudioManager {
       pitch: clampFinite(options?.pitch, PITCH_RANGE.min, PITCH_RANGE.max, PITCH_RANGE.fallback),
     };
     this.instances.set(key, instance);
-    // Auto-play the layer
-    this.play(entityId, slotName);
+    // Authored adaptive music can be rebuilt silently on Stop.
+    if (options?.autoplay !== false) this.play(entityId, slotName);
   }
 
   removeLayer(entityId: string, slotName: string): void {
@@ -803,6 +895,7 @@ class AudioManager {
       this.stopLater(fromEntityId, durationMs, fromSlot);
     }
     if (toInstance) {
+      this.cancelPendingStop(toKey);
       const rawCrossfadeGain = toInstance.gainNode.gain.value;
       const targetVolume = Number.isFinite(rawCrossfadeGain) && rawCrossfadeGain > 0 ? rawCrossfadeGain : 1.0;
       toInstance.gainNode.gain.cancelScheduledValues(now);
@@ -819,6 +912,7 @@ class AudioManager {
     const now = ctx.currentTime;
     const key = this.instanceKey(entityId, slot);
     const instance = this.instances.get(key);
+    this.cancelPendingStop(key);
     if (!instance) return;
     const rawFadeInGain = instance.gainNode.gain.value;
     const targetVolume = Number.isFinite(rawFadeInGain) && rawFadeInGain > 0 ? rawFadeInGain : 1.0;
@@ -1245,7 +1339,7 @@ class AudioManager {
   setAdaptiveMusic(
     trackId: string,
     stems: Array<{ name: string; assetId: string; baseVolume?: number | undefined; intensityRange?: [number, number] | undefined }>,
-    options?: { bus?: string | undefined; initialIntensity?: number | undefined }
+    options?: { bus?: string | undefined; initialIntensity?: number | undefined; autoplay?: boolean | undefined }
   ): void {
     // Stop any existing track with this ID
     this.stopAdaptiveMusic(trackId);
@@ -1289,6 +1383,7 @@ class AudioManager {
         volume: vol,
         loop: true,
         bus,
+        autoplay: options?.autoplay,
       });
     }
   }

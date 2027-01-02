@@ -8,12 +8,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from '../audioManager';
-import { resetEntityAudioGraph, resetEntityAudioGraphForScene } from '../entityAudioGraph';
+import { resetEntityAudioGraph, resetEntityAudioGraphForScene, syncEntitiesUsingAudioAsset } from '../entityAudioGraph';
 import { pauseGameSounds, restartGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
 
 interface Sound { clip: string; gain: () => number }
 let sounding: Set<Sound>;
 let contextState: 'running' | 'suspended';
+let audioTime: number;
 
 class Param {
   value = 1;
@@ -41,7 +42,7 @@ class Source extends Node {
   stop() { if (this.sound) sounding.delete(this.sound); }
 }
 class Context {
-  currentTime = 0;
+  get currentTime() { return audioTime; }
   destination = new Node();
   get state() { return contextState; }
   createGain() { return new Node(); }
@@ -60,6 +61,7 @@ const audio = (assetId: string | null, autoplay: boolean): AudioData => ({
 beforeAll(async () => {
   sounding = new Set();
   contextState = 'running';
+  audioTime = 0;
   vi.stubGlobal('AudioContext', Context);
   for (const clip of ['song', 'creak', 'pad', 'drums', 'bang']) {
     await audioManager.loadBuffer(clip, new TextEncoder().encode(clip).buffer as ArrayBuffer);
@@ -69,6 +71,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 beforeEach(() => {
   vi.useFakeTimers();
+  audioTime = 0;
   useEditorStore.setState({
     sceneGraph: { nodes: { music: node('music'), door: node('door'), quiet: node('quiet') }, rootIds: ['music', 'door', 'quiet'] },
     entityAudio: { music: audio('song', true), door: audio('creak', false), quiet: audio(null, true), deleted: audio('song', true) },
@@ -177,4 +180,87 @@ it('leaves a preview alone while no game runs', () => {
   stopGameSounds();
   expect(audible()).toEqual(['creak']);
   expect(contextState).toBe('running');
+});
+
+
+function advanceAudio(ms: number) {
+  if (contextState === 'running') audioTime += ms / 1000;
+  vi.advanceTimersByTime(ms);
+}
+
+it('holds a partially elapsed fade during Pause until the audio clock reaches its end', () => {
+  startGameSounds();
+  audioManager.fadeOut('music', 1000);
+  advanceAudio(400);
+  pauseGameSounds();
+  advanceAudio(2000);
+  expect(audible()).toEqual(['song']);
+  startGameSounds();
+  advanceAudio(599);
+  expect(audible()).toEqual(['song']);
+  advanceAudio(1);
+  expect(audible()).toEqual([]);
+});
+
+it('holds the fading source of a crossfade during Pause', () => {
+  startGameSounds();
+  audioManager.crossfade('music', 'door', 1000);
+  advanceAudio(400);
+  pauseGameSounds();
+  advanceAudio(2000);
+  expect(audible()).toEqual(['creak', 'song']);
+  startGameSounds();
+  advanceAudio(600);
+  expect(audible()).toEqual(['creak']);
+});
+
+it('does not let a previous fade stop the replacement source in the same game', () => {
+  startGameSounds();
+  audioManager.fadeOut('music', 1000);
+  audioManager.stop('music');
+  audioManager.play('music');
+  advanceAudio(1200);
+  expect(audible()).toEqual(['song']);
+});
+
+it('restores an authored adaptive track definition and intensity after a script replaces it', () => {
+  audioManager.setAdaptiveMusic('own', [{ name: 'pad', assetId: 'pad' }], { initialIntensity: 0.25 });
+  startGameSounds();
+  audioManager.setAdaptiveMusic('own', [{ name: 'drums', assetId: 'drums' }], { initialIntensity: 1 });
+  stopGameSounds();
+  expect(audible()).toEqual([]);
+  startGameSounds();
+  expect(audible()).toEqual(['pad', 'song']);
+  expect(audioManager.getMusicIntensity('own')).toBe(0.25);
+});
+
+it('begins an authored autoplay clip that decodes after Play starts', async () => {
+  const sounds = { music: audio('late-fixture', true) };
+  useEditorStore.setState({ entityAudio: sounds });
+  resetEntityAudioGraphForScene(sounds);
+  startGameSounds();
+  expect(audible()).toEqual([]);
+  await audioManager.loadBuffer('late-fixture', new TextEncoder().encode('late-fixture').buffer as ArrayBuffer);
+  syncEntitiesUsingAudioAsset('late-fixture', sounds);
+  expect(audible()).toEqual(['late-fixture']);
+});
+
+it('does not autoplay a late clip after Stop or a level switch', async () => {
+  const sounds = { music: audio('late-stopped', true) };
+  useEditorStore.setState({ entityAudio: sounds });
+  resetEntityAudioGraphForScene(sounds);
+  startGameSounds();
+  stopGameSounds();
+  await audioManager.loadBuffer('late-stopped', new TextEncoder().encode('late-stopped').buffer as ArrayBuffer);
+  syncEntitiesUsingAudioAsset('late-stopped', sounds);
+  expect(audible()).toEqual([]);
+
+  const next = { music: audio('late-previous-level', true) };
+  useEditorStore.setState({ entityAudio: next });
+  resetEntityAudioGraphForScene(next);
+  startGameSounds();
+  restartGameSounds({});
+  await audioManager.loadBuffer('late-previous-level', new TextEncoder().encode('late-previous-level').buffer as ArrayBuffer);
+  syncEntitiesUsingAudioAsset('late-previous-level', next);
+  expect(audible()).toEqual([]);
 });

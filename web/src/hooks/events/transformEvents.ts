@@ -72,10 +72,14 @@ export function handleTransformEvent(
   switch (type) {
     case 'SELECTION_CHANGED': {
       const payload = castPayload<{ selectedIds: string[]; primaryId: string | null; primaryName: string | null }>(data);
-      useEditorStore.getState().setSelection(
+      const state = useEditorStore.getState();
+      const ownName = payload.primaryId === null ? undefined : state.sceneGraph?.nodes[payload.primaryId]?.name;
+      state.setSelection(
         payload.selectedIds,
         payload.primaryId,
-        payload.primaryName
+        // The engine sends no name after a delete, and the name of the object that was
+        // clicked away after a Ctrl+click.
+        ownName ?? payload.primaryName
       );
       // When selection becomes empty the inspector must not show stale transform
       // data for the previously-selected entity. This covers the delete flow:

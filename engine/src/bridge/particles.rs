@@ -11,7 +11,7 @@ use crate::core::{
 // Editor-only: consumed solely by the selection-emit systems below, which
 // already carry `#[cfg(not(feature = "runtime"))]`.
 #[cfg(not(feature = "runtime"))]
-use crate::core::selection::{Selection, SelectionChangedEvent};
+use crate::core::selection::{Selection, SelectionReported};
 use super::events;
 
 /// System that applies pending particle presets and single values (always-active), in the
@@ -51,6 +51,8 @@ pub(super) fn apply_particle_updates(
             entity_id: update.entity_id.clone(),
             old_particle,
             new_particle: Some(new_particle.clone()),
+            old_enabled: played,
+            new_enabled: plays,
         });
         events::emit_particle_changed(&update.entity_id, Some(&new_particle), plays);
         changed.insert(entity, (new_particle, plays));
@@ -95,13 +97,20 @@ pub(super) fn apply_particle_toggles(
 pub(super) fn apply_particle_removals(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ParticleData>)>,
+    query: Query<(Entity, &EntityId, Option<&ParticleData>, Has<ParticleEnabled>)>,
     mut history: ResMut<HistoryStack>,
 ) {
+    let mut removed: std::collections::HashSet<Entity> = Default::default();
     for removal in pending.particle_removals.drain(..) {
-        for (entity, entity_id, current_particle) in query.iter() {
+        for (entity, entity_id, current_particle, played) in query.iter() {
             if entity_id.0 == removal.entity_id {
-                let old_particle = current_particle.cloned();
+                // Deferred commands still expose the original ECS state during
+                // this batch; another removal actually follows an empty state.
+                let (old_particle, old_enabled) = if removed.insert(entity) {
+                    (current_particle.cloned(), played)
+                } else {
+                    (None, false)
+                };
 
                 // Remove particle components
                 commands.entity(entity)
@@ -113,6 +122,8 @@ pub(super) fn apply_particle_removals(
                     entity_id: removal.entity_id.clone(),
                     old_particle,
                     new_particle: None,
+                    old_enabled,
+                    new_enabled: false,
                 });
 
                 // Emit change event
@@ -196,7 +207,7 @@ pub(super) fn emit_particle_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &ParticleData, Option<&ParticleEnabled>), Changed<ParticleData>>,
     selection_query: Query<(&EntityId, Option<&ParticleData>, Option<&ParticleEnabled>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

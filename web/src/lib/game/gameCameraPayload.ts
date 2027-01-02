@@ -580,6 +580,17 @@ export function buildSetGameCameraPayload(
 }
 
 /**
+ * Whether a camera in `mode` sends `field` to the engine at all.
+ *
+ * Asked of {@link buildSetGameCameraPayload} itself rather than kept in a
+ * second table, so the answer cannot drift from the builder's switch (#10324).
+ */
+export function modeReadsCameraField(mode: GameCameraMode, field: NumericCameraField): boolean {
+  const withField = buildSetGameCameraPayload('', { mode, [field]: 1 });
+  return Object.keys(withField).length > Object.keys(buildSetGameCameraPayload('', { mode })).length;
+}
+
+/**
  * Read one well-formed number out of an engine wire payload.
  *
  * Screened by {@link isWireValue}, not a local finiteness check, so the mode arms
