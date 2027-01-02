@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { executeOperation } from '@/lib/bridges/asepriteBridge';
+import { decodeInputSprite, INPUT_SPRITE_LIMITS } from '@/lib/bridges/asepriteInput';
+import type { SheetFrame } from '@/lib/bridges/asepriteDraw';
 import { discoverTool } from '@/lib/bridges/bridgeManager';
 import type { BridgeToolConfig } from '@/lib/bridges/types';
 import { ALLOWED_TEMPLATES } from '@/lib/bridges/luaTemplates';
@@ -10,15 +12,15 @@ import { BRIDGE_CACHE_TTL_MS } from '@/lib/config/timeouts';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { randomUUID } from 'crypto';
-import { existsSync, readFileSync, statSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs';
 
 /**
  * Template params that name files on the server. The templates hand them to
  * `saveAs` / `app.open`, so taking them from a client let a caller choose where
  * the server writes and what it opens (#10271). Clients may not send them; the
- * server generates an output path itself and deletes the file afterwards.
+ * server generates every path itself and deletes the files afterwards.
  */
 const SERVER_PATH_PARAMS = new Set(['outputPath', 'inputPath', 'outputPng', 'outputJson']);
 
@@ -27,7 +29,9 @@ const SERVER_PATH_PARAMS = new Set(['outputPath', 'inputPath', 'outputPng', 'out
  * list rather than `ALLOWED_TEMPLATES` minus exclusions, so a template added
  * later is not exposed to clients by default.
  */
-const ROUTE_OPERATIONS = ['createSprite', 'createAnimation'] as const;
+const ROUTE_OPERATIONS = [
+  'createSprite', 'createAnimation', 'editSprite', 'applyPalette', 'exportSheet',
+] as const;
 const ROUTE_OPERATION_SET: ReadonlySet<string> = new Set(ROUTE_OPERATIONS);
 const ALLOWED_LIST = ROUTE_OPERATIONS.join(', ');
 
@@ -40,9 +44,8 @@ const SERVER_ONLY_TEMPLATES = new Set(['drawFrames']);
 
 /**
  * Templates that begin with `app.open("{{inputPath}}")`. The client may not
- * name that path (above), and the server has no way yet to name an existing
- * sprite of its own, so they would open `""` and do nothing. Refused until a
- * server-owned input exists: #10283.
+ * name that path (above): it sends the sprite's bytes, and the server writes
+ * them to a temp file of its own for Aseprite to open (#10283).
  */
 const INPUT_SPRITE_TEMPLATES = new Set(['editSprite', 'applyPalette', 'exportSheet']);
 
@@ -55,14 +58,16 @@ const INPUT_SPRITE_TEMPLATES = new Set(['editSprite', 'applyPalette', 'exportShe
  * Next.js route file may export only route handlers and config.)
  */
 const SPRITE_LIMITS = {
-  maxDimension: 2048,
-  maxFrames: 256,
+  maxDimension: INPUT_SPRITE_LIMITS.maxDimension,
+  maxFrames: INPUT_SPRITE_LIMITS.maxFrames,
   maxOutputBytes: 8 * 1024 * 1024,
 } as const;
 
 const SIZE_PARAMS: Record<string, number> = {
   width: SPRITE_LIMITS.maxDimension,
   height: SPRITE_LIMITS.maxDimension,
+  newWidth: SPRITE_LIMITS.maxDimension,
+  newHeight: SPRITE_LIMITS.maxDimension,
   frameCount: SPRITE_LIMITS.maxFrames,
 };
 
@@ -75,7 +80,22 @@ function oversizedParams(params: Record<string, unknown>): string[] {
 const asepriteExecuteSchema = z.object({
   operation: z.string().min(1).max(100),
   params: z.record(z.string(), z.unknown()).nullish(),
+  // The form `createSprite` returns, so its answer can be sent straight back.
+  sprite: z.object({ base64: z.string() }).nullish(),
 });
+
+/** A path of the server's own, in the bridge's temp directory. */
+function tempPath(extension: string): string {
+  return join(tmpdir(), 'spawnforge-bridge', `${randomUUID()}.${extension}`).replace(/\\/g, '/');
+}
+
+/** Where each frame is in an exported sheet. Aseprite's JSON also names the server's file, so only this leaves. */
+function readSheetFrames(path: string): SheetFrame[] {
+  const sheet = JSON.parse(readFileSync(path, 'utf-8')) as {
+    frames: Array<{ frame: Omit<SheetFrame, 'durationMs'>; duration: number }>;
+  };
+  return sheet.frames.map(({ frame, duration }) => ({ ...frame, durationMs: duration }));
+}
 
 // Cache discovered tool config to avoid spawning a child process on every request
 let cachedTool: { config: BridgeToolConfig; expiresAt: number } | null = null;
@@ -100,21 +120,11 @@ async function POST_impl(req: NextRequest) {
   if (mid.error) return mid.error;
 
   try {
-    const { operation, params } = mid.body as z.infer<typeof asepriteExecuteSchema>;
+    const { operation, params, sprite } = mid.body as z.infer<typeof asepriteExecuteSchema>;
 
     if (SERVER_ONLY_TEMPLATES.has(operation)) {
       return NextResponse.json(
         { error: `Operation "${operation}" is not available through this route` },
-        { status: 400 }
-      );
-    }
-
-    if (INPUT_SPRITE_TEMPLATES.has(operation)) {
-      return NextResponse.json(
-        {
-          error: `Operation "${operation}" requires an input sprite, which this route cannot accept yet. `
-            + `Allowed: ${ALLOWED_LIST}`,
-        },
         { status: 400 }
       );
     }
@@ -144,6 +154,20 @@ async function POST_impl(req: NextRequest) {
       );
     }
 
+    let inputBytes: Buffer | null = null;
+    if (INPUT_SPRITE_TEMPLATES.has(operation)) {
+      const input = decodeInputSprite(sprite?.base64);
+      if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
+      inputBytes = input.bytes;
+    }
+    // Without colours the template would empty the sprite's palette.
+    if (operation === 'applyPalette' && !params?.paletteColors) {
+      return NextResponse.json(
+        { error: 'applyPalette needs paletteColors: hex colours separated by commas' },
+        { status: 400 }
+      );
+    }
+
     const tool = await getCachedTool();
     if (tool.status !== 'connected') {
       return NextResponse.json(
@@ -161,18 +185,30 @@ async function POST_impl(req: NextRequest) {
       );
     }
 
-    // Both operations `saveAs` a destination; it is the server's, under its
+    // Every operation saves to a destination; it is the server's, under its
     // temp directory. The saved bytes ARE the result, so they are read into
     // memory before the file is removed (the same read-then-delete order as
     // `drawPixelArt`), and only the bytes leave — never the path.
-    const outputPath = join(tmpdir(), 'spawnforge-bridge', `${randomUUID()}.aseprite`).replace(/\\/g, '/');
+    const isSheet = operation === 'exportSheet';
+    const outputPath = tempPath(isSheet ? 'png' : 'aseprite');
+    const jsonPath = tempPath('json');
+    const inputPath = tempPath('aseprite');
     let result;
     let saved: Buffer | null = null;
+    let frames: SheetFrame[] | undefined;
     let tooLarge = false;
     try {
+      if (inputBytes) {
+        mkdirSync(dirname(inputPath), { recursive: true });
+        writeFileSync(inputPath, inputBytes);
+      }
       result = await executeOperation(binaryPath, {
         name: operation,
-        params: { ...(params ?? {}), outputPath },
+        params: {
+          ...(params ?? {}),
+          ...(inputBytes && { inputPath }),
+          ...(isSheet ? { outputPng: outputPath, outputJson: jsonPath } : { outputPath }),
+        },
       });
       // The size is checked before the read, so an oversized file is never
       // loaded.
@@ -180,14 +216,17 @@ async function POST_impl(req: NextRequest) {
         if (statSync(outputPath).size > SPRITE_LIMITS.maxOutputBytes) {
           tooLarge = true;
         } else {
+          if (isSheet) frames = readSheetFrames(jsonPath);
           saved = readFileSync(outputPath);
         }
       }
     } finally {
-      try {
-        unlinkSync(outputPath);
-      } catch {
-        /* never written */
+      for (const path of [outputPath, jsonPath, inputPath]) {
+        try {
+          unlinkSync(path);
+        } catch {
+          /* never written */
+        }
       }
     }
 
@@ -249,10 +288,11 @@ async function POST_impl(req: NextRequest) {
     return redactedJson({
       success: true,
       sprite: {
-        format: 'aseprite',
-        contentType: 'application/octet-stream',
+        format: isSheet ? 'png' : 'aseprite',
+        contentType: isSheet ? 'image/png' : 'application/octet-stream',
         base64: saved.toString('base64'),
       },
+      ...(frames && { frames }),
       metadata: result.metadata,
     });
   } catch (err) {

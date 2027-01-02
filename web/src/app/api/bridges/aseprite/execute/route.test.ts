@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { BridgeToolConfig, BridgeResult } from '@/lib/bridges/types';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
+import { asepriteFile } from '@/lib/bridges/__tests__/asepriteFile';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/bridges/luaTemplates', () => ({
@@ -174,10 +175,12 @@ describe('POST /api/bridges/aseprite/execute', () => {
     const res = await POST(makeRequest({ operation: 'maliciousScript' }));
     expect(res.status).toBe(400);
     const data = await res.json();
-    // Advertise exactly what this route runs. `drawFrames` is server-only and
-    // the input-sprite templates are refused below, so naming them here would
-    // invite a request that the very next check rejects (#10271).
-    expect(data.error).toBe('Unknown operation: "maliciousScript". Allowed: createSprite, createAnimation');
+    // Advertise exactly what this route runs. `drawFrames` is server-only, so
+    // naming it here would invite a request that is refused (#10271).
+    expect(data.error).toBe(
+      'Unknown operation: "maliciousScript". '
+      + 'Allowed: createSprite, createAnimation, editSprite, applyPalette, exportSheet',
+    );
   });
 
   it('returns 422 when params is an array', async () => {
@@ -406,31 +409,30 @@ describe('POST /api/bridges/aseprite/execute', () => {
     expect(existsSync(saving.paths[0])).toBe(false);
   });
 
-  // #10271 board round 1: these three open an existing sprite with
-  // `app.open("{{inputPath}}")`. The route refuses a client path and has no
-  // server-owned input to give them, so they would run `app.open("")`. They
-  // are refused up front, before discovery or any Aseprite run.
-  it.each([['editSprite'], ['applyPalette'], ['exportSheet']])(
-    'refuses %s, which needs an input sprite the route cannot supply',
-    async (operation) => {
-      authed();
-      const discoverToolMock = vi.fn().mockResolvedValue(connectedConfig);
-      vi.doMock('@/lib/bridges/bridgeManager', () => ({ discoverTool: discoverToolMock }));
-      const executeOperationMock = vi.fn().mockResolvedValue(mockResult);
-      vi.doMock('@/lib/bridges/asepriteBridge', () => ({ executeOperation: executeOperationMock }));
+  // These three open an existing sprite. The client sends its bytes, never a
+  // path; a request that cannot be opened is refused before Aseprite runs
+  // (#10283). The happy paths are in `inputSprite.integration.test.ts`.
+  it.each([
+    ['no sprite', { operation: 'editSprite', params: { newWidth: 16, newHeight: 16 } }, 'sprite.base64'],
+    ['another file type', { operation: 'exportSheet', sprite: { base64: Buffer.alloc(200, 1).toString('base64') } }, 'not a complete .aseprite file'],
+    ['a path in place of the sprite', { operation: 'editSprite', params: { inputPath: '/etc/passwd' } }, 'inputPath'],
+    ['a new size over the limit', { operation: 'editSprite', params: { newWidth: 2049, newHeight: 16 } }, 'newWidth (max 2048)'],
+    ['no colours', { operation: 'applyPalette', sprite: { base64: asepriteFile().toString('base64') } }, 'paletteColors'],
+  ])('refuses %s before touching Aseprite', async (_case, body, named) => {
+    authed();
+    const discoverToolMock = vi.fn().mockResolvedValue(connectedConfig);
+    vi.doMock('@/lib/bridges/bridgeManager', () => ({ discoverTool: discoverToolMock }));
+    const executeOperationMock = vi.fn().mockResolvedValue(mockResult);
+    vi.doMock('@/lib/bridges/asepriteBridge', () => ({ executeOperation: executeOperationMock }));
 
-      const POST = await importRoute();
-      const res = await POST(makeRequest({ operation, params: { width: 16 } }));
+    const POST = await importRoute();
+    const res = await POST(makeRequest(body));
 
-      expect(res.status).toBe(400);
-      expect((await res.json()).error).toBe(
-        `Operation "${operation}" requires an input sprite, which this route cannot accept yet. `
-        + 'Allowed: createSprite, createAnimation',
-      );
-      expect(discoverToolMock).not.toHaveBeenCalled();
-      expect(executeOperationMock).not.toHaveBeenCalled();
-    },
-  );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain(named);
+    expect(discoverToolMock).not.toHaveBeenCalled();
+    expect(executeOperationMock).not.toHaveBeenCalled();
+  });
 
   it('never forwards stdout or stderr to the client, on either outcome', async () => {
     // The route used to `NextResponse.json(result)` verbatim, and a
