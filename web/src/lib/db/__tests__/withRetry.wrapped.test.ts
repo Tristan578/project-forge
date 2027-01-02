@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { drizzle } from 'drizzle-orm/neon-http';
 import { neon, neonConfig, NeonDbError } from '@neondatabase/serverless';
 import { sql } from 'drizzle-orm';
 import type { TestHarness } from './pgliteHarness';
@@ -66,23 +67,27 @@ describe('actual wrapped Drizzle error classification', () => {
   });
 });
 
-// The installed Neon driver creates the actual NeonDbError and populates
-// sourceError on failed fetch. Its transport is stubbed before any request.
-async function driverFailure(kind: 'socket' | 'http502' | 'http503' | 'http504' | 'http401'): Promise<NeonDbError> {
+// Real Drizzle executes through the installed Neon driver, creating the
+// actual DrizzleQueryError and its NeonDbError cause. Transport is stubbed
+// before any request; no SQL bypasses the ORM.
+async function driverFailure(kind: 'socket' | 'http502' | 'http503' | 'http504' | 'http401'): Promise<DrizzleQueryError> {
   const previous = neonConfig.fetchFunction;
-  neonConfig.fetchFunction = async () => {
+  const fakeFetch = vi.fn(async () => {
     if (kind === 'socket') {
       throw new TypeError('fetch failed', {
         cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
       });
     }
     return new Response(kind === 'http401' ? 'network timeout' : '', { status: Number(kind.slice(4)) });
-  };
+  });
+  neonConfig.fetchFunction = fakeFetch;
   try {
-    await neon('postgres://synthetic:synthetic@localhost.invalid/synthetic')`SELECT 1`;
+    const db = drizzle(neon('postgres://synthetic:synthetic@localhost.invalid/synthetic'));
+    await db.execute(sql`SELECT 1`);
     throw new Error('Expected synthetic driver failure');
   } catch (error) {
-    if (!(error instanceof NeonDbError)) throw error;
+    if (!(error instanceof DrizzleQueryError) || !(error.cause instanceof NeonDbError)) throw error;
+    expect(fakeFetch).toHaveBeenCalledTimes(1);
     return error;
   } finally {
     neonConfig.fetchFunction = previous;
@@ -91,11 +96,11 @@ async function driverFailure(kind: 'socket' | 'http502' | 'http503' | 'http504' 
 
 describe('wrapped driver outage and breaker integration', () => {
   it.each(['socket', 'http502', 'http503', 'http504'] as const)('counts real Neon %s transport failures without automatically replaying', async kind => {
-    const driver = await driverFailure(kind);
+    const error = await driverFailure(kind);
+    const driver = error.cause as NeonDbError;
     expect(driver.code).toBeUndefined();
     if (kind !== 'socket') expect(driver.message).toBe(`Server error (HTTP status ${kind.slice(4)}): `);
     else expect((driver.sourceError as Error).cause).toMatchObject({ code: 'UND_ERR_SOCKET', message: 'other side closed' });
-    const error = wrapped(driver);
     const breaker = new CircuitBreaker({ failureThreshold: 3 });
     const operation = vi.fn().mockRejectedValue(error);
     for (let i = 0; i < 3; i++) {
@@ -113,7 +118,7 @@ describe('wrapped driver outage and breaker integration', () => {
   it('does not count or replay SQLSTATE and nonretryable HTTP failures, even with opt-in', async () => {
     const breaker = new CircuitBreaker({ failureThreshold: 1 });
     const errors = [
-      wrapped(await driverFailure('http401')),
+      await driverFailure('http401'),
       wrapped(Object.assign(new NeonDbError('Server error (HTTP status 503): '), { code: '23505' })),
       wrapped(Object.assign(new Error('other side closed'), { code: '42601' })),
       wrapped(new Error('Server error (HTTP status 503): ')),
@@ -140,7 +145,7 @@ describe('real disposable PostgreSQL replay-safe write', () => {
     ['before', 'socket'], ['after', 'socket'],
     ['before', 'http503'], ['after', 'http503'],
   ] as const)('recovers a receipt after a wrapped transport failure %s the committed write (%s), with one row', async (fault, kind) => {
-    const error = wrapped(await driverFailure(kind));
+    const error = await driverFailure(kind);
     let attempts = 0;
     const receipt = await withRetry(async () => {
       const first = ++attempts === 1;
