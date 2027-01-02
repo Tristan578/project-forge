@@ -8,13 +8,14 @@ import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUt
 import { GenerateTextureDialog } from '../GenerateTextureDialog';
 import { useUserStore } from '@/stores/userStore';
 import { useEditorStore } from '@/stores/editorStore';
+import { useGenerationStore } from '@/stores/generationStore';
 
 vi.mock('@/stores/userStore', () => ({
   useUserStore: vi.fn(() => ({})),
 }));
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: () => ({ projectId: null }) }),
 }));
 
 vi.mock('lucide-react', () => ({
@@ -153,6 +154,41 @@ describe('GenerateTextureDialog', () => {
     render(<GenerateTextureDialog isOpen={true} onClose={mockOnClose} entityId="entity-1" />);
     expect(screen.getByText(/Apply to:/)).toBeInTheDocument();
     expect(screen.getByText('Cube')).toBeInTheDocument();
+  });
+
+  it('asks for the chosen maps and follows the job, so that the texture reaches the object', async () => {
+    useGenerationStore.setState({ jobs: {} });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      Response.json(url === '/api/generate/texture'
+        ? { jobId: 'meshy-1', provider: 'meshy', status: 'pending', usageId: 'use-1' }
+        : { job: { id: 'db-1' } }));
+
+    render(<GenerateTextureDialog isOpen={true} onClose={mockOnClose} entityId="entity-1" />);
+    fireEvent.change(screen.getByPlaceholderText(/brick wall/i), { target: { value: 'Rocky cliff face' } });
+    fireEvent.click(screen.getByLabelText('AO'));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await vi.waitFor(() => expect(mockOnClose).toHaveBeenCalled());
+
+    const body = JSON.parse(fetchSpy.mock.calls.find(([url]) => url === '/api/generate/texture')![1]!.body as string);
+    expect(body.generateMaps).toEqual({ normal: true, roughness: true, metallic: true, emissive: false, ao: false });
+    expect(Object.values(useGenerationStore.getState().jobs)).toEqual([expect.objectContaining({
+      jobId: 'meshy-1',
+      type: 'texture',
+      status: 'pending',
+      usageId: 'use-1',
+      targetEntityId: 'entity-1',
+      autoPlace: true,
+      metadata: { maps: ['albedo', 'normal', 'metallic_roughness'] },
+    })]);
+    fetchSpy.mockRestore();
+  });
+
+  it('cannot be sent without any map', () => {
+    render(<GenerateTextureDialog isOpen={true} onClose={mockOnClose} entityId="entity-1" />);
+    fireEvent.change(screen.getByPlaceholderText(/brick wall/i), { target: { value: 'Rocky cliff face' } });
+    expect(screen.getByText('Generate')).toBeEnabled();
+    for (const map of ['Albedo', 'Normal', 'Metallic/Roughness', 'AO']) fireEvent.click(screen.getByLabelText(map));
+    expect(screen.getByText('Generate')).toBeDisabled();
   });
 
   it('shows Submitting spinner and aria-busy on submit button while fetch is pending (PF-176 loading states)', async () => {

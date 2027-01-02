@@ -12,6 +12,7 @@ import type { GenerationType } from '@/stores/generationStore';
 import { enrichPrompt, enrichSfxPrompt, enrichMusicPrompt, enrichVoiceStyle } from '@/lib/generate/promptEnricher';
 import { attachGeneratedAudio } from '@/lib/generate/attachGeneratedAudio';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
+import { TEXTURE_MAPS, toGenerateMaps } from '@/lib/generate/textureMaps';
 import { EmptyArtifactError } from '@/lib/generate/emptyArtifactError';
 import { DIRECT_CAPABILITY_PROVIDER, getCapabilityUnavailability } from '@/lib/config/providers';
 import { STATUS_ENDPOINTS, resolveStatusEndpoint } from '@/lib/generation/statusEndpoints';
@@ -276,7 +277,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
       // `targetEntityId` alias — matches the game-creation system prompt and the
       // other generate_* tools so PBR skinning is not silently dropped. (#8546)
       targetEntityId: z.string().min(1).optional(),
-      maps: z.unknown().optional(),
+      maps: z.array(z.enum(TEXTURE_MAPS)).nonempty().optional(),
     }), args);
     if (p.error) return p.error;
 
@@ -286,7 +287,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
     const result = await generateFetch('/api/generate/texture', {
       prompt: enrichPrompt(p.data.prompt, 'texture', ctx.store),
       entityId: effectiveEntityId,
-      maps: p.data.maps,
+      generateMaps: p.data.maps && toGenerateMaps(p.data.maps),
     });
     if (!result.ok) return { success: false, error: result.error };
     const { data } = result;
@@ -302,6 +303,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
       usageId: data.usageId as string | undefined,
       durable: data.durable === true,
       targetEntityId: effectiveEntityId,
+      metadata: p.data.maps && { maps: p.data.maps },
     });
 
     return {
