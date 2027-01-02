@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEditorStore } from '@/stores/editorStore';
 import { dismissToast, showLoading } from '@/lib/toast';
-import { createEditorScriptHost } from '../editorScriptHost';
+import { createEditorSessionHost } from '../editorScriptHost';
 
 const mockLoading = vi.hoisted((): { promise: Promise<void> | null } => ({ promise: null }));
 vi.mock('../scriptWorkerLoader', () => ({ newScriptWorker: vi.fn(), loadScriptWorker: () => mockLoading.promise }));
@@ -11,7 +11,7 @@ vi.mock('@/lib/toast', () => ({ dismissToast: vi.fn(), showLoading: vi.fn(), sho
 describe('while the scripts are on their way', () => {
   const before = useEditorStore.getState();
   let arrived = () => {};
-  const wait = () => createEditorScriptHost({}, vi.fn(), vi.fn()).loading?.();
+  const wait = () => createEditorSessionHost({}, vi.fn(), vi.fn()).scripts()?.loading?.();
 
   beforeEach(() => {
     vi.useFakeTimers();

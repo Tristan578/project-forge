@@ -1,6 +1,7 @@
 'use client';
 
-import { useUIBuilderStore, type ButtonAction, type UIWidget, type WidgetConstraints } from '@/stores/uiBuilderStore';
+import { useUIBuilderStore, type UIWidget, type WidgetConstraints } from '@/stores/uiBuilderStore';
+import { ButtonActionEditor } from './ButtonActionEditor';
 import { DataBindingEditor } from './DataBindingEditor';
 
 const EMPTY_CONSTRAINTS: WidgetConstraints = {
@@ -354,23 +355,11 @@ export function WidgetPropertyPanel() {
                 className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300"
               />
             </label>
-            <label className="block">
-              <span className="text-zinc-400">Action</span>
-              <select
-                // The AI can write a button without an action.
-                value={(widget.config.action as ButtonAction | undefined)?.type ?? 'none'}
-                onChange={(e) => handleConfigChange('action', { type: e.target.value })}
-                className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300"
-              >
-                <option value="none">None</option>
-                <option value="show_screen">Show Screen</option>
-                <option value="hide_screen">Hide Screen</option>
-                <option value="toggle_screen">Toggle Screen</option>
-                <option value="set_state">Set State</option>
-                <option value="call_function">Call Function</option>
-                <option value="scene_reset">Reset Scene</option>
-              </select>
-            </label>
+            <ButtonActionEditor
+              screenId={activeScreenId}
+              action={widget.config.action}
+              onChange={(action) => handleConfigChange('action', action)}
+            />
           </div>
         )}
 

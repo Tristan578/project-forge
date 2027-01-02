@@ -5,6 +5,7 @@
 import { injectLoopGuards } from './loopGuards';
 import { SHADOWED_GLOBALS } from './sandboxGlobals';
 import { MAX_COMMANDS_PER_FRAME, MAX_SCRIPT_SOURCE_BYTES } from './scriptLimits';
+import { createScriptScreens } from './scriptScreens';
 import { revokeNetworkGlobalsIfWorker } from './revokeNetworkGlobals';
 import { MAX_COMMAND_PAYLOAD_CONTAINERS } from '../engine/commandPayloadGuard';
 import type { LocaleBundle } from '@/lib/i18n/gameLocalization';
@@ -135,7 +136,7 @@ function slotInput(player?: number): InputSlotMaps {
   return currentInput.players?.[String(player)] ?? { pressed: {}, justPressed: {}, justReleased: {}, axes: {} };
 }
 const timeData = { delta: 0, elapsed: 0 };
-let sharedState: Record<string, unknown> = {};
+let sharedState: Record<string, unknown> = Object.create(null);
 // Touch capability is sent from the main thread in the 'init' message.
 // Workers cannot safely access navigator.maxTouchPoints (it may not exist).
 let isTouchDeviceFlag = false;
@@ -302,9 +303,11 @@ let groundedStates: Record<string, boolean> = {};
 // Previous frame positions for velocity estimation
 let prevEntityStates: Record<string, EntityState> = {};
 
-// UI Builder screen visibility (synced from main thread)
-const screenVisibility: Record<string, boolean> = {};
-const widgetValues: Record<string, unknown> = {};
+/**
+ * The screens of the game and the values they show, for `forge.ui` and `forge.state`
+ * (`scriptScreens.ts`).
+ */
+const gameScreens = createScriptScreens((message) => (self as unknown as Worker).postMessage(message), () => sharedState);
 
 // Shared state (synced from main thread)
 const _sharedState: { cameraMode: string; dialogueActive: boolean } = {
@@ -358,6 +361,8 @@ const collisionExitCallbacks: Map<string, (otherId: string) => void> = new Map()
 // Game-event callback registry. Keyed by script entity id so each script registers
 // at most one onWin handler and clearing on stop is trivial.
 const gameWinCallbacks: Map<string, () => void> = new Map();
+/** By the name that a button calls, and then by script, which run in the order of the scene. */
+const buttonCallbacks: Map<string, Map<string, () => void>> = new Map();
 // Worker-local score, shared across all scripts in this play session. Mirrored to
 // the editor store (for the HUD) whenever a script calls forge.game.setScore().
 let gameScore = 0;
@@ -1190,33 +1195,38 @@ function buildForgeApi(scriptEntityId: string) {
 
       // --- UI Builder screen management ---
       showScreen: (nameOrId: string) => {
-        (self as unknown as Worker).postMessage({ type: 'ui_screen', action: 'show', target: nameOrId });
+        gameScreens.act('show', nameOrId);
       },
       hideScreen: (nameOrId: string) => {
-        (self as unknown as Worker).postMessage({ type: 'ui_screen', action: 'hide', target: nameOrId });
+        gameScreens.act('hide', nameOrId);
       },
       toggleScreen: (nameOrId: string) => {
-        (self as unknown as Worker).postMessage({ type: 'ui_screen', action: 'toggle', target: nameOrId });
+        gameScreens.act('toggle', nameOrId);
       },
       isScreenVisible: (nameOrId: string) => {
-        return screenVisibility[nameOrId] ?? false;
+        return gameScreens.isVisible(nameOrId);
       },
       hideAllScreens: () => {
-        (self as unknown as Worker).postMessage({ type: 'ui_screen', action: 'hide_all' });
+        gameScreens.act('hide_all', '');
       },
 
       // --- UI Builder widget manipulation ---
       setWidgetText: (screen: string, widget: string, text: string) => {
-        (self as unknown as Worker).postMessage({ type: 'ui_widget', action: 'set_text', screen, widget, text });
+        gameScreens.change({ action: 'set_text', screen, widget, text });
       },
       setWidgetVisible: (screen: string, widget: string, visible: boolean) => {
-        (self as unknown as Worker).postMessage({ type: 'ui_widget', action: 'set_visible', screen, widget, visible });
+        gameScreens.change({ action: 'set_visible', screen, widget, visible });
       },
       setWidgetStyle: (screen: string, widget: string, style: Record<string, unknown>) => {
-        (self as unknown as Worker).postMessage({ type: 'ui_widget', action: 'set_style', screen, widget, style });
+        gameScreens.change({ action: 'set_style', screen, widget, style });
       },
       getWidgetValue: (screen: string, widget: string) => {
-        return widgetValues[`${screen}:${widget}`] ?? null;
+        return gameScreens.valueOf(screen, widget);
+      },
+      onButton: (functionName: string, callback: () => void) => {
+        const callbacks = buttonCallbacks.get(functionName) ?? new Map<string, () => void>();
+        register(scriptEntityId, callbacks, scriptEntityId, callback);
+        if (callbacks.size > 0) buttonCallbacks.set(functionName, callbacks);
       },
     },
 
@@ -1639,6 +1649,7 @@ function flushCommands() {
     });
     uiDirty = false;
   }
+  gameScreens.flush();
 }
 
 self.onmessage = (e: MessageEvent) => {
@@ -1648,7 +1659,7 @@ self.onmessage = (e: MessageEvent) => {
     case 'init': {
       // Initialize scripts
       scripts = [];
-      sharedState = {};
+      sharedState = Object.create(null);
       spawnCounter = 0;
       clearPendingAsyncRequests('Script re-initialized');
       entityStates = msg.entities ?? {};
@@ -1673,6 +1684,8 @@ self.onmessage = (e: MessageEvent) => {
       uiElements.clear();
       uiDirty = false;
       resetDialogue(msg.dialogueVariables);
+      buttonCallbacks.clear();
+      gameScreens.reset(msg.ui);
       removedScripts.clear();
       commandsThisTick = 0;
 
@@ -1724,6 +1737,7 @@ self.onmessage = (e: MessageEvent) => {
 
     case 'tick': {
       commandsThisTick = 0;
+      gameScreens.nextFrame();
       // Process async responses before running scripts (so promises resolve)
       if (msg.asyncResponses) {
         processAsyncResponses(msg.asyncResponses);
@@ -1880,7 +1894,7 @@ self.onmessage = (e: MessageEvent) => {
         }
       }
       scripts = [];
-      sharedState = {};
+      sharedState = Object.create(null);
       collisionEnterCallbacks.clear();
       collisionExitCallbacks.clear();
       // The 2D callbacks live on `self` as plain ARRAYS, not per-entity maps,
@@ -1891,6 +1905,8 @@ self.onmessage = (e: MessageEvent) => {
       (self as unknown as Record<string, unknown>).__collision2dEnterCallbacks = [];
       (self as unknown as Record<string, unknown>).__collision2dExitCallbacks = [];
       gameWinCallbacks.clear();
+      buttonCallbacks.clear();
+      gameScreens.reset();
       resetDialogue();
       gameScore = 0;
       // Send final UI clear
@@ -1967,6 +1983,31 @@ self.onmessage = (e: MessageEvent) => {
       } else if (event.type === 'choice') {
         runCallbacks(dialogueChoiceCallbacks, 'dialogue.onChoice', event.choiceId, event.choiceText);
       }
+      flushCommands();
+      break;
+    }
+
+    case 'UI_SCREENS': {
+      gameScreens.takeVisible(msg.visible, msg.seen, msg.provided);
+      break;
+    }
+
+    case 'UI_WRITE': {
+      sharedState[msg.key] = msg.value;
+      gameScreens.taken(msg.count, msg.key, msg.value);
+      gameScreens.flush();
+      break;
+    }
+
+    case 'UI_BUTTON': {
+      gameScreens.taken(msg.count);
+      const callbacks = buttonCallbacks.get(msg.functionName);
+      if (callbacks) {
+        for (const { entityId } of [...scripts]) {
+          const callback = callbacks.get(entityId);
+          if (callback) runCallback(callback, 'ui.onButton');
+        }
+      } else gameScreens.warnOnce(`A button calls "${msg.functionName}", but no script has forge.ui.onButton for that name.`);
       flushCommands();
       break;
     }

@@ -42,6 +42,7 @@
  * against one recorded dispatcher and one simulated play-tick bus.
  */
 
+import { getRunningSession, onGameRestart } from '@/lib/gameSession/runningSession';
 import { getCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 import type { InputBinding } from '@/stores/slices/types';
 import { parseInputTrace, type InputTrace } from './inputTrace';
@@ -143,11 +144,20 @@ export function cancelActiveReplay(): boolean {
   return activeSession?.handle.cancel() ?? false;
 }
 
-/** The live store's `engineMode`, delivered on every change. */
-const subscribeEngineModeFromStore: EngineModeSubscription = (listener) =>
-  useEditorStore.subscribe((state, previous) => {
-    if (state.engineMode !== previous.engineMode) listener(state.engineMode);
+/** The live store's `engineMode`, delivered on every change, and `restart` when the game starts again.
+ * A pause that a menu of the game made is `menu-paused`. */
+const subscribeEngineModeFromStore: EngineModeSubscription = (listener) => {
+  const endModes = useEditorStore.subscribe((state, previous) => {
+    if (state.engineMode === previous.engineMode) return;
+    listener(state.engineMode === 'paused' && getRunningSession()?.isPausedByMenu() ? 'menu-paused' : state.engineMode);
   });
+  // The store stays in Play then, but the engine unpins its clock, and it is another game.
+  const endRestarts = onGameRestart(() => listener('restart'));
+  return () => {
+    endModes();
+    endRestarts();
+  };
+};
 
 // ---------------------------------------------------------------------------
 // Request → environment

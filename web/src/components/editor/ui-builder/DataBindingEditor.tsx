@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useUIBuilderStore, type DataBinding } from '@/stores/uiBuilderStore';
 
 interface DataBindingEditorProps {
@@ -12,6 +13,10 @@ interface DataBindingEditorProps {
 export function DataBindingEditor({ screenId, widgetId, property, binding }: DataBindingEditorProps) {
   const setBinding = useUIBuilderStore((s) => s.setBinding);
   const removeBinding = useUIBuilderStore((s) => s.removeBinding);
+
+  // Someone who types `scoreboard` has typed `score` on the way.
+  const [isTyping, setIsTyping] = useState(false);
+  const source = !isTyping && (binding?.stateKey === 'score' || binding?.stateKey === 'health') ? binding.stateKey : 'script';
 
   const handleToggle = () => {
     if (binding) {
@@ -48,15 +53,41 @@ export function DataBindingEditor({ screenId, widgetId, property, binding }: Dat
       {binding && (
         <div className="space-y-2">
           <label className="block">
-            <span className="text-zinc-400 text-xs">State Key</span>
-            <input
-              type="text"
-              value={binding.stateKey}
-              onChange={(e) => handleChange('stateKey', e.target.value)}
+            <span className="text-zinc-400 text-xs">Shows</span>
+            <select
+              value={source}
+              onChange={(e) => handleChange('stateKey', e.target.value === 'script' ? '' : e.target.value)}
               className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300"
-              placeholder="health, score, etc."
-            />
+            >
+              <option value="health">Player: health</option>
+              <option value="score">Score</option>
+              <option value="script">A value of a script</option>
+            </select>
           </label>
+
+          {source === 'health' && (
+            <p className="text-[10px] text-zinc-400">For the object with a Character Controller. It needs a Health component, or the bar is hidden in the game.</p>
+          )}
+
+          {source === 'script' && (
+            <label className="block">
+              <span className="text-zinc-400 text-xs">Name of the value</span>
+              <input
+                type="text"
+                value={binding.stateKey}
+                onChange={(e) => {
+                  setIsTyping(true);
+                  handleChange('stateKey', e.target.value);
+                }}
+                onBlur={() => setIsTyping(false)}
+                className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300"
+                placeholder="coins"
+              />
+              <span className="mt-1 block text-[10px] text-zinc-400">
+                It stays empty until a script sets it: forge.state.set(&quot;{binding.stateKey || 'coins'}&quot;, 100)
+              </span>
+            </label>
+          )}
 
           <label className="block">
             <span className="text-zinc-400 text-xs">Direction</span>

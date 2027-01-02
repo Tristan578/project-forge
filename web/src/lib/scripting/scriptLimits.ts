@@ -27,6 +27,11 @@ export const MAX_DROPPED_MESSAGES = 10_000;
  * fills the memory. Scripts that send more than this for a frame may not be late with it.
  */
 export const MANY_MESSAGES = 100;
+/**
+ * Characters of `forge.state` that the scripts send for the screens. The worker keeps what is
+ * more for the next frame, so only a script that escaped it goes over.
+ */
+export const MAX_STATE_SIZE_PER_FRAME = 50_000;
 /** Dialogues that scripts may start. Each can run thousands of actions. */
 export const MAX_DIALOGUE_STARTS_PER_FRAME = 10;
 /** All `forge.dialogue` messages, those included. */

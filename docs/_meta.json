@@ -117,6 +117,12 @@
       "related": ["features/export", "features/scene-management"],
       "commands": ["save_scene", "load_scene", "new_scene", "export_scene_data"]
     },
+    "features/menus-and-huds": {
+      "title": "Menus and HUDs",
+      "tags": ["menu", "hud", "ui", "screen", "button", "score", "health bar", "pause", "widget", "ui builder"],
+      "related": ["features/scripting", "features/save-load", "features/export"],
+      "commands": ["create_ui_screen", "add_ui_widget", "set_ui_binding"]
+    },
     "features/export": {
       "title": "Export",
       "tags": ["export", "html", "standalone", "game", "runtime", "package", "publish", "build"],

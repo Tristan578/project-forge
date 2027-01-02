@@ -2,8 +2,8 @@
  * What `forge.game.onWin` promises, for every place that runs scripts (#10634).
  *
  * The editor and the player of published games each connect the engine and the script
- * worker in their own way. This is the test for each of them, so that a win counts the same
- * in both. So far only the editor runs it.
+ * worker in their own way. Both call this with their own wiring, so that a win counts
+ * the same in both.
  */
 import { expect, it } from 'vitest';
 

@@ -28,6 +28,10 @@ export function replayCancelReasonClause(reason: ReplayCancelReason | undefined)
       return ' because the game was paused from the toolbar';
     case 'engine-resumed':
       return ' because the game was resumed from the toolbar while the replay was paused';
+    case 'game-restarted':
+      return ' because the game started again';
+    case 'menu-paused':
+      return ' because a menu paused the game';
     default:
       return '';
   }

@@ -526,6 +526,13 @@ impl Plugin for SelectionPlugin {
                 game::emit_character_grounded_system
                     .after(crate::core::game_components::system_character_controller),
             )
+            // The health bar. After both systems that change health, so that it is this frame's.
+            .add_systems(
+                Update,
+                game::emit_player_health_system
+                    .after(crate::core::game_components::system_health)
+                    .after(crate::core::game_components::system_damage_zone),
+            )
             // Tell the creator when a character could not be driven at all
             // (PF-1214). `.after(...)` is load-bearing for the same reason as
             // above: the lifecycle writes the diagnostics resource on the
@@ -624,7 +631,10 @@ impl Plugin for SelectionPlugin {
             // ordering against the preset/undo/load systems.
             .add_systems(Update, query::emit_quality_on_change)
             // Entity factory and particle systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, entity_factory::apply_spawn_requests.in_set(PlayCommandSet))
+            // Before every other command, with the sync point that the edge inserts: the
+            // assistant makes an object and places it at once. A command that runs first
+            // finds no object, and is lost.
+            .add_systems(Update, entity_factory::apply_spawn_requests.before(PlayCommandSet))
             // Before undo, with the sync point that the edge inserts: undo skips an
             // object that is still there, so a delete and its undo in one frame
             // would do nothing while the despawn is queued (#10579).
@@ -901,7 +911,9 @@ impl Plugin for SelectionPlugin {
                     material::apply_shader_removals,
                     entity_factory::apply_undo_requests,
                     entity_factory::apply_redo_requests,
-                    core_systems::apply_selection_requests,
+                    // Selected and deleted at once: the other way round nothing is
+                    // selected, and the editor is never told that the object is gone.
+                    core_systems::apply_selection_requests.before(entity_factory::apply_delete_requests),
                 ).in_set(EditorApplySet))
                 // The assistant makes an object and moves it at once. These are the systems
                 // that make objects under an id which the caller has chosen, so that a move
@@ -981,9 +993,13 @@ impl Plugin for SelectionPlugin {
                     .after(sprite::apply_project_type_changes)
                     .after(PlayCommandSet)
                     .before(ModeRestoreSet))
+                // Before the commands, because the assistant sends the new scene and what goes
+                // into it in one frame. Later, it would reset the light that they have set.
                 .add_systems(Update, scene_io::apply_new_scene
                     .before(audio::apply_audio_bus_changes)
-                    .before(ModeRestoreSet))
+                    .before(ModeRestoreSet)
+                    .before(PlayCommandSet)
+                    .before(entity_factory::apply_spawn_requests))
                 .add_systems(Update, (
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,

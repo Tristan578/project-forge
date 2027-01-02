@@ -1279,7 +1279,7 @@ pub(crate) fn system_character_controller(
 }
 
 /// Health system: tick invincibility timers, handle death/despawn
-fn system_health(
+pub fn system_health(
     mut commands: Commands,
     time: Res<Time>,
     runtime: Option<ResMut<GameComponentRuntime>>,
@@ -1584,7 +1584,7 @@ mod track_collisions_tests {
 
 /// Damage zone system: on physics overlap, reduce Health by damage_per_second * dt.
 /// If one_shot is true, sets health to 0 instantly.
-fn system_damage_zone(
+pub fn system_damage_zone(
     time: Res<Time>,
     runtime: Option<ResMut<GameComponentRuntime>>,
     mut entities: Query<(&EntityId, &mut GameComponents)>,

@@ -54,7 +54,7 @@ describe('DataBindingEditor', () => {
 
     it('does not render stateKey input', () => {
       render(<DataBindingEditor {...BASE_PROPS} binding={null} />);
-      expect(screen.queryByPlaceholderText('health, score, etc.')).toBeNull();
+      expect(screen.queryByLabelText('Shows')).toBeNull();
     });
 
     it('calls setBinding with default read binding when Add is clicked', () => {
@@ -82,8 +82,26 @@ describe('DataBindingEditor', () => {
 
     it('renders stateKey input with current value', () => {
       render(<DataBindingEditor {...BASE_PROPS} binding={binding} />);
-      const input = screen.getByPlaceholderText('health, score, etc.');
+      const input = screen.getByLabelText(/Name of the value/);
       expect((input as HTMLInputElement).value).toBe('playerHealth');
+    });
+
+    it('offers the score and the health of the player, which need no script, and lets someone type a name that begins with it', () => {
+      const { rerender } = render(<DataBindingEditor {...BASE_PROPS} binding={binding} />);
+      fireEvent.change(screen.getByLabelText('Shows'), { target: { value: 'score' } });
+      fireEvent.change(screen.getByLabelText('Shows'), { target: { value: 'health' } });
+      expect(mockSetBinding).toHaveBeenLastCalledWith('screen1', 'widget1', 'binding', { ...binding, stateKey: 'health' });
+      fireEvent.change(screen.getByLabelText('Shows'), { target: { value: 'score' } });
+      const score = { ...binding, stateKey: 'score' };
+      expect(mockSetBinding).toHaveBeenLastCalledWith('screen1', 'widget1', 'binding', score);
+      rerender(<DataBindingEditor {...BASE_PROPS} binding={score} />);
+      expect(screen.queryByLabelText(/Name of the value/)).toBeNull();
+
+      rerender(<DataBindingEditor {...BASE_PROPS} binding={{ ...binding, stateKey: 'scor' }} />);
+      fireEvent.change(screen.getByLabelText(/Name of the value/), { target: { value: 'score' } });
+      rerender(<DataBindingEditor {...BASE_PROPS} binding={score} />);
+      fireEvent.blur(screen.getByLabelText(/Name of the value/));
+      expect(screen.queryByLabelText(/Name of the value/)).toBeNull();
     });
 
     it('calls removeBinding when Remove is clicked', () => {
@@ -94,7 +112,7 @@ describe('DataBindingEditor', () => {
 
     it('calls setBinding when stateKey is changed', () => {
       render(<DataBindingEditor {...BASE_PROPS} binding={binding} />);
-      const input = screen.getByPlaceholderText('health, score, etc.');
+      const input = screen.getByLabelText(/Name of the value/);
       fireEvent.change(input, { target: { value: 'score' } });
       expect(mockSetBinding).toHaveBeenCalledWith('screen1', 'widget1', 'binding', {
         ...binding,

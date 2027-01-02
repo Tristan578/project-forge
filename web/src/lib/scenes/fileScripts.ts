@@ -8,6 +8,8 @@
  * and can turn them back on at once. The person's own copies (cloud projects, recovery
  * copies, checkpoints, scene switches) do not pass through here.
  */
+import { nestsDeeperThan } from '@/lib/utils/nesting';
+import { MAX_FILE_DEPTH } from './projectSet';
 import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
 import { dismissToast, showInfo, showPersistentWarning } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
@@ -41,6 +43,8 @@ export function turnOffFileScripts(json: string): { json: string; turnedOff: Fil
   } catch {
     return { json, turnedOff: [] };
   }
+  // What can be read of it would be loaded as a scene, in place of the one that is open.
+  if (nestsDeeperThan(scene, MAX_FILE_DEPTH)) throw new Error('The scene is nested too deeply.');
   // It returns its input when it changed nothing. Its count leaves some scripts out.
   const { sceneData } = quarantineRemixedScripts(scene);
   if (sceneData === scene) return { json, turnedOff: [] };

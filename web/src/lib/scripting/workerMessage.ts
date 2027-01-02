@@ -3,9 +3,9 @@
  *
  * The worker is where strangers' scripts run, and a script that escapes its sandbox can post
  * anything. So the main thread takes a message as unknown data: every field is checked here
- * before anything uses it, and what does not fit is dropped or replaced. Three parts stay
- * `unknown`: each command, the value of a dialogue variable, and the arguments of an async
- * request.
+ * before anything uses it, and what does not fit is dropped or replaced. Some parts stay
+ * `unknown`: each command, the values of `forge.state` and of a dialogue variable, and the
+ * arguments of an async request.
  */
 
 import type {
@@ -20,8 +20,11 @@ export type WorkerMessage =
   | { type: 'error'; entityId: string; line: number; message: string }
   | { type: 'script_timeout'; entityId: string; hookName: string; message: string }
   | { type: 'ui'; elements: HudElement[] }
-  | { type: 'ui_screen'; action: string; target: string }
-  | { type: 'ui_widget'; action: string; screen: string; widget: string; text?: string; visible?: boolean; style?: Fields }
+  /** `count` numbers what scripts ask of the screens, so that they know what has been done. */
+  | { type: 'ui_screen'; action: string; target: string; count: number }
+  | { type: 'ui_widget'; action: string; screen: string; widget: string; text?: string; visible?: boolean; style?: Fields; count: number }
+  /** Pairs of a name in `forge.state` and its value, and the last number that the scripts have taken. */
+  | { type: 'ui_state'; changed: unknown[]; seen: number }
   | { type: 'camera_set_mode'; mode: GameCameraMode }
   | { type: 'camera_set_target'; entityId: string | null }
   | { type: 'camera_shake'; intensity: number; duration: number }
@@ -41,6 +44,7 @@ export type WorkerMessage =
 
 const MAX_TEXT = 10_000;
 const MAX_HUD_ELEMENTS = 1000;
+const MAX_STATE_CHANGES = 1000;
 
 const CAMERA_MODES: readonly GameCameraMode[] = [
   'thirdPersonFollow', 'firstPerson', 'sideScroller', 'topDown', 'fixed', 'orbital',
@@ -122,7 +126,7 @@ export function readWorkerMessage(data: unknown): WorkerMessage | null {
     }
     case 'ui_screen':
       // Hiding all screens names none.
-      return isString(data.action) ? { type: data.type, action: data.action, target: isString(data.target) ? data.target : '' } : null;
+      return isString(data.action) ? { type: data.type, action: data.action, target: isString(data.target) ? data.target : '', count: readNumber(data.count, 0) } : null;
     case 'ui_widget':
       if (!isString(data.action) || !isString(data.screen) || !isString(data.widget)) return null;
       return {
@@ -130,7 +134,11 @@ export function readWorkerMessage(data: unknown): WorkerMessage | null {
         ...(data.text !== undefined ? { text: readText(data.text) } : {}),
         ...(data.visible !== undefined ? { visible: Boolean(data.visible) } : {}),
         ...(isRecord(data.style) ? { style: readStyle(data.style) } : {}),
+        count: readNumber(data.count, 0),
       };
+    case 'ui_state':
+      return Array.isArray(data.changed)
+        ? { type: data.type, changed: data.changed.slice(0, MAX_STATE_CHANGES), seen: readNumber(data.seen, 0) } : null;
     case 'camera_set_mode': {
       const mode = oneOf(data.mode, CAMERA_MODES);
       return mode ? { type: data.type, mode } : null;

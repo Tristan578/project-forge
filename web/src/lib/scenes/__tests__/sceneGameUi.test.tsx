@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /** Game UI saved with the scene (#10557), through the real export handler and scene loads. */
+import { widgetValue } from '@/lib/gameUi/widgetValues';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { UIPreviewRenderer } from '@/components/editor/ui-builder/UIPreviewRenderer';
 import { DataBindingEditor } from '@/components/editor/ui-builder/DataBindingEditor';
-import { UIRuntimeRenderer } from '@/components/editor/ui-builder/UIRuntimeRenderer';
+import { createGameScreens } from '@/lib/gameUi/gameScreens';
 import { WidgetPropertyPanel } from '@/components/editor/ui-builder/WidgetPropertyPanel';
 import { WidgetStyleEditor } from '@/components/editor/ui-builder/WidgetStyleEditor';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
@@ -140,7 +141,7 @@ describe('saving and reopening', () => {
     store.getState().loadScene(save());
 
     expect(ui().serialize()).toEqual(before);
-    expect(render(<UIPreviewRenderer screen={ui().screens[0]} />).getByText('{score}').textContent).toBe('{score}');
+    expect(widgetValue(ui().screens[0].widgets[0], (key) => (key === 'score' ? 7 : undefined))).toBe('7');
   });
 
   it.each([['0.5', '0.50'], [null, '1.00'], ['half', '1.00']])('can style a widget saved with opacity %j', (opacity, shown) => {
@@ -346,16 +347,15 @@ describe('scripts changing the UI in Play', () => {
     const screen = ui().createScreen('HUD');
     const text = ui().addWidget(screen, 'text');
     const before = structuredClone(ui().screens);
+    const game = createGameScreens(ui().screens, null, () => {});
 
-    ui().handleRuntimeScreenAction('show', 'HUD');
-    ui().handleRuntimeWidgetAction({ action: 'set_text', screen: 'HUD', widget: text, text: 'Score: 37' });
-    ui().handleRuntimeWidgetAction({ action: 'set_style', screen: 'HUD', widget: text, style: { color: '#ff0000' } });
-    expect(render(<UIRuntimeRenderer />).getByText('Score: 37').textContent).toBe('Score: 37');
+    game.act('show', 'HUD');
+    game.change({ action: 'set_text', screen: 'HUD', widget: text, text: 'Score: 37' });
+    game.change({ action: 'set_style', screen: 'HUD', widget: text, style: { color: '#ff0000' } });
+    expect(game.open()).toHaveLength(1);
+    expect(game.override(screen, { id: text })).toEqual({ text: 'Score: 37', style: { color: '#ff0000' } });
     expect(ui().screens).toEqual(before);
     expect(save()).not.toContain('Score: 37');
-
-    ui().resetRuntimeScreens();
-    expect(render(<UIRuntimeRenderer />, { container: document.createElement('div') }).container.innerHTML).toBe('');
   });
 });
 
@@ -453,7 +453,10 @@ describe('unreadable game UI', () => {
     });
     expect(read.globalTheme?.fontSize).toBe(16);
     expect(warn).toHaveBeenCalledTimes(2);
-    expect(() => render(<UIPreviewRenderer screen={read.screens[0]} />)).not.toThrow();
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('CSS', { supports: () => true });
+    expect(() => render(<UIPreviewRenderer screen={read.screens[0]} onWidgetClick={() => {}} />)).not.toThrow();
+    vi.unstubAllGlobals();
   });
 
   it('lets a save go ahead without the UI when it cannot be added, and says so', () => {
