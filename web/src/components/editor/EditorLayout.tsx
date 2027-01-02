@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { X } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { CanvasArea } from './CanvasArea';
+import { disposeEditorGameSounds, pauseGameSounds, resumeGameSounds, startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { SceneHierarchy } from './SceneHierarchy';
 import { InspectorPanel } from './InspectorPanel';
 import { lazyPart } from './PartBoundary';
@@ -365,6 +366,21 @@ export function EditorLayout() {
   const setRightPanelTab = useChatStore((s) => s.setRightPanelTab);
   const toggleChatOverlay = useWorkspaceStore((s) => s.toggleChatOverlay);
   const sceneName = useEditorStore((s) => s.sceneName);
+  const engineMode = useEditorStore((s) => s.engineMode);
+  // The editor survives responsive canvas remounts, but not real route exit.
+  // An inherited mode on a new mount is not a fresh Play acknowledgement.
+  const previousAudioMode = useRef(engineMode);
+  useEffect(() => {
+    const previous = previousAudioMode.current;
+    previousAudioMode.current = engineMode;
+    if (previous === engineMode) return;
+    if (engineMode === 'edit') stopGameSounds();
+    else if (engineMode === 'paused') pauseGameSounds();
+    else if (previous === 'edit') startGameSounds();
+    else resumeGameSounds();
+  }, [engineMode]);
+  useEffect(() => () => disposeEditorGameSounds(), []);
+
   const hydrateFromServer = useGenerationStore((s) => s.hydrateFromServer);
   const layout = useResponsiveLayout();
 

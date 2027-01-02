@@ -8,13 +8,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from '../audioManager';
+import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { resetEntityAudioGraph, resetEntityAudioGraphForScene, syncEntitiesUsingAudioAsset } from '../entityAudioGraph';
-import { pauseGameSounds, restartGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
+import { disposeEditorGameSounds, pauseGameSounds, restartGameSounds, resumeGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
 
 interface Sound { clip: string; gain: () => number }
 let sounding: Set<Sound>;
 let contextState: 'running' | 'suspended';
 let audioTime: number;
+let sources: Source[];
 
 class Param {
   value = 1;
@@ -46,7 +48,7 @@ class Context {
   destination = new Node();
   get state() { return contextState; }
   createGain() { return new Node(); }
-  createBufferSource() { return new Source(); }
+  createBufferSource() { const source = new Source(); sources.push(source); return source; }
   decodeAudioData(data: ArrayBuffer) { return Promise.resolve({ clip: new TextDecoder().decode(data) }); }
   suspend() { contextState = 'suspended'; return Promise.resolve(); }
   resume() { contextState = 'running'; return Promise.resolve(); }
@@ -60,6 +62,7 @@ const audio = (assetId: string | null, autoplay: boolean): AudioData => ({
 
 beforeAll(async () => {
   sounding = new Set();
+  sources = [];
   contextState = 'running';
   audioTime = 0;
   vi.stubGlobal('AudioContext', Context);
@@ -72,6 +75,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 beforeEach(() => {
   vi.useFakeTimers();
   audioTime = 0;
+  sources = [];
   useEditorStore.setState({
     sceneGraph: { nodes: { music: node('music'), door: node('door'), quiet: node('quiet') }, rootIds: ['music', 'door', 'quiet'] },
     entityAudio: { music: audio('song', true), door: audio('creak', false), quiet: audio(null, true), deleted: audio('song', true) },
@@ -263,4 +267,86 @@ it('does not autoplay a late clip after Stop or a level switch', async () => {
   await audioManager.loadBuffer('late-previous-level', new TextEncoder().encode('late-previous-level').buffer as ArrayBuffer);
   syncEntitiesUsingAudioAsset('late-previous-level', next);
   expect(audible()).toEqual([]);
+});
+
+it('ignores a delayed completion from a stopped non-loop source after the next Play', () => {
+  const clip = { ...audio('song', true), loopAudio: false };
+  useEditorStore.setState({ entityAudio: { music: clip } });
+  resetEntityAudioGraphForScene({ music: clip });
+  startGameSounds();
+  const ended = sources.at(-1)!.onended!;
+  stopGameSounds();
+  startGameSounds();
+  ended();
+  expect(audioManager.isPlaying('music')).toBe(true);
+  audioManager.play('music');
+  expect(audible()).toEqual(['song']);
+  stopGameSounds();
+  expect(audible()).toEqual([]);
+});
+
+it('ignores a delayed source completion after per-instance Pause and Resume', () => {
+  const clip = { ...audio('song', true), loopAudio: false };
+  useEditorStore.setState({ entityAudio: { music: clip } });
+  resetEntityAudioGraphForScene({ music: clip });
+  startGameSounds();
+  const ended = sources.at(-1)!.onended!;
+  audioManager.pause('music');
+  audioManager.resume('music');
+  ended();
+  expect(audioManager.isPlaying('music')).toBe(true);
+  audioManager.play('music');
+  expect(audible()).toEqual(['song']);
+});
+
+it('does not restore outgoing adaptive tracks after the actual scene-loaded event', () => {
+  audioManager.setAdaptiveMusic('outgoing', [{ name: 'pad', assetId: 'pad' }]);
+  startGameSounds();
+  expect(audible()).toContain('pad');
+  expect(handleTransformEvent('SCENE_LOADED', { name: 'B' }, useEditorStore.setState, useEditorStore.getState)).toBe(true);
+  // The actual Stop acknowledgement can follow this event.
+  stopGameSounds();
+  expect(audioManager.getAdaptiveTracks()).toEqual([]);
+  useEditorStore.setState({ sceneGraph: { nodes: {}, rootIds: [] }, entityAudio: {} });
+  startGameSounds();
+  expect(audible()).toEqual([]);
+  stopGameSounds();
+  startGameSounds();
+  expect(audible()).toEqual([]);
+});
+
+it('revokes pending autoplay at scene-loaded before the Stop acknowledgement', async () => {
+  const outgoing = { music: audio('late-boundary', true) };
+  useEditorStore.setState({ entityAudio: outgoing });
+  resetEntityAudioGraphForScene(outgoing);
+  startGameSounds();
+  expect(handleTransformEvent('SCENE_LOADED', { name: 'Replacement' }, useEditorStore.setState, useEditorStore.getState)).toBe(true);
+  // The same entity/asset id may be in the replacement. Old pending Play
+  // ownership cannot turn its decode into a new audible start before Stop.
+  useEditorStore.setState({ entityAudio: outgoing });
+  await audioManager.loadBuffer('late-boundary', new TextEncoder().encode('late-boundary').buffer as ArrayBuffer);
+  syncEntitiesUsingAudioAsset('late-boundary', outgoing);
+  expect(audible()).toEqual([]);
+});
+
+it('ends sources, authored definitions, held context and pending decode on editor exit', async () => {
+  const outgoing = { music: audio('song', true), door: audio('late-exit', true) };
+  useEditorStore.setState({ entityAudio: outgoing });
+  resetEntityAudioGraphForScene(outgoing);
+  audioManager.setAdaptiveMusic('outgoing', [{ name: 'pad', assetId: 'pad' }]);
+  startGameSounds();
+  pauseGameSounds();
+  expect(audible()).toEqual(['pad', 'song']);
+  disposeEditorGameSounds();
+  expect(audible()).toEqual([]);
+  expect(audioManager.getAdaptiveTracks()).toEqual([]);
+  expect(contextState).toBe('running');
+  await audioManager.loadBuffer('late-exit', new TextEncoder().encode('late-exit').buffer as ArrayBuffer);
+  syncEntitiesUsingAudioAsset('late-exit', outgoing);
+  resumeGameSounds();
+  expect(audible()).toEqual([]);
+  // The decoded buffer remains available to a fresh explicitly opened scene.
+  resetEntityAudioGraphForScene(outgoing);
+  startGameSounds();
+  expect(audible()).toEqual(['late-exit', 'song']);
 });

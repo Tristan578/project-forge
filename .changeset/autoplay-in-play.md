@@ -2,4 +2,10 @@
 "web": patch
 ---
 
-A sound with Autoplay now starts when you press Play. Pause holds every sound, and Stop ends every sound of the game, music from layers and stems included. Before this, Autoplay did nothing in Play, and a sound that a script had started went on after Stop. Each game starts with the sounds as you made them, whatever a script did to their volume or speed. A game that begins again without Stop does not start its sounds again yet.
+In the editor's Play preview, a decoded sound with Autoplay starts when the
+browser permits audio. Pause holds audio managed by the editor, Resume continues
+the same session, and Stop ends its sources and restores the same scene's
+authored volume, pitch and adaptive stems for its next Play. Opening a different
+scene or leaving the editor ends the outgoing audio session without restoring
+its stems. Starting a game again without Stop, persistent audio assets, and
+published/exported game audio remain outside this correction.

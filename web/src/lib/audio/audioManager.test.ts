@@ -475,6 +475,25 @@ describe('audioManager', () => {
       expect(instance!.isPaused).toBe(true);
     });
 
+    it('accounts for only the current source in ducking across pause, resume and natural completion', () => {
+      expect(getInternal().activeDuckTriggers.get('sfx')).toBe(1);
+      const old = getInternal().instances.get('entity1')!.source!.onended!;
+      audioManager.pause('entity1');
+      expect(getInternal().activeDuckTriggers.get('sfx')).toBe(0);
+      audioManager.resume('entity1');
+      expect(getInternal().activeDuckTriggers.get('sfx')).toBe(1);
+      old.call(getInternal().instances.get('entity1')!.source!, new Event('ended'));
+      expect(getInternal().activeDuckTriggers.get('sfx')).toBe(1);
+      expect(audioManager.isPlaying('entity1')).toBe(true);
+      const current = getInternal().instances.get('entity1')!.source!;
+      current.onended!.call(current, new Event('ended'));
+      expect(audioManager.isPlaying('entity1')).toBe(false);
+      expect(getInternal().activeDuckTriggers.get('sfx')).toBe(0);
+      audioManager.play('entity1');
+      audioManager.stop('entity1');
+      expect(getInternal().activeDuckTriggers.get('sfx')).toBe(0);
+    });
+
     it('resume continues from paused offset', () => {
       audioManager.pause('entity1');
       audioManager.resume('entity1');

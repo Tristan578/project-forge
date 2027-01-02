@@ -11,6 +11,7 @@ import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
+import { discardGameSounds } from '@/lib/audio/gameSounds';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
 import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
@@ -330,6 +331,10 @@ export function handleTransformEvent(
     case 'SCENE_LOADED': {
       const payload = castPayload<{ name: string }>(data);
       recoverySceneLoaded();
+      // This is an authoritative replacement, not Stop restoring the same
+      // authored scene. Revoke old audio before any incoming store updates;
+      // useScriptRunner has queued Stop but its mode acknowledgement may lag.
+      discardGameSounds();
       sceneOpened();
       useEditorStore.setState({
         sceneName: payload.name,

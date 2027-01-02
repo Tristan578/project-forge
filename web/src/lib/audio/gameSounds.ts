@@ -6,7 +6,7 @@
 import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager, type AdaptiveMusicSnapshot } from './audioManager';
-import { setLateAudioReadyHandler } from './entityAudioGraph';
+import { resetEntityAudioGraphForScene, setLateAudioReadyHandler } from './entityAudioGraph';
 
 let running = false;
 /** The music that its author set up. What a script sets up goes with the game. */
@@ -72,6 +72,11 @@ export function restartGameSounds(sounds: Sounds = soundsOfOpenScene()): void {
   begin(sounds);
 }
 
+/** Resume only an existing game, never one discarded at a scene/route boundary. */
+export function resumeGameSounds(): void {
+  if (running) audioManager.resumeAll();
+}
+
 export function pauseGameSounds(): void {
   if (running) audioManager.pauseAll();
 }
@@ -83,4 +88,27 @@ export function stopGameSounds(): void {
   setLateAudioReadyHandler(null);
   end(soundsOfOpenScene());
   ownTracks = [];
+}
+
+/**
+ * The author has replaced the scene (or left the editor). In contrast to Stop,
+ * never restore the outgoing scene's authored adaptive definitions. The Stop
+ * acknowledgement can arrive later; no old late decode may start meanwhile.
+ */
+export function discardGameSounds(): void {
+  // Only startGameSounds installs a handler; it is already null before the
+  // first Play and after an ordinary Stop.
+  const wasRunning = running;
+  running = false;
+  pendingAutoplay.clear();
+  ownTracks = [];
+  if (wasRunning) setLateAudioReadyHandler(null);
+  audioManager.stopAll();
+  audioManager.restoreAdaptiveMusic([]);
+}
+
+/** End the editor session, not a responsive canvas remount. Keep decoded asset cache. */
+export function disposeEditorGameSounds(): void {
+  discardGameSounds();
+  resetEntityAudioGraphForScene();
 }

@@ -401,8 +401,16 @@ class AudioManager {
     // Detect when non-looping sounds finish naturally
     if (!source.loop) {
       source.onended = () => {
+        // WebAudio queues ended even when stop() explicitly retired a source.
+        // The same instance may already own its replacement after Stop/Play
+        // or Pause/Resume. A retired callback must not change that ownership.
+        if (this.instances.get(key) !== instance || instance.source !== source) return;
+        instance.source = null;
         instance.isPlaying = false;
         instance.pauseOffset = 0;
+        source.onended = null;
+        source.disconnect();
+        this.checkDuckingOnStop(instance.bus);
       };
     }
 
@@ -417,14 +425,18 @@ class AudioManager {
     this.cancelPendingStop(key);
     const instance = this.instances.get(key);
     if (!instance) return;
+    const wasPlaying = instance.isPlaying;
 
     if (instance.source) {
+      const source = instance.source;
+      instance.source = null;
+      source.onended = null;
       try {
-        instance.source.stop();
+        source.stop();
       } catch {
         // Already stopped
       }
-      instance.source = null;
+      source.disconnect();
     }
 
     instance.isPlaying = false;
@@ -432,7 +444,7 @@ class AudioManager {
     instance.pauseOffset = 0;
     instance.startTime = 0;
 
-    this.checkDuckingOnStop(instance.bus);
+    if (wasPlaying) this.checkDuckingOnStop(instance.bus);
   }
 
   /**
@@ -449,16 +461,20 @@ class AudioManager {
     instance.pauseOffset = elapsed;
 
     if (instance.source) {
+      const source = instance.source;
+      instance.source = null;
+      source.onended = null;
       try {
-        instance.source.stop();
+        source.stop();
       } catch {
         // Already stopped
       }
-      instance.source = null;
+      source.disconnect();
     }
 
     instance.isPlaying = false;
     instance.isPaused = true;
+    this.checkDuckingOnStop(instance.bus);
   }
 
   /**

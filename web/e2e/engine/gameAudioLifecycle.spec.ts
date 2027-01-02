@@ -1,4 +1,5 @@
 import type { useEditorStore } from '@/stores/editorStore';
+import type { useChatStore } from '@/stores/chatStore';
 import { test, expect } from '../fixtures/editor.fixture';
 import { E2E_TIMEOUT_INTERACTION_MS } from '../constants';
 
@@ -116,4 +117,55 @@ test('real autoplay audio survives Pause/Resume and ends on Stop without selecti
   await expect.poll(mode, soon).toBe('edit');
   await expect.poll(async () => (await snapshot()).ended, soon).toBe(2);
   expect((await snapshot()).stops).toBe(2);
+
+  // A real author scene replacement ends the old session before the engine's
+  // asynchronous Stop acknowledgement. No selection or manual Stop here.
+  await play.click();
+  await expect.poll(mode, soon).toBe('play');
+  await expect.poll(async () => (await snapshot()).starts, soon).toBe(3);
+  const priorScene = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount);
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().newScene({ completionMode: 'sandbox' }))).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount), soon).toBeGreaterThan(priorScene);
+  await expect.poll(mode, soon).toBe('edit');
+  await expect.poll(async () => (await snapshot()).ended, soon).toBe(3);
+  expect((await snapshot()).stops).toBe(3);
+
+  // new_scene clears the engine asset registry; import an independent signal
+  // under a new name rather than assume the previous asset remains registered.
+  const nextName = 'replacement-lifecycle-probe.wav';
+  const nextId = await page.evaluate(({ name, wav }) => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    const id = store.spawnEntity('cube', 'New scene autoplay probe', [0, 2, 0]);
+    if (!id) throw new Error('The replacement scene did not spawn an entity');
+    store.importAudio(wav, name);
+    return id;
+  }, { name: nextName, wav: testSignal() });
+  const nextAsset = () => page.evaluate(name => Object.values((window.__EDITOR_STORE as Store).getState().assetRegistry)
+    .find(asset => asset.kind === 'audio' && asset.name === name)?.id ?? null, nextName);
+  await expect.poll(nextAsset, soon).not.toBeNull();
+  const nextAssetId = (await nextAsset())!;
+  await expect.poll(() => page.evaluate(id => Object.hasOwn((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, id), nextId), soon).toBe(true);
+  await page.evaluate(({ id, asset }) => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    store.setAudio(id, { assetId: asset, volume: 0.2, pitch: 1, loopAudio: true,
+      spatial: false, maxDistance: 50, refDistance: 1, rolloffFactor: 1, autoplay: true });
+    store.clearSelection();
+  }, { id: nextId, asset: nextAssetId });
+  await expect.poll(() => page.evaluate(id => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    return store.entityAudio[id]?.autoplay === true && Object.hasOwn(store.sceneGraph.nodes, id);
+  }, nextId), soon).toBe(true);
+  await play.click();
+  await expect.poll(mode, soon).toBe('play');
+  await expect.poll(async () => (await snapshot()).starts, soon).toBe(4);
+
+  // Exercise a genuine Next client-side router transition, not page.goto or a
+  // full reload (which would discard the WebAudio context independently).
+  // Opening the token dialog is a local fixture; no account or payment call.
+  await page.evaluate(() => (window.__CHAT_STORE as typeof useChatStore).getState().setShowTokenDepletedModal(true));
+  await page.getByTestId('upgrade-plan-button').click();
+  await expect(page).toHaveURL(/\/pricing(?:\?|$)/);
+  await expect.poll(async () => (await snapshot()).ended, soon).toBe(4);
+  expect((await snapshot()).starts).toBe(4);
+  expect((await snapshot()).stops).toBe(4);
 });
