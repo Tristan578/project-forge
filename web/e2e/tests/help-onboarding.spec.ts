@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/editor.fixture';
 import AxeBuilder from '@axe-core/playwright';
+import { THEME_DEFINITIONS } from '@spawnforge/ui/tokens';
 import { hasAdequateContrast } from '../../src/lib/ai/accessibilityGenerator';
 import { E2E_TIMEOUT_SHORT_MS, E2E_TIMEOUT_ELEMENT_MS, E2E_TIMEOUT_AUTH_MS } from '../constants';
 
@@ -84,9 +85,20 @@ test.describe('Help & Onboarding @ui @dev', () => {
         () => (window as any).__REACT_HYDRATED === true,
         undefined, { timeout: E2E_TIMEOUT_AUTH_MS },
       );
-      // Same real CSS theme selector used by the theme-effects browser suite.
-      await page.evaluate(() => document.documentElement.setAttribute('data-sf-theme', 'light'));
+      // The attribute alone controls theme effects, not the palette. Use the
+      // actual exported built-in tokens exactly as applyThemeTokens does so
+      // this fixture represents a creator already in the real light theme.
+      await page.evaluate((tokens) => {
+        const root = document.documentElement;
+        root.setAttribute('data-sf-theme', 'light');
+        for (const [key, value] of Object.entries(tokens)) {
+          if (typeof value === 'string') root.style.setProperty(key, value);
+        }
+      }, THEME_DEFINITIONS.light);
       await expect(page.locator('html')).toHaveAttribute('data-sf-theme', 'light');
+      await expect.poll(() => page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--sf-bg-app').trim(),
+      )).toBe(THEME_DEFINITIONS.light['--sf-bg-app']);
       const wizard = page.getByRole('dialog', { name: 'Welcome to SpawnForge' });
       await expect(wizard).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
       const card = wizard.getByTestId('path-card-template');
