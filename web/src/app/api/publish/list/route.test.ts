@@ -9,6 +9,7 @@ vi.mock('@/lib/auth/api-auth');
 vi.mock('@/lib/auth/user-service');
 vi.mock('@/lib/db/client');
 vi.mock('@/lib/db/schema', () => ({
+  gameTags: { gameId: 'gameId', tag: 'tag' },
   publishedGames: {
     id: 'id',
     userId: 'userId',
@@ -78,6 +79,8 @@ describe('GET /api/publish/list', () => {
       from: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       orderBy: vi.fn().mockResolvedValue(pubsData),
+      // The tags are read without an order.
+      then: (resolve: (rows: object[]) => void) => resolve([{ gameId: 'pub-1', tag: 'maze' }, { gameId: 'pub-2', tag: 'other' }]),
     };
     const mockDb = {
       select: vi.fn().mockReturnValue(selectChain),
@@ -91,6 +94,7 @@ describe('GET /api/publish/list', () => {
     expect(res.status).toBe(200);
     expect(body.publications).toHaveLength(1);
     expect(body.publications[0].url).toBe('/play/clerk_1/my-game');
+    expect(body.publications[0].tags).toEqual(['maze']);
     expect(Object.keys(body.publications[0]).sort()).toEqual([
       'createdAt',
       'description',
@@ -98,6 +102,7 @@ describe('GET /api/publish/list', () => {
       'projectId',
       'slug',
       'status',
+      'tags',
       'title',
       'updatedAt',
       'url',
@@ -134,6 +139,8 @@ describe('GET /api/publish/list', () => {
       from: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       orderBy: vi.fn().mockResolvedValue(pubsData),
+      // The tags are read without an order.
+      then: (resolve: (rows: object[]) => void) => resolve([{ gameId: 'pub-1', tag: 'maze' }, { gameId: 'pub-2', tag: 'other' }]),
     };
     const mockDb = {
       select: vi.fn().mockReturnValue(selectChain),

@@ -1254,7 +1254,7 @@ describe('OpenAPI contract — real route responses', () => {
 
   it('GET /api/publish/list 200 returns exactly the documented Publication fields', async () => {
     await authenticateClerk();
-    await stubQueries([makePublishedRow('published')]);
+    await stubQueries([makePublishedRow('published')], [{ gameId: GAME_ID, tag: 'platformer' }]);
 
     const { GET } = await import('@/app/api/publish/list/route');
     const res = await GET();
@@ -1265,7 +1265,7 @@ describe('OpenAPI contract — real route responses', () => {
 
   it('GET /api/publish/list 200 documents a processing publication', async () => {
     await authenticateClerk();
-    await stubQueries([makePublishedRow('processing')]);
+    await stubQueries([makePublishedRow('processing')], [{ gameId: GAME_ID, tag: 'platformer' }]);
 
     const { GET } = await import('@/app/api/publish/list/route');
     const res = await GET();

@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { authenticateClerkSession } from '@/lib/auth/api-auth';
 import { getUserByClerkId } from '@/lib/auth/user-service';
 import { getDb, queryWithResilience } from '@/lib/db/client';
-import { publishedGames } from '@/lib/db/schema';
-import { eq, desc } from 'drizzle-orm';
+import { gameTags, publishedGames } from '@/lib/db/schema';
+import { eq, desc, inArray } from 'drizzle-orm';
 import { rateLimit, rateLimitResponse } from '@/lib/rateLimit';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 
@@ -34,6 +34,10 @@ async function GET_impl() {
     .where(eq(publishedGames.userId, user.id))
     .orderBy(desc(publishedGames.updatedAt)));
 
+  const tags = publications.length === 0 ? [] : await queryWithResilience(() => getDb()
+    .select({ gameId: gameTags.gameId, tag: gameTags.tag })
+    .from(gameTags).where(inArray(gameTags.gameId, publications.map(({ id }) => id))));
+
   return NextResponse.json({
     publications: publications.map(p => ({
       id: p.id,
@@ -41,6 +45,7 @@ async function GET_impl() {
       slug: p.slug,
       title: p.title,
       description: p.description,
+      tags: tags.filter(({ gameId }) => gameId === p.id).map(({ tag }) => tag),
       status: p.status,
       version: p.version,
       // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank stored publish URL is unset; falls back to the canonical /play route

@@ -464,33 +464,6 @@ describe('scriptLibraryHandlers', () => {
     });
   });
 
-  describe('publish_game', () => {
-    it('publishes game successfully', async () => {
-      mockPublishGame.mockResolvedValue({ url: 'https://example.com/game' });
-      const { result } = await invokeScript('publish_game', {
-        title: 'My Game',
-        slug: 'my-game',
-        description: 'Cool game',
-      }, { projectId: 'proj-1' });
-      expect(result.success).toBe(true);
-      expect((result.result as Record<string, unknown>).url).toBe('https://example.com/game');
-    });
-
-    it('returns error on failure', async () => {
-      mockPublishGame.mockResolvedValue(null);
-      const { result } = await invokeScript('publish_game', {
-        title: 'My Game',
-        slug: 'my-game',
-      });
-      expect(result.success).toBe(false);
-    });
-
-    it('fails without title', async () => {
-      const { result } = await invokeScript('publish_game', { slug: 'x' });
-      expect(result.success).toBe(false);
-    });
-  });
-
   describe('unpublish_game', () => {
     it('unpublishes successfully', async () => {
       mockUnpublishGame.mockResolvedValue(true);

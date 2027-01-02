@@ -2,6 +2,7 @@
  * Script library, visual scripting, token, and publishing handlers for MCP commands.
  */
 
+import { requestedLink } from '@/lib/publishing/gameLink';
 import { z } from 'zod';
 import type { ToolHandler } from './types';
 import { ownEntry, zEntityId, parseArgs } from './types';
@@ -222,16 +223,47 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
       title: z.string().min(1),
       slug: z.string().min(1),
       description: z.string().optional(),
+      // What the person agreed to (`applyPin`), and not arguments of the tool.
+      projectId: z.string().optional(),
+      sceneId: z.string().optional(),
     }), args);
     if (p.error) return p.error;
+    const slug = requestedLink(p.data.slug);
+    if (slug === null) {
+      return { success: false, error: 'Nothing was published. A link has 3 to 50 lowercase letters, numbers and hyphens, with a letter or number at both ends, and some words are reserved.' };
+    }
+    // Now, because another project can be opened while this waits.
+    const projectId = p.data.projectId ?? ctx.store.projectId;
+    if (projectId === null) {
+      return { success: false, error: 'Nothing was published. This game is not a project in the cloud yet. Create a project on the dashboard, and open the game there.' };
+    }
+    // The same as the Publish button: it saves first.
+    const { publishProject } = await import('@/lib/publishing/publishProject');
+    const { missingFromGame, MISSING_IN_ANY_GAME } = await import('@/lib/publishing/gameContents');
     const { usePublishStore } = await import('@/stores/publishStore');
-    const result = await usePublishStore.getState().publishGame(
-      ctx.store.projectId ?? '', p.data.title, p.data.slug, p.data.description
-    );
-    const start = ctx.store.scenes.length > 1 ? ctx.store.scenes.find(({ isStartScene }) => isStartScene) : undefined;
-    return result
-      ? { success: true, result: { message: `Published: ${result.url}${start ? `. The game is the start scene, ${JSON.stringify(start.name.slice(0, 80))}, as last saved.` : ''}`, url: result.url } }
-      : { success: false, error: usePublishStore.getState().publishError ?? 'Publish failed' };
+    // The description and tags of a game that has them stay, unless the call has new ones.
+    if (!await usePublishStore.getState().fetchPublications()) {
+      return { success: false, error: 'Nothing was published. The list of published games could not be loaded, so it is not known whether this one is among them. Check that you are signed in, and try again.' };
+    }
+    const before = usePublishStore.getState().publications.find((game) => game.projectId === projectId && game.slug === slug);
+    const missing = await missingFromGame(p.data.sceneId);
+    const outcome = await publishProject({
+      projectId,
+      sceneId: p.data.sceneId,
+      title: p.data.title,
+      slug,
+      description: p.data.description ?? before?.description ?? undefined,
+      ...(before?.tags ? { tags: before.tags } : {}),
+    });
+    if (outcome.status === 'stopped') return { success: false, error: outcome.message };
+    const { url, sceneName, note } = outcome;
+    const message = [
+      `The project was saved and published: ${url}.`,
+      sceneName === null ? '' : `The game is the start scene, ${JSON.stringify(sceneName.slice(0, 80))}.`,
+      note ?? '',
+      ...(missing === null ? [MISSING_IN_ANY_GAME] : missing.length === 0 ? [] : ['Tell the person what the published game lacks:', ...missing.map(({ text }) => text)]),
+    ].filter(Boolean).join(' ');
+    return { success: true, result: { message, url } };
   },
 
   unpublish_game: async (args, _ctx) => {

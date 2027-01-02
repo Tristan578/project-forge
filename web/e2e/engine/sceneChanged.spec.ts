@@ -94,18 +94,31 @@ test('an idle scene sends no graph, and a saved scene stays saved @engine-smoke'
 
 test('a scene that is opened counts as saved, also when it is opened twice @engine-smoke', async ({ page, editor }) => {
   await editor.load();
-  const scene = await page.evaluate((timeout) => new Promise<string>((resolve, reject) => {
+  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', 'Crate'); });
+  const crate = () => page.evaluate(() =>
+    Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).find((node) => node.name === 'Crate')?.entityId);
+  await expect.poll(crate).toBeTruthy();
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().selectEntity(id!, 'replace'), await crate());
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().primaryMaterial !== null)).toBe(true);
+  // "Make it shiny and publish it": the edits and the export are asked for in the same moment.
+  const scene = await page.evaluate(([id, timeout]) => new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('The scene export timed out')), timeout);
     window.addEventListener('forge:scene-exported', (event) => {
       clearTimeout(timer);
       resolve((event as CustomEvent<{ json: string }>).detail.json);
     }, { once: true });
     const store = (window.__EDITOR_STORE as Store).getState();
-    store.spawnEntity('cube', 'Crate');
+    store.updateMaterial(id, { ...store.primaryMaterial!, metallic: 0.25 });
+    store.updateTransform(id, 'position', [7, 0, 0]);
+    store.renameEntity(id, 'Box');
+    // The component gets to the coin a frame after the coin is there. The export waits for it.
+    store.addGameComponent(store.spawnEntity('sphere', 'Coin')!, { type: 'collectible', collectible: { value: 7, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 } });
     store.saveScene();
-  }), E2E_TIMEOUT_ELEMENT_MS);
-  // The export of a frame holds the edits of that frame.
-  expect(scene).toContain('Crate');
+  }), [(await crate())!, E2E_TIMEOUT_ELEMENT_MS] as const);
+  // The export of a frame holds the edits of that frame, on which publishing relies (#10653).
+  const { entities } = JSON.parse(scene) as { entities: Array<{ name: string }> };
+  expect(entities.find(({ name }) => name === 'Box')).toMatchObject({ transform: { position: [7, 0, 0] }, materialData: { metallic: 0.25 } });
+  expect(entities.find(({ name }) => name === 'Coin')).toMatchObject({ gameComponents: { components: [{ type: 'collectible', value: 7 }] } });
 
   for (let time = 0; time < 2; time += 1) {
     await countGraphs(page);
@@ -121,6 +134,6 @@ test('a scene that is opened counts as saved, also when it is opened twice @engi
   await page.getByRole('button', { name: 'New scene' }).click();
   // The new scene is there without a question.
   await expect.poll(() => page.evaluate(() =>
-    Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).some((node) => node.name === 'Crate'))).toBe(false);
+    Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).some((node) => node.name === 'Box'))).toBe(false);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });

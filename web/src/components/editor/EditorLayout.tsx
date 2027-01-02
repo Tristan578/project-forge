@@ -9,6 +9,9 @@ import { SceneHierarchy } from './SceneHierarchy';
 import { InspectorPanel } from './InspectorPanel';
 import { lazyPart } from './PartBoundary';
 import { PlayControls } from './PlayControls';
+import { ProjectName } from './ProjectName';
+import { PublishButton } from './PublishButton';
+import { SaveConflictHost } from './SaveConflictHost';
 import { SceneToolbar } from './SceneToolbar';
 import { LayoutMenu } from './LayoutMenu';
 import { PanelsMenu } from './PanelsMenu';
@@ -364,7 +367,9 @@ export function EditorLayout() {
   const rightPanelTab = useChatStore((s) => s.rightPanelTab);
   const setRightPanelTab = useChatStore((s) => s.setRightPanelTab);
   const toggleChatOverlay = useWorkspaceStore((s) => s.toggleChatOverlay);
-  const sceneName = useEditorStore((s) => s.sceneName);
+  // A new scene does not make it another project.
+  const sceneName = useEditorStore((s) => s.projectName ?? s.sceneName);
+  const hasProjectName = useEditorStore((s) => s.projectId != null && s.projectName != null);
   const hydrateFromServer = useGenerationStore((s) => s.hydrateFromServer);
   const layout = useResponsiveLayout();
 
@@ -690,6 +695,7 @@ export function EditorLayout() {
             )}
           </div>
           <PlayControls />
+          <PublishButton />
           <HelpMenu onOpenShortcuts={() => setShortcutsOpen(true)} onOpenFeedback={() => setFeedbackOpen(true)} />
         </div>
 
@@ -718,6 +724,7 @@ export function EditorLayout() {
         </DrawerPanel>
 
         <AutoSaveRecovery />
+        <SaveConflictHost />
         <ProjectSetChoiceDialog />
         <ChatOverlay />
         <SceneTransitionOverlay />
@@ -752,7 +759,7 @@ export function EditorLayout() {
         <div className="flex items-center gap-3">
           <span className="text-xs font-semibold text-zinc-400">SpawnForge</span>
           <div className="h-3 w-px bg-zinc-700" />
-          <SceneNameDisplay sceneName={sceneName} />
+          {hasProjectName ? <ProjectName /> : <SceneNameDisplay sceneName={sceneName} />}
           <SceneToolbar />
           {/* PF-1215: the only visible entry into the game-creation pipeline. */}
           <Button size="sm" data-testid="quick-start-trigger" onClick={openQuickStart}>
@@ -761,6 +768,7 @@ export function EditorLayout() {
         </div>
         <div className="flex items-center gap-2">
           <PlayControls />
+          <PublishButton />
           <GenerationStatus />
         </div>
         <div className="flex items-center gap-3">

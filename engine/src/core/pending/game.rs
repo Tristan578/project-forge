@@ -121,6 +121,12 @@ impl PendingCommands {
         self.input_binding_removals.push(removal);
     }
 
+    /// Whether an edit that was sent before is still waiting for its object. Asked at the
+    /// end of a frame, when everything else has been drained.
+    pub fn has_carried_edits(&self) -> bool {
+        !self.game_component_adds.is_empty()
+    }
+
     pub fn queue_game_component_add(&mut self, request: GameComponentAddRequest) {
         self.game_component_adds.push(request);
     }
@@ -262,8 +268,10 @@ mod game_component_add_deferral {
         for frame in 1..=GAME_COMPONENT_ADD_DEFER_FRAMES {
             let dropped = pending.defer_game_component_adds(carried);
             assert!(dropped.is_empty(), "frame {frame}: still within the budget");
+            assert!(pending.has_carried_edits(), "frame {frame}: a save waits");
             carried = pending.game_component_adds.drain(..).collect();
             assert_eq!(carried.len(), 1);
+            assert!(!pending.has_carried_edits());
             assert_eq!(carried[0].deferred_frames, frame);
         }
         // The budget is spent: the next unmatched frame reports it instead.
@@ -272,6 +280,7 @@ mod game_component_add_deferral {
         assert_eq!(dropped[0].entity_id, "ghost");
         assert_eq!(dropped[0].deferred_frames, GAME_COMPONENT_ADD_DEFER_FRAMES);
         assert!(pending.game_component_adds.is_empty(), "a dropped add is not requeued");
+        assert!(!pending.has_carried_edits(), "a save must not wait for ever");
     }
 
     #[test]

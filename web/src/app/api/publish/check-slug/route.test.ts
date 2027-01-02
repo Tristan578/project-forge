@@ -10,7 +10,7 @@ vi.mock('@/lib/auth/api-auth');
 vi.mock('@/lib/auth/user-service');
 vi.mock('@/lib/db/client');
 vi.mock('@/lib/db/schema', () => ({
-  publishedGames: { id: 'id', userId: 'userId', slug: 'slug' },
+  publishedGames: { userId: 'userId', slug: 'slug', projectId: 'projectId', status: 'status' },
 }));
 
 describe('GET /api/publish/check-slug', () => {
@@ -60,43 +60,19 @@ describe('GET /api/publish/check-slug', () => {
     expect(body.available).toBe(false);
   });
 
-  it('should return available true when slug not taken', async () => {
-    const selectChain = {
-      from: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockResolvedValue([]),
-    };
-    const mockDb = {
-      select: vi.fn().mockReturnValue(selectChain),
-    };
-    vi.mocked(getDb).mockReturnValue(mockDb as never);
-
+  it.each([
+    ['new-game', 'p1', { available: true }],
+    ['mine', 'p1', { available: true, isThisGame: true }],
+    ['mine', 'p2', { available: false, suggestion: 'mine-3' }],
+    // Reserved, or not a link at all.
+    ['play', 'p1', { available: false, suggestion: 'play-game' }],
+    ['No Link', 'p1', { available: false, suggestion: 'no-link' }],
+  ])('answers for %s in %s', async (slug, projectId, expected) => {
+    const where = vi.fn().mockResolvedValue([{ slug: 'mine', projectId: 'p1' }, { slug: 'mine-2', projectId: 'p3' }]);
+    vi.mocked(getDb).mockReturnValue({ select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where }) }) } as never);
     const { GET } = await import('./route');
-    const req = new NextRequest('http://localhost:3000/api/publish/check-slug?slug=new-game');
-    const res = await GET(req);
-    const body = await res.json();
-
+    const res = await GET(new NextRequest(`http://localhost:3000/api/publish/check-slug?slug=${encodeURIComponent(slug)}&projectId=${projectId}`));
     expect(res.status).toBe(200);
-    expect(body.available).toBe(true);
-  });
-
-  it('should return available false when slug already exists', async () => {
-    const selectChain = {
-      from: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockResolvedValue([{ id: 'existing' }]),
-    };
-    const mockDb = {
-      select: vi.fn().mockReturnValue(selectChain),
-    };
-    vi.mocked(getDb).mockReturnValue(mockDb as never);
-
-    const { GET } = await import('./route');
-    const req = new NextRequest('http://localhost:3000/api/publish/check-slug?slug=taken-slug');
-    const res = await GET(req);
-    const body = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(body.available).toBe(false);
+    expect(await res.json()).toEqual({ address: `/play/clerk_1/${slug}`, ...expected });
   });
 });
