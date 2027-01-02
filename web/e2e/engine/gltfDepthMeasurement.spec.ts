@@ -61,7 +61,10 @@ for (const [ownerLevels, nodeLevels, skin] of [[1, 1, false], [16, 16, true], [1
     const parents = await page.evaluate(count => {
       const { spawnEntity } = (window.__EDITOR_STORE as Store).getState();
       return Array.from({ length: count }, (_, i) => {
-        const id = spawnEntity('empty', `Depth owner ${i}`, [0, 0, 0]);
+        // Empty is not a spawnable engine type. Real point lights provide
+        // identity-transform ECS owners without visible meshes occluding the
+        // unlit glTF witness. Keep the full requested depth.
+        const id = spawnEntity('point_light', `Depth owner ${i}`, [0, 0, 0]);
         if (!id) throw new Error('Owner spawn refused');
         return id;
       });
