@@ -78,7 +78,14 @@ test('camera preset preserves the existing target in the real engine export @eng
   if (!previous) throw new Error('Saved camera fixture missing');
   delete previous.gameCameraData;
   delete previous.activeGameCamera;
-  await replace(JSON.stringify(nonCamera));
+  // Issue the engine's supported raw import alias directly while the outgoing
+  // camera is selected, rather than clearing selection with another New first.
+  const beforeAlias = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount);
+  expect(await page.evaluate(file => window.__FORGE_DISPATCH?.('import_scene_json', { json: file }), JSON.stringify(nonCamera))).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().sceneLoadCount),
+    { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBeGreaterThan(beforeAlias);
+  await expect.poll(() => page.evaluate(id => Object.hasOwn((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, id), camera),
+    { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
   await expect(apply).toBeDisabled();
   await select(null);
   await expect(apply).toBeEnabled();

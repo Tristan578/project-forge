@@ -149,6 +149,38 @@ describe('Smart Camera selection across a scene boundary', () => {
     expect(dispatch).not.toHaveBeenCalledWith('set_game_camera', expect.anything());
   });
 
+  it.each(['raw', 'batch'] as const)('keeps same-ID alias replacement blocked until fresh authority (%s)', kind => {
+    setCommandBatchDispatcher(() => ({ success: true, results: [{ success: true }] }));
+    render(<SmartCameraPanel />);
+    act(() => {
+      if (kind === 'raw') getCommandDispatcher()!('import_scene_json', { json: '{}' });
+      else getCommandBatchDispatcher()!([{ command: 'import_scene_json', payload: { json: '{}' } }]);
+      cameraReport('outgoing');
+    });
+    applyPreset('Platformer 3D');
+    expect(dispatch).not.toHaveBeenCalledWith('set_game_camera', expect.anything());
+    act(() => { loaded(); cameraReport('outgoing'); });
+    expect(screen.getByRole('button', { name: /apply camera preset/i })).toBeDisabled();
+    act(() => { store().describeObject('cam'); useEditorStore.setState({ primaryId: 'cam', primaryTransform: transform }); cameraReport('incoming'); });
+    fireEvent.click(screen.getByRole('button', { name: /apply camera preset/i }));
+    expect(dispatch).toHaveBeenCalledWith('set_game_camera', expect.objectContaining({ targetEntity: 'incoming' }));
+  });
+
+  it.each([['raw', false], ['raw', true], ['batch', false], ['batch', true]] as const)('handles alias %s refusal or uncertain answer (threw=%s)', (kind, threw) => {
+    const failure = { success: false, error: 'refused', ...(threw ? { threw: true as const } : {}) };
+    setCommandBatchDispatcher(() => ({ ...failure, results: [failure] }));
+    render(<SmartCameraPanel />);
+    act(() => {
+      if (kind === 'raw') {
+        dispatch.mockReturnValueOnce(failure);
+        getCommandDispatcher()!('import_scene_json', { json: '{}' });
+      } else getCommandBatchDispatcher()!([{ command: 'import_scene_json', payload: { json: '{}' } }]);
+    });
+    applyPreset('Platformer 3D');
+    if (threw) expect(dispatch).not.toHaveBeenCalledWith('set_game_camera', expect.anything());
+    else expect(dispatch).toHaveBeenCalledWith('set_game_camera', expect.objectContaining({ targetEntity: 'outgoing' }));
+  });
+
   it('blocks after project ownership changes', () => {
     render(<SmartCameraPanel />);
     act(() => store().setProjectId('another-project'));
