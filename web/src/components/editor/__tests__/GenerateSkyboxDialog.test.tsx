@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { GenerateSkyboxDialog } from '../GenerateSkyboxDialog';
 import { useUserStore } from '@/stores/userStore';
+import { useGenerationStore } from '@/stores/generationStore';
 
 vi.mock('@/stores/userStore', () => ({
   useUserStore: vi.fn(() => ({})),
@@ -15,6 +16,7 @@ vi.mock('@/stores/userStore', () => ({
 vi.mock('lucide-react', () => ({
   X: (props: Record<string, unknown>) => <span data-testid="x-icon" {...props} />,
   Sparkles: (props: Record<string, unknown>) => <span data-testid="sparkles-icon" {...props} />,
+  Loader2: () => null,
 }));
 
 // Capability gate (#9117): report "available" so these tests exercise the
@@ -122,5 +124,27 @@ describe('GenerateSkyboxDialog', () => {
     fireEvent.change(textarea, { target: { value: 'Dramatic stormy sky' } });
     const generateBtn = screen.getByText('Generate');
     expect((generateBtn as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('follows the job, so that the paid skybox reaches the scene', async () => {
+    useGenerationStore.setState({ jobs: {} });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      Response.json(url === '/api/generate/skybox'
+        ? { jobId: 'meshy-1', provider: 'meshy', status: 'pending', usageId: 'use-1' }
+        : { job: { id: 'db-1' } }));
+
+    render(<GenerateSkyboxDialog isOpen={true} onClose={mockOnClose} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Two moons over a wide sea' } });
+    fireEvent.click(screen.getByText('Generate'));
+    await vi.waitFor(() => expect(mockOnClose).toHaveBeenCalled());
+
+    expect(Object.values(useGenerationStore.getState().jobs)).toEqual([expect.objectContaining({
+      jobId: 'meshy-1',
+      type: 'skybox',
+      status: 'pending',
+      usageId: 'use-1',
+      autoPlace: true,
+    })]);
+    fetchSpy.mockRestore();
   });
 });

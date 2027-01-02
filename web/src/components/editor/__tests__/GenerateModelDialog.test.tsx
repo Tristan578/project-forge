@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { GenerateModelDialog } from '../GenerateModelDialog';
 import { useUserStore } from '@/stores/userStore';
+import { useGenerationStore } from '@/stores/generationStore';
 
 vi.mock('@/stores/userStore', () => ({
   useUserStore: vi.fn(() => ({})),
@@ -162,5 +163,27 @@ describe('GenerateModelDialog', () => {
   it('shows prompt character count', () => {
     render(<GenerateModelDialog isOpen={true} onClose={mockOnClose} />);
     expect(screen.getByText('0/500')).toBeInTheDocument();
+  });
+
+  it('follows the job, so that the paid model reaches the scene', async () => {
+    useGenerationStore.setState({ jobs: {} });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      Response.json(url === '/api/generate/model'
+        ? { jobId: 'meshy-1', provider: 'meshy', status: 'pending', usageId: 'use-1' }
+        : { job: { id: 'db-1' } }));
+
+    render(<GenerateModelDialog isOpen={true} onClose={mockOnClose} />);
+    fireEvent.change(screen.getByPlaceholderText(/medieval wooden treasure chest/), { target: { value: 'Two moons over a wide sea' } });
+    fireEvent.click(screen.getByText('Generate'));
+    await vi.waitFor(() => expect(mockOnClose).toHaveBeenCalled());
+
+    expect(Object.values(useGenerationStore.getState().jobs)).toEqual([expect.objectContaining({
+      jobId: 'meshy-1',
+      type: 'model',
+      status: 'pending',
+      usageId: 'use-1',
+      autoPlace: true,
+    })]);
+    fetchSpy.mockRestore();
   });
 });
