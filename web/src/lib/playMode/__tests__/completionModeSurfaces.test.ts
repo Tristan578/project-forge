@@ -183,10 +183,11 @@ describe('a manual correction survives a later targeted AI edit', () => {
     const edit = await executeToolCall('rename_entity', { entityId: 'ball', name: 'Beach ball' }, useEditorStore.getState());
     expect(edit.success).toBe(true);
     expect(dispatch).toHaveBeenCalledWith('rename_entity', { entityId: 'ball', name: 'Beach ball' });
-    handleTransformEvent('SCENE_NODE_UPDATED', { entityId: 'ball', name: 'Beach ball' }, useEditorStore.setState, useEditorStore.getState);
     const graph = useEditorStore.getState().sceneGraph;
     // The engine's rebuild payload never carries a mode.
-    handleTransformEvent('SCENE_GRAPH_UPDATE', { nodes: graph.nodes, rootIds: graph.rootIds }, useEditorStore.setState, useEditorStore.getState);
+    handleTransformEvent('SCENE_GRAPH_UPDATE', {
+      nodes: { ...graph.nodes, ball: { ...graph.nodes.ball, name: 'Beach ball' } }, rootIds: graph.rootIds,
+    }, useEditorStore.setState, useEditorStore.getState);
 
     expect(useEditorStore.getState().sceneGraph.nodes.ball.name).toBe('Beach ball');
     expect(useEditorStore.getState().sceneGraph.completionMode).toBe('narrative');

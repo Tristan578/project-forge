@@ -47,13 +47,11 @@ export interface SceneLightSlice {
 
   /**
    * Update light counts when a single node is added.
-   * Called when SCENE_NODE_ADDED fires.
    */
   onLightNodeAdded: (node: SceneNode) => void;
 
   /**
-   * Update light counts when a single node is removed.
-   * Called when SCENE_NODE_REMOVED fires with the node's component list.
+   * Update light counts when a single node with these components is removed.
    */
   onLightNodeRemoved: (components: string[]) => void;
 

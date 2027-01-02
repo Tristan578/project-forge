@@ -374,15 +374,4 @@ describe('handleMaterialEvent', () => {
 
     consoleSpy.mockRestore();
   });
-
-  it('SKYBOX_UPDATED: returns true (no-op)', () => {
-    const result = handleMaterialEvent(
-      'SKYBOX_UPDATED',
-      {},
-      mockSetGet.set,
-      mockSetGet.get
-    );
-
-    expect(result).toBe(true);
-  });
 });

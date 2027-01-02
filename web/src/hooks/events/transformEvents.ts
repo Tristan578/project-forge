@@ -23,7 +23,6 @@ import {
   forgetEntities, isGraphOfOpenScene, rememberEntitiesBeforePlay, sceneOpened, takeRemovedEntityIds,
 } from '@/lib/scenes/deletedEntities';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
-import type { SceneNode } from '@/stores/slices/types';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
@@ -65,7 +64,6 @@ export function handleTransformEvent(
   // Runtime transforms are part of the measured game, not authoring changes.
   if (useEditorStore.getState().engineMode === 'edit' && [
         'HISTORY_CHANGED', 'SELECTION_CHANGED', 'TRANSFORM_CHANGED',
-        'SCENE_NODE_ADDED', 'SCENE_NODE_REMOVED', 'SCENE_NODE_UPDATED',
       ].includes(type)) {
     notifyCaptureWorkloadChange();
   }
@@ -112,44 +110,6 @@ export function handleTransformEvent(
       scheduleAutoSave();
       // Invalidate scene context cache so the next AI call rebuilds it
       invalidateSceneCache();
-      return true;
-    }
-
-    case 'SCENE_NODE_ADDED': {
-      const node = castPayload<SceneNode>(data);
-      useEditorStore.getState().addNode(node);
-      useEditorStore.getState().onLightNodeAdded(node);
-      useEditorStore.setState({ sceneModified: true });
-      scheduleAutoSave();
-      invalidateSceneCache(); // PF-319: AI must see new entities
-      return true;
-    }
-
-    case 'SCENE_NODE_REMOVED': {
-      const payload = castPayload<{ entityId: string }>(data);
-      const removedNode = useEditorStore.getState().sceneGraph.nodes[payload.entityId];
-      useEditorStore.getState().removeNode(payload.entityId);
-      if (removedNode) {
-        useEditorStore.getState().onLightNodeRemoved(removedNode.components);
-      }
-      // The engine never sends this event (#10576). It reports a deleted entity by
-      // leaving it out of the next SCENE_GRAPH_UPDATE, which is where its data and
-      // its sound are really released (#10574).
-      useEditorStore.getState().setEntityAudio(payload.entityId, null);
-      releaseEntityAudio(payload.entityId);
-      useEditorStore.setState({ sceneModified: true });
-      scheduleAutoSave();
-      invalidateSceneCache(); // PF-319: AI must not see deleted entities
-      return true;
-    }
-
-    case 'SCENE_NODE_UPDATED': {
-      const payload = castPayload<{ entityId: string } & Partial<SceneNode>>(data);
-      const { entityId, ...changes } = payload;
-      useEditorStore.getState().updateNode(entityId, changes);
-      useEditorStore.setState({ sceneModified: true });
-      scheduleAutoSave();
-      invalidateSceneCache(); // PF-319: AI must see renamed/modified entities
       return true;
     }
 

@@ -154,11 +154,6 @@ export function handleMaterialEvent(
       return true;
     }
 
-    case 'SKYBOX_UPDATED': {
-      // Placeholder for skybox events (handled via environment_updated)
-      return true;
-    }
-
     case 'CUSTOM_WGSL_SOURCE_CHANGED': {
       const payload = castPayload<import('@/stores/slices/types').CustomWgslSource>(data);
       useEditorStore.getState().setCustomWgslSource(payload);
