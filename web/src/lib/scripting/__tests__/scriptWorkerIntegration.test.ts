@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { SCRIPT_TEMPLATES } from '../scriptTemplates';
 
 // Collected messages from the worker's postMessage calls
 let postedMessages: Array<Record<string, unknown>> = [];
@@ -198,6 +199,40 @@ describe('scriptWorker integration', () => {
       const errors = getMessages('error');
       expect(errors.length).toBeGreaterThanOrEqual(1);
       expect((errors[0].message as string)).toContain('tick crash');
+    });
+  });
+
+  describe('day/night template', () => {
+    const source = SCRIPT_TEMPLATES.find((template) => template.id === 'day_night_cycle')!.source;
+    const start = (entityInfos: Record<string, unknown>) => sendToWorker({
+      type: 'init', scripts: [{ entityId: 'sky', source, enabled: true }], entities: {}, entityInfos,
+    });
+
+    it('moves the light over the scene by day and turns it off at night', () => {
+      start({
+        flower: { name: 'Sunflower', type: 'EntityType::Cylinder' },
+        light: { name: 'Sun', type: 'EntityType::DirectionalLight' },
+      });
+      /** What the light gets when the day is this many seconds further. */
+      const after = (dt: number) => {
+        clearMessages();
+        sendToWorker({ type: 'tick', dt, elapsed: 0, entities: {} });
+        const sent = getMessages('commands').flatMap((message) => message.commands as Array<Record<string, unknown>>);
+        // A light has no material, so a colour does nothing to it.
+        expect(sent.map((command) => command.cmd)).toEqual(['update_transform', 'set_visibility']);
+        expect(sent.every((command) => command.entityId === 'light')).toBe(true);
+        return { angle: (sent[0].rotation as number[])[0], on: sent[1].visible };
+      };
+      const noon = after(15);
+      expect(noon.angle).toBeCloseTo(-Math.PI / 2); // Straight down, in radians.
+      expect(noon.on).toBe(true);
+      expect(after(10).angle).toBeLessThan(noon.angle);
+      expect(after(10).on).toBe(false);
+    });
+
+    it('says so when there is no light with the name', () => {
+      start({ flower: { name: 'Sunflower', type: 'EntityType::Cylinder' } });
+      expect(getMessages('log').map((log) => log.level)).toEqual(['warn']);
     });
   });
 

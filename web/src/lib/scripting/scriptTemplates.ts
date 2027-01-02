@@ -293,33 +293,25 @@ function onUpdate(dt) {
   {
     id: 'day_night_cycle',
     name: 'Day/Night Cycle',
-    description: 'Cycles ambient lighting and sky color over time',
-    source: `// Day/Night Cycle - animates lighting over time
+    description: 'Moves the light named "Sun" over the scene, and turns it off at night',
+    source: `// Day/Night Cycle - moves the directional light "Sun" over the scene
 const CYCLE_DURATION = 60; // seconds for full day
 let timeOfDay = 0.25; // Start at sunrise
 
 function onStart() {
   forge.ui.showText("time", "Dawn", 90, 2, { fontSize: 14, color: "#ffcc66" });
+  if (!forge.scene.findByNameExact("Sun")[0]) forge.warn('Name your directional light "Sun", so that it moves.');
 }
 
 function onUpdate(dt) {
   timeOfDay = (timeOfDay + dt / CYCLE_DURATION) % 1.0;
 
-  // Calculate sun intensity based on time of day
   // 0=midnight, 0.25=sunrise, 0.5=noon, 0.75=sunset
-  const sunAngle = timeOfDay * Math.PI * 2;
-  const intensity = Math.max(0, Math.sin(sunAngle));
-
-  // Sun color: warm at sunrise/sunset, white at noon
-  const warmth = 1.0 - Math.abs(timeOfDay - 0.5) * 2;
-  const r = Math.min(1, 0.5 + intensity * 0.5);
-  const g = Math.min(1, 0.3 + intensity * 0.6 * warmth);
-  const b = Math.min(1, 0.2 + intensity * 0.7 * warmth);
-
-  // Apply to the directional light (sun)
-  const lights = forge.scene.findByName("Sun");
-  if (lights.length > 0) {
-    forge.setColor(lights[0], r, g, b);
+  // The lower the sun, the flatter its light falls on the ground. At night it is off.
+  const sun = forge.scene.findByNameExact("Sun")[0]; // Not a "Sunflower"
+  if (sun) {
+    forge.setRotation(sun, (0.25 - timeOfDay) * Math.PI * 2, 0, 0); // radians
+    forge.setVisibility(sun, timeOfDay > 0.25 && timeOfDay < 0.75);
   }
 
   // Time label
