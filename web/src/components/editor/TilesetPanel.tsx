@@ -13,7 +13,7 @@ interface TileSelection {
 }
 
 export function TilesetPanel() {
-  const tilesets = useEditorStore((s) => s.tilesets ?? {});
+  const tilesets = useEditorStore((s) => s.tilesets);
   const activeTilesetId = useEditorStore((s) => s.activeTilesetId);
   const setActiveTileset = useEditorStore((s) => s.setActiveTileset);
   const setTileset = useEditorStore((s) => s.setTileset);

@@ -7,6 +7,7 @@ import nextTs from "eslint-config-next/typescript";
 // rules below predate that split; new ones belong in a file.
 import noRawResponseInCatch from "./eslint-rules/no-raw-response-in-catch.mjs";
 import { RULE_OPTIONS } from "./eslint-rules/no-raw-response-in-catch.options.mjs";
+import noFreshStoreSelector from "./eslint-rules/no-fresh-store-selector.mjs";
 import noWaitForFunctionOptionsAsArg from "./eslint-rules/no-wait-for-function-options-as-arg.mjs";
 
 // Local plugin: detect hardcoded Tailwind color classes that should use design tokens.
@@ -238,6 +239,7 @@ const localPlugin = {
     'no-empty-test-assertion': noEmptyTestAssertion,
     'no-bare-dialogue-tree-index': noBareDialogueTreeIndex,
     'no-raw-response-in-catch': noRawResponseInCatch,
+    'no-fresh-store-selector': noFreshStoreSelector,
     'no-wait-for-function-options-as-arg': noWaitForFunctionOptionsAsArg,
   },
 };
@@ -414,6 +416,14 @@ const eslintConfig = defineConfig([
     plugins: { spawnforge: localPlugin },
     rules: {
       'spawnforge/no-bare-dialogue-tree-index': 'error',
+    },
+  },
+  {
+    // A panel whose store selector builds a new list cannot be opened (#10778).
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    plugins: { spawnforge: localPlugin },
+    rules: {
+      'spawnforge/no-fresh-store-selector': 'error',
     },
   },
   {
