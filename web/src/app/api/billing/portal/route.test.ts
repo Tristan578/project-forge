@@ -118,7 +118,7 @@ describe('POST /api/billing/portal', () => {
     const { POST } = await import('./route');
     await POST(makeReq());
 
-    expect(capturedStripeOpts.value?.apiVersion).toBe('2026-10-28.endive');
+    expect(capturedStripeOpts.value?.apiVersion).toBe('2026-11-18.endive');
   });
 
   it('pins the portal configuration id from STRIPE_PORTAL_CONFIGURATION_ID', async () => {
