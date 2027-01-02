@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useScrollLock } from '@spawnforge/ui';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { MessageSquare, LayoutGrid, Plus, Compass, Lock, X } from 'lucide-react';
 import { useOnboardingStore, type OnboardingPath } from '@/stores/onboardingStore';
@@ -110,6 +111,7 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
     if (!templateLoading) onComplete();
   }, [onComplete, templateLoading]);
   const dialogRef = useDialogA11y(handleEscape, { initialFocus: 'dialog' });
+  useScrollLock(true);
 
   const handleSelectPath = useCallback(
     (path: OnboardingPath) => {

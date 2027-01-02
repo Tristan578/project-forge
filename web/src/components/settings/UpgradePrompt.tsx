@@ -1,5 +1,6 @@
 'use client';
 
+import { useScrollLock } from '@spawnforge/ui';
 import { X, Zap } from 'lucide-react';
 
 interface UpgradePromptProps {
@@ -9,6 +10,7 @@ interface UpgradePromptProps {
 }
 
 export function UpgradePrompt({ feature, requiredTier, onClose }: UpgradePromptProps) {
+  useScrollLock(true);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
       <div className="w-full max-w-md rounded-lg border border-zinc-700 bg-zinc-900 p-6 shadow-xl">

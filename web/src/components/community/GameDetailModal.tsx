@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Play, Heart, GitFork, ExternalLink, Share2, Check } from 'lucide-react';
+import { useScrollLock } from '@spawnforge/ui';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { StarRating } from './StarRating';
 import { CommentSection } from './CommentSection';
@@ -97,6 +98,7 @@ export function GameDetailModal({ gameId, onClose }: GameDetailModalProps) {
     };
   }, []);
   const dialogRef = useDialogA11y(dismiss);
+  useScrollLock(true);
   const [game, setGame] = useState<GameDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
