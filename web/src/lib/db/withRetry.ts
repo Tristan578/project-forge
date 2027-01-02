@@ -1,4 +1,6 @@
 import 'server-only';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { NeonDbError } from '@neondatabase/serverless';
 
 export interface RetryOptions {
   maxAttempts?: number;
@@ -6,7 +8,11 @@ export interface RetryOptions {
   maxDelayMs?: number;
   multiplier?: number;
   jitterFactor?: number;
+  /** Opt in ONLY for operations safe to replay after an ambiguous commit. */
+  retryWrappedTransientErrors?: boolean;
 }
+
+type RetryTimingOptions = Required<Omit<RetryOptions, 'retryWrappedTransientErrors'>>;
 
 const DEFAULT_OPTIONS: Required<RetryOptions> = {
   maxAttempts: 3,
@@ -14,13 +20,53 @@ const DEFAULT_OPTIONS: Required<RetryOptions> = {
   maxDelayMs: 2000,
   multiplier: 2,
   jitterFactor: 0.25,
+  retryWrappedTransientErrors: false,
 };
 
 /**
- * Returns true if the error is transient and the operation can be safely retried.
- * Auth errors, syntax errors, and constraint violations should NOT be retried.
+ * Classifies transient failures, not whether a particular operation is safe to replay.
+ * Drizzle wraps query failures in an error containing SQL and bindings; only its
+ * driver cause can establish transience, never that outer message.
  */
 export function isTransientError(error: unknown): boolean {
+  if (error instanceof DrizzleQueryError) return isTransientDrizzleCause(error);
+  return isRawTransientError(error);
+}
+
+const MAX_CAUSE_DEPTH = 8;
+
+function isTransientDrizzleCause(wrapped: DrizzleQueryError): boolean {
+  const seen = new Set<Error>([wrapped]);
+  let cause: unknown = wrapped.cause;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth++) {
+    if (!(cause instanceof Error) || seen.has(cause)) return false;
+    seen.add(cause);
+    if (!(cause instanceof DrizzleQueryError)) {
+      // A structured PostgreSQL state is more authoritative than text that
+      // could quote a column, constraint, or submitted value. Only transport,
+      // connection capacity, and server shutdown/unavailability states retry.
+      const code = (cause as NodeJS.ErrnoException).code;
+      if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) && /[0-9]/.test(code)) {
+        return ['08000', '08001', '08003', '08006', '08007', '53300', '57P01', '57P02', '57P03'].includes(code);
+      }
+      // Neon HTTP records a failed fetch in sourceError; the driver's own
+      // Error.cause is not populated for that path.
+      if (cause instanceof NeonDbError && cause.sourceError !== undefined) {
+        cause = cause.sourceError;
+        continue;
+      }
+      if (cause.cause === undefined) {
+        if (/syntax error|authentication failed|permission denied|constraint|duplicate key|invalid input syntax|does not exist/i.test(cause.message)) return false;
+        return isRawTransientError(cause) || (cause instanceof TypeError && cause.message === 'fetch failed');
+      }
+    }
+    // Do not match intermediate wrapper text or follow non-error values.
+    cause = cause.cause;
+  }
+  return false;
+}
+
+function isRawTransientError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
 
   const message = error.message.toLowerCase();
@@ -58,7 +104,7 @@ export function isTransientError(error: unknown): boolean {
  * Compute delay for attempt N (0-indexed) with exponential backoff and jitter.
  * Delay = min(baseDelayMs * multiplier^attempt, maxDelayMs) * jitter
  */
-export function computeDelay(attempt: number, options: Required<RetryOptions>): number {
+export function computeDelay(attempt: number, options: RetryTimingOptions): number {
   const exponential = options.baseDelayMs * Math.pow(options.multiplier, attempt);
   const capped = Math.min(exponential, options.maxDelayMs);
   // Apply ±jitterFactor jitter: multiply by [1 - jitterFactor, 1 + jitterFactor]
@@ -73,6 +119,7 @@ function sleep(ms: number): Promise<void> {
 /**
  * Wraps an async operation with exponential backoff retry logic.
  * Only retries on transient errors (connection failures, timeouts, network issues).
+ * Wrapped Drizzle failures additionally require explicit replay-safe opt-in.
  * Auth errors, syntax errors, and constraint violations are thrown immediately.
  */
 export async function withRetry<T>(
@@ -93,8 +140,10 @@ export async function withRetry<T>(
     } catch (error) {
       lastError = error;
 
-      // Don't retry non-transient errors
-      if (!isTransientError(error)) {
+      // A transient driver failure can happen after a committed write. Do not
+      // expand automatic replay for existing callers merely because we now
+      // understand Drizzle's wrapped cause. Raw-error behavior stays unchanged.
+      if ((error instanceof DrizzleQueryError && !opts.retryWrappedTransientErrors) || !isTransientError(error)) {
         throw error;
       }
 
